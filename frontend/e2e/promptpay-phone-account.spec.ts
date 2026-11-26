@@ -27,6 +27,11 @@ test('a second PromptPay method takes a phone number and can print its QR on bil
     }
   }
   const phoneMethod = (await listMethods()).find((method) => method.name === 'PromptPay phone')!;
+  const main = await page.request.put(`${BASE}/api/payment-methods/qr-account`, {
+    headers: owner(),
+    data: { account: '0105556000000' },
+  });
+  expect(main.ok()).toBeTruthy();
 
   await page.goto(`${BASE}/auth/login`);
   await page.locator('#email').fill('owner@flo.local');
@@ -81,5 +86,9 @@ test('a second PromptPay method takes a phone number and can print its QR on bil
   await page.request.put(`${BASE}/api/payment-methods/promptpay-accounts/${phoneMethod.id}`, {
     headers: owner(),
     data: { account: '', name: '' },
+  });
+  await page.request.put(`${BASE}/api/payment-methods/qr-account`, {
+    headers: owner(),
+    data: { account: '' },
   });
 });

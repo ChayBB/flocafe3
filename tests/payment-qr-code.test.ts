@@ -346,7 +346,39 @@ async function main() {
       (await qr(100)).data.payload.includes('02131234567890123'),
       'a disabled phone method falls back to the main account',
     );
-    assertEqualOrThrow((await choose(null)).data.bill_method_id, null, 'the bill choice resets');
+    assertEqualOrThrow(
+      (await choose(null)).data.bill_method_id,
+      idMethod,
+      'resetting the choice prints the main method again',
+    );
+
+    // With the main method disabled and no choice saved, bills use the active phone method.
+    const setActive = (id: number, is_active: boolean) =>
+      api(baseUrl, `/api/payment-methods/${id}`, {
+        method: 'PUT',
+        headers: authHeader,
+        body: { is_active },
+      });
+    await setActive(phoneMethod, true);
+    await setActive(idMethod, false);
+    assertOrThrow(
+      (await qr(100)).data.payload.includes('01130066812345678'),
+      'a disabled main method hands the bill QR to the active phone method',
+    );
+    assertEqualOrThrow((await qr(100)).data.account_name, 'Phone holder', 'the phone name prints');
+    assertEqualOrThrow(
+      (await api(baseUrl, '/api/payment-methods/promptpay-accounts', { headers: authHeader })).data
+        .bill_method_id,
+      phoneMethod,
+      'settings report the method that actually prints on bills',
+    );
+    assertEqualOrThrow(
+      (await choose(idMethod)).data.bill_method_id,
+      phoneMethod,
+      'choosing a disabled method still reports the method that prints',
+    );
+    await setActive(phoneMethod, false);
+    assertEqualOrThrow((await qr(100)).status, 404, 'no active PromptPay method prints no QR');
     console.log('\nAll QR payment checks passed');
   } finally {
     server.close();

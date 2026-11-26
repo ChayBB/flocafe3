@@ -114,20 +114,34 @@ export function readBillQrMethodId(): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+/**
+ * The method whose QR prints on bills: the chosen one while it is active and has an account,
+ * otherwise the first active PromptPay method with an account.
+ */
+export function resolveBillQrMethodId(methods = listPromptPayMethods()): number | null {
+  const usable = (row: PromptPayMethodRow) =>
+    Boolean(row.is_active) &&
+    parsePromptPayAccount(getSettingValue(promptPayMethodSettings(row.id, methods)!.account)) !==
+      null;
+  const chosen = methods.find((row) => row.id === readBillQrMethodId());
+  return (chosen && usable(chosen) ? chosen : methods.find(usable))?.id ?? null;
+}
+
 /** The PromptPay account and holder name printed on bills. */
 export function resolveBillPaymentQr(): { target: PromptPayTarget; accountName: string } | null {
-  const chosen = readBillQrMethodId();
-  if (chosen !== null) {
-    const methods = listPromptPayMethods();
-    const method = methods.find((row) => row.id === chosen);
-    const keys = method?.is_active ? promptPayMethodSettings(chosen, methods) : null;
-    const target = keys ? parsePromptPayAccount(getSettingValue(keys.account)) : null;
-    if (keys && target) {
-      return { target, accountName: normalizeQrAccountName(getSettingValue(keys.name)) };
-    }
+  const methods = listPromptPayMethods();
+  // A shop with a PromptPay account but no PromptPay method still prints its main account.
+  if (!methods.length) {
+    const target = resolvePaymentQrTarget('promptpay');
+    return target ? { target, accountName: readPaymentQrAccountName('promptpay') } : null;
   }
-  const target = resolvePaymentQrTarget('promptpay');
-  return target ? { target, accountName: readPaymentQrAccountName('promptpay') } : null;
+  const id = resolveBillQrMethodId(methods);
+  if (id === null) return null;
+  const keys = promptPayMethodSettings(id, methods)!;
+  return {
+    target: parsePromptPayAccount(getSettingValue(keys.account))!,
+    accountName: normalizeQrAccountName(getSettingValue(keys.name)),
+  };
 }
 
 /** The account a payment QR pays: the bill's PromptPay account, or the bank's PromptPay ID. */

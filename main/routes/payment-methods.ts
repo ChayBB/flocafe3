@@ -7,7 +7,7 @@ import {
   BILL_QR_METHOD_SETTING,
   listPromptPayMethods,
   promptPayMethodSettings,
-  readBillQrMethodId,
+  resolveBillQrMethodId,
   readPromptPayMethodAccounts,
   resolvePaymentQr,
   QR_ACCOUNT_NAME_SETTING,
@@ -114,7 +114,7 @@ router.put(
 );
 
 router.get('/promptpay-accounts', requirePermission('payment-methods.manage'), (_req, res) => {
-  res.json({ accounts: readPromptPayMethodAccounts(), bill_method_id: readBillQrMethodId() });
+  res.json({ accounts: readPromptPayMethodAccounts(), bill_method_id: resolveBillQrMethodId() });
 });
 
 router.put(
@@ -149,7 +149,7 @@ router.put(
       return res.status(404).json({ error: 'PromptPay payment method not found' });
     }
     upsertSettings({ [BILL_QR_METHOD_SETTING]: id === null ? '' : String(id) });
-    res.json({ bill_method_id: id });
+    res.json({ bill_method_id: resolveBillQrMethodId() });
   },
 );
 

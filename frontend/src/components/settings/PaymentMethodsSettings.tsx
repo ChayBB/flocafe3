@@ -212,18 +212,18 @@ export function PaymentMethodsSettings({
       setPromptPaySaved((old) => ({ ...old, [methodId]: saved }));
       setPromptPayDraft(methodId, { [field]: saved[field] });
       toast.success(t(field === 'account' ? 'qrAccountSaved' : 'qrAccountNameSaved'));
+      if (field === 'account') {
+        const refreshed = await api.get('/payment-methods/promptpay-accounts');
+        setBillQrMethodId(refreshed.data?.bill_method_id ?? null);
+      }
     } catch {
       toast.error(t(field === 'account' ? 'qrAccountInvalid' : 'saveFailed'));
     }
   };
 
-  const promptPayMethodIds = Object.keys(promptPaySaved)
-    .map(Number)
-    .sort((a, b) => a - b);
-  const effectiveBillQrMethodId =
-    billQrMethodId !== null && promptPayMethodIds.includes(billQrMethodId)
-      ? billQrMethodId
-      : (promptPayMethodIds[0] ?? null);
+  const billQrCandidates = methods.filter(
+    (method) => method.is_active && Boolean(promptPaySaved[method.id]?.account),
+  );
 
   const saveBillQrMethod = async (methodId: number) => {
     try {
@@ -411,13 +411,13 @@ export function PaymentMethodsSettings({
                     </Button>
                   </div>
                   <p className="text-xs text-muted-foreground">{t('qrAccountNameHint')}</p>
-                  {promptPayMethodIds.length > 1 && (
+                  {billQrCandidates.length > 1 && billQrCandidates.includes(method) && (
                     <label className="flex items-center gap-1.5 pt-2 text-xs text-foreground">
                       <input
                         type="radio"
                         name="bill-qr-method"
                         disabled={!canManagePaymentMethods}
-                        checked={effectiveBillQrMethodId === method.id}
+                        checked={billQrMethodId === method.id}
                         onChange={() => saveBillQrMethod(method.id)}
                       />
                       {t('billQrMethodLabel')}
