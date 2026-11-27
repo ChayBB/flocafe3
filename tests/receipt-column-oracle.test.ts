@@ -73,6 +73,7 @@ const PROFILE_COLUMNS: ReadonlyMap<string, number> = new Map([
   ['escpos-impact-76', 32],
   ['epson-tm-series', 48],
   ['bixolon-srp-330', 42],
+  ['bixolon-srp-f310ii', 42],
   ['generic-escpos-80', 42],
   ['generic-escpos-58', 32],
 ]);

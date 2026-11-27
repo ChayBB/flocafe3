@@ -277,18 +277,21 @@ builds declare those services in `NSBonjourServices`.
 
 ## Printer profiles
 
-`main/printers/profiles.ts` ships five profiles:
+`main/printers/profiles.ts` ships seven profiles:
 
 | Id | Make and model | Paper | Font A columns |
 | --- | --- | --- | --- |
 | `xprinter-xp-v320m-v330m` | Xprinter XP-V320M / XP-V330M | 72 mm, `cols-48` | 48 |
 | `escpos-impact-76` | Epson TM-U220 / 76mm Impact | 64 mm, `cols-32` | 32 |
 | `epson-tm-series` | Epson TM Series ESC/POS | `cols-48` | 48 |
+| `bixolon-srp-330` | Bixolon SRP-330 | 72 mm, `cols-42` | 42 |
+| `bixolon-srp-f310ii` | Bixolon SRP-F310II | 72 mm, `cols-42` | 42 |
 | `generic-escpos-80` | Generic ESC/POS 80 mm | `cols-42` | 42 |
 | `generic-escpos-58` | Generic ESC/POS 58 mm | `cols-32` | 32 |
 
-The four thermal profiles declare `raster.enabled: true` with modes `mixed` and `whole-receipt`, at
-576 dots of width except the 58 mm profile, which declares 384. `escpos-impact-76` targets 76 mm
+The six thermal profiles declare `raster.enabled: true` with modes `mixed` and `whole-receipt`, at
+576 dots of width except the 58 mm profile, which declares 384, and the two Bixolon profiles, which
+declare a 512-dot, 180 dpi head. `escpos-impact-76` targets 76 mm
 ribbon impact printers (`TM-U220`, `SRP-275`, `XP-76`) with `raster.enabled: false` (`widthDots: 0`,
 `modes: []`), so bitmap logos (`GS v 0`), `GS ( k` QR codes, and text-to-bitmap raster bands are
 never sent to an impact head.

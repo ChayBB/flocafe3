@@ -190,6 +190,38 @@ export const SUPPORTED_PRINTER_PROFILES: SupportedPrinterProfile[] = [
       '80mm ESC/POS receipt printer at 180 dpi: its Windows driver reports a 72.1mm page and 180x180 dpi, so the head is 512 dots (42 Font A columns).',
   },
   {
+    id: 'bixolon-srp-f310ii',
+    make: 'Bixolon',
+    model: 'SRP-F310II',
+    aliases: [
+      'bixolon srp-f310ii',
+      'bixolon srp-f310',
+      'srp-f310ii',
+      'srp-f310 ii',
+      'srp-f310',
+      'srpf310',
+    ],
+    commandSet: 'escpos',
+    defaultPaperWidth: 'cols-42',
+    defaultPort: 9100,
+    fontAColumns: 42,
+    fontBColumns: 56,
+    printWidthMm: 72,
+    cutMode: 'partial',
+    capabilities: {
+      ...LATIN_THERMAL_CAPABILITIES,
+      raster: {
+        enabled: true,
+        widthDots: 512,
+        maxBandHeight: 200,
+        dotsPerMm: 180 / 25.4,
+        modes: ['mixed', 'whole-receipt'],
+      },
+    },
+    notes:
+      '80mm ESC/POS receipt printer with a 180 dpi, 512-dot (72mm) head and 42 Font A columns.',
+  },
+  {
     id: 'generic-escpos-80',
     make: 'Generic',
     model: 'ESC/POS 80mm',
