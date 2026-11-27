@@ -2028,7 +2028,8 @@ export default function ServerStandalonePage() {
     return res.data.customer?.id || null;
   }
 
-  // Stays quiet on 400 (no hardware printer configured) so tableside devices never open window.print().
+  // Stays quiet on every failure: the kitchen display already flags an unprinted ticket, and these
+  // devices can be in a customer's hands.
   async function printKotForOrder(
     orderId: number,
     orderForPrint: Record<string, unknown>,
@@ -2045,15 +2046,7 @@ export default function ServerStandalonePage() {
         },
         { headers: { Authorization: `Bearer ${token}` } },
       );
-    } catch (printError: unknown) {
-      if (!isCurrent()) return;
-      const status = axios.isAxiosError(printError) ? printError.response?.status : undefined;
-      const errorCode = axios.isAxiosError(printError)
-        ? (printError.response?.data as { code?: unknown } | undefined)?.code
-        : undefined;
-      if (status === 400 || (status === 403 && errorCode === 'KOT_PRINTING_DISABLED')) return;
-      toastApiError(printError, t('kotPrintFailed'), apiErrorT);
-    }
+    } catch {}
   }
 
   async function printOrderSlip(
