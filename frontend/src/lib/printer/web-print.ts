@@ -328,11 +328,12 @@ export async function printWebBill(
 
 const IMAGE_WAIT_MS = 2000;
 
-/** Resolves once every image in the document has loaded (or failed), or after a short cap. */
+/** Resolves once every image and web font in the document has loaded (or failed), or after a short cap. */
 function whenImagesReady(doc: Document): Promise<void> {
-  const pending = Array.from(doc.images).map((img) =>
+  const pending: Promise<unknown>[] = Array.from(doc.images).map((img) =>
     img.decode ? img.decode().catch(() => undefined) : Promise.resolve(),
   );
+  if (doc.fonts?.ready) pending.push(doc.fonts.ready.catch(() => undefined));
   if (pending.length === 0) return Promise.resolve();
   return Promise.race([
     Promise.all(pending).then(() => undefined),
@@ -767,8 +768,11 @@ ${area.pageMm >= 72 ? FIXED_ITEM_COLUMNS : ''}
 export function getPaperStyles(size: PaperSize, textSize?: PrinterTextSize): string {
   const normalizedTextSize = normalizePrinterTextSize(textSize);
   const baseStyles = `
+    @font-face { font-family: 'Sarabun'; src: url('/fonts/Sarabun-Regular.ttf') format('truetype'); font-weight: 400; }
+    @font-face { font-family: 'Sarabun'; src: url('/fonts/Sarabun-SemiBold.ttf') format('truetype'); font-weight: 600; }
+    @font-face { font-family: 'Sarabun'; src: url('/fonts/Sarabun-Bold.ttf') format('truetype'); font-weight: 700; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, 'Segoe UI', Tahoma, 'Noto Naskh Arabic', 'Noto Sans Bengali', 'Vrinda', 'Bangla Sangam MN', 'Noto Sans Devanagari', 'Nirmala UI', 'Kohinoor Devanagari', 'Devanagari Sangam MN', 'Noto Sans Gurmukhi', 'Raavi', 'Kohinoor Gurmukhi', 'Gurmukhi Sangam MN', 'Noto Sans Telugu', 'Kohinoor Telugu', 'Telugu Sangam MN', 'Noto Sans Tamil', 'Latha', 'Tamil Sangam MN', 'Noto Sans Thai', 'Leelawadee UI', Thonburi, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Hiragino Sans', 'Yu Gothic', 'Meiryo', 'Noto Sans CJK JP', 'Noto Sans JP', 'Helvetica Neue', Arial, sans-serif; font-size: 13px; font-weight: 600; line-height: 1.4; color: #000; }
+    body { font-family: 'Sarabun', -apple-system, 'Segoe UI', Tahoma, 'Noto Naskh Arabic', 'Noto Sans Bengali', 'Vrinda', 'Bangla Sangam MN', 'Noto Sans Devanagari', 'Nirmala UI', 'Kohinoor Devanagari', 'Devanagari Sangam MN', 'Noto Sans Gurmukhi', 'Raavi', 'Kohinoor Gurmukhi', 'Gurmukhi Sangam MN', 'Noto Sans Telugu', 'Kohinoor Telugu', 'Telugu Sangam MN', 'Noto Sans Tamil', 'Latha', 'Tamil Sangam MN', 'Noto Sans Thai', 'Leelawadee UI', Thonburi, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Hiragino Sans', 'Yu Gothic', 'Meiryo', 'Noto Sans CJK JP', 'Noto Sans JP', 'Helvetica Neue', Arial, sans-serif; font-size: 13px; font-weight: 600; line-height: 1.4; color: #000; }
     body:lang(zh-TW) { font-family: -apple-system, 'Segoe UI', Tahoma, 'Noto Naskh Arabic', 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', 'Noto Sans TC', 'Helvetica Neue', Arial, sans-serif; }
     .bill-container { max-width: 100%; margin: 0 auto; color: #000; }
     .reprint-banner { text-align: center; font-size: 20px; font-weight: 700; letter-spacing: 2px; color: #000; border: 2px solid #000; padding: 6px; margin-bottom: 12px; }

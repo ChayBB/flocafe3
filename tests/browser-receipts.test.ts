@@ -508,6 +508,11 @@ async function run() {
           '.items-table th, .tax-table th, .payments-table th { background: transparent; color: #000; border-bottom: 1px solid #000;',
         ),
     );
+    assert(
+      'bill text uses the bundled Sarabun font first',
+      html.includes("src: url('/fonts/Sarabun-Regular.ttf')") &&
+        html.includes("body { font-family: 'Sarabun', "),
+    );
     assert('Footer shows Thai thank you text', html.includes('ขอบคุณที่มาใช้บริการ!'));
     assert('Footer shows Thai tax notice', html.includes('รวมภาษีแล้วในกรณีที่มีภาษี'));
     assert('Print button shows Thai "พิมพ์บิล"', html.includes('พิมพ์บิล</button>'));
