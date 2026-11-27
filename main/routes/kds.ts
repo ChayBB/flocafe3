@@ -310,6 +310,7 @@ router.get('/orders', requireKdsEnabled, (req: Request, res: Response) => {
       orders: annotateKdsItems(db, ordersWithItems),
       counts,
       alerts: kdsAlertsForStations(db, userStationIds),
+      server_time: new Date().toISOString(),
     });
   } catch (error: any) {
     res.locals.postHogError = error;

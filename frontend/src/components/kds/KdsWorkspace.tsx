@@ -47,6 +47,7 @@ import { TERMINAL_ITEM_STATUSES } from '@shared/order-item-status';
 import { optionsNote, spokenItemName, withoutOptionsNote } from '@/lib/item-options-note';
 import { parseVariantSelection } from '@/lib/printer/item-heading';
 import { useKeepScreenAwake } from '@/hooks/useKeepScreenAwake';
+import { isKdsItemFreshToAnnounce } from '@/lib/kds-announce-freshness';
 
 const INACTIVE_STAGES_KEY = 'flocafe:kds-inactive-stages';
 type InactiveStages = Record<string, KitchenStatus[]>;
@@ -290,6 +291,7 @@ export function KdsWorkspace({
   const readyAlertEndedAtRef = useRef(-Infinity);
   const readyChainRef = useRef<Promise<void>>(Promise.resolve());
   const ordersSynced = conn.ordersSynced;
+  const serverNow = conn.serverNow;
   useEffect(() => {
     if (!ordersSynced) return;
     if (seededStationRef.current !== stationId) {
@@ -302,9 +304,15 @@ export function KdsWorkspace({
     const knownItems = knownItemIdsRef.current;
     const knownStatuses = knownStatusesRef.current;
     const readOrderNotes = readOrderNotesRef.current;
-    const hasFresh =
-      knownItems !== null &&
-      orders.some((order) => liveItems(order).some((item) => !knownItems.has(item.id)));
+    // New items reaching this display more than 10 seconds after the customer ordered are shown silently.
+    const receivedAt = serverNow();
+    const toAnnounce = (order: (typeof orders)[number]) =>
+      knownItems === null
+        ? []
+        : liveItems(order).filter(
+            (item) => !knownItems.has(item.id) && isKdsItemFreshToAnnounce(item, order, receivedAt),
+          );
+    const hasFresh = orders.some((order) => toAnnounce(order).length > 0);
     if (hasFresh && soundSettingsRef.current.newOrderAlert) {
       queueKdsSound(async () => {
         if (playKdsAlert(2)) await new Promise((resolve) => setTimeout(resolve, 700));
@@ -314,7 +322,7 @@ export function KdsWorkspace({
       // Each table is read in parts: special instructions follow their item after a short pause, and
       // the order note comes once the table's last item has been read.
       const parts = orders.flatMap((order) => {
-        const fresh = liveItems(order).filter((item) => !knownItems.has(item.id));
+        const fresh = toAnnounce(order);
         if (fresh.length === 0) return [];
         const chunks: { text: string; pauseMs: number }[] = [];
         const spaced = fresh.length > READ_ALOUD_SPACED_DISHES_OVER;
@@ -433,7 +441,7 @@ export function KdsWorkspace({
     knownStatusesRef.current = new Map(
       allLive.map((item) => [item.id, item.status || ''] as const),
     );
-  }, [orders, conn.orders, ordersSynced, stationId, inactiveStatuses, t]);
+  }, [orders, conn.orders, ordersSynced, serverNow, stationId, inactiveStatuses, t]);
 
   return (
     <div data-testid="kds-workspace" className="relative h-full flex-1 flex flex-col">

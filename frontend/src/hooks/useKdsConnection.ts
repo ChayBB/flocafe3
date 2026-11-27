@@ -13,6 +13,7 @@ import type { AxiosInstance } from 'axios';
 import { useTranslations, type AppConfig } from 'use-intl';
 import { useConfirm } from '@/hooks/use-confirm';
 import { parseLoginFailure } from '../lib/login-errors';
+import { kdsServerClockOffsetMs } from '@/lib/kds-announce-freshness';
 import type { User, Tenant } from '@/lib/types';
 
 // Exponential backoff for KDS WebSocket reconnects (1s to 30s)
@@ -109,6 +110,11 @@ export const ORDER_TYPE_BADGE_STYLES: Record<string, string> = {
   online: 'bg-transparent text-(--kds-served-text) border-(--kds-served-line)',
 };
 
+function noteServerTime(offsetRef: { current: number }, serverTime: unknown) {
+  const offset = kdsServerClockOffsetMs(serverTime, Date.now());
+  if (offset !== null) offsetRef.current = offset;
+}
+
 export interface KdsOrderItemAddon {
   id?: string | number;
   name: string;
@@ -174,6 +180,8 @@ export interface KdsOrder {
   special_instructions?: string | null;
   created_at: string;
   updated_at?: string;
+  /** When a scheduled order was sent to the kitchen. */
+  released_at?: string | null;
   items?: KdsOrderItem[];
   table?: { name: string } | null;
   moved_from_table?: string | null;
@@ -202,6 +210,7 @@ interface WsMessage {
   alerts?: KdsAlert[];
   user?: { id: string; name: string; role: string; stationIds?: string[] };
   message?: string;
+  server_time?: string;
 }
 
 export interface UseKdsConnectionEndpoints {
@@ -255,6 +264,8 @@ export interface UseKdsConnectionResult {
   orders: KdsOrder[];
   /** False until the server has sent this session's orders; the empty list before that is not the kitchen. */
   ordersSynced: boolean;
+  /** The server's clock, from the time it stamped on its last order snapshot. */
+  serverNow: () => number;
   alerts: KdsAlert[];
   stations: KdsStation[];
   selectedStation: string;
@@ -402,6 +413,8 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
   const [rememberMe, setRememberMe] = useState(false);
   const [alerts, setAlerts] = useState<KdsAlert[]>([]);
   const [ordersSynced, setOrdersSynced] = useState(false);
+  const serverClockOffsetRef = useRef(0);
+  const serverNow = useCallback(() => Date.now() + serverClockOffsetRef.current, []);
   // Server data always arrives as a reconcile function; a plain list only ever clears the board.
   const setOrders = (next: SetStateAction<KdsOrder[]>) => {
     setOrdersSynced(typeof next === 'function');
@@ -502,6 +515,7 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
           (typeof window !== 'undefined' && !window.localStorage.getItem('token'))
         )
           return;
+        noteServerTime(serverClockOffsetRef, data.server_time);
         setOrders((prev) => reconcileKdsOrders(prev, data.orders || []));
         setCounts(data.counts || {});
         setAlerts(data.alerts || []);
@@ -839,6 +853,7 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
             setLoading(temporaryUnavailable);
           } else if ((msg.type === 'initial_data' || msg.type === 'orders') && msg.orders) {
             const incomingOrders = msg.orders;
+            noteServerTime(serverClockOffsetRef, msg.server_time);
             setOrders((prev) => reconcileKdsOrders(prev, incomingOrders));
             setCounts(msg.counts || {});
             setAlerts(msg.alerts || []);
@@ -1242,6 +1257,7 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
     user,
     orders,
     ordersSynced,
+    serverNow,
     alerts,
     stations,
     selectedStation,

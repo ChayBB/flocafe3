@@ -12918,6 +12918,7 @@ export function projectKdsOrder(order: any, restricted: boolean): any {
     'status',
     'created_at',
     'updated_at',
+    'released_at',
     'table_name',
     'table_number',
     'moved_from_table',

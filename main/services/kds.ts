@@ -943,6 +943,7 @@ export function buildActiveOrdersSnapshot(
     orders: annotateKdsItems(db, ordersWithItems),
     counts: countMap,
     alerts: kdsAlertsForStations(db, stationIds),
+    server_time: new Date().toISOString(),
   });
 }
 
