@@ -41,6 +41,7 @@ function loadFrontendModules() {
   try {
     return {
       webPrint: require('../frontend/src/lib/printer/web-print'),
+      calibrationPattern: require('../frontend/src/lib/printer/calibration-pattern'),
       kotWebPrint: require('../frontend/src/lib/printer/kot-web-print'),
       orderSlipWebPrint: require('../frontend/src/lib/printer/order-slip-web-print'),
       deliverySlipWebPrint: require('../frontend/src/lib/printer/delivery-slip-web-print'),
@@ -55,6 +56,7 @@ function loadFrontendModules() {
 
 const {
   webPrint,
+  calibrationPattern,
   kotWebPrint,
   orderSlipWebPrint,
   deliverySlipWebPrint,
@@ -421,6 +423,65 @@ async function run() {
       { widthMm: 69, leftMm: 0 },
       'a negative offset moves a narrower bill flush to the page edge, never past it',
     );
+    const scaled = webPrint.resolveThermalPrintArea('thermal80', {
+      calibration: { widthMm: 68, scalePct: 96, paddingMm: 1, topOffsetMm: 2 },
+    });
+    strictAssert.deepEqual(
+      { scale: scaled.scale, paddingMm: scaled.paddingMm, topOffsetMm: scaled.topOffsetMm },
+      { scale: 0.96, paddingMm: 1, topOffsetMm: 2 },
+      'scale, padding and top offset reach the print area',
+    );
+    const scaledCss = webPrint.thermalPrintAreaStyles(scaled);
+    strictAssert.ok(
+      scaledCss.includes('padding: 2mm 1mm 0;') &&
+        scaledCss.includes('.bill-container { zoom: 0.96; width: 68.75mm; max-width: none; }'),
+      'the bill scales inside its padded content box so it keeps its place on the page',
+    );
+    strictAssert.ok(
+      !webPrint
+        .thermalPrintAreaStyles(webPrint.resolveThermalPrintArea('thermal80', {}))
+        .includes('zoom'),
+      'an unscaled bill emits no zoom',
+    );
+    const pattern = calibrationPattern.generateCalibrationPatternHtml({
+      paperSize: 'thermal80',
+      calibration: { widthMm: 68, offsetMm: -2 },
+      info: {
+        title: 'T',
+        printerLine: 'P',
+        methodLine: 'M',
+        referenceLabel: 'R',
+        measureHint: 'H',
+      },
+    });
+    strictAssert.ok(
+      pattern.includes('@page { size: 72mm auto; margin: 0; }') &&
+        [60, 64, 66, 68, 70, 72].every((w) => pattern.includes(`<b>${w} mm</b>`)) &&
+        pattern.includes('width:50mm;margin-left:9mm') &&
+        !pattern.includes('zoom'),
+      'the calibration pattern is an unscaled 72 mm page with every box and the 50 mm reference line',
+    );
+    strictAssert.equal(calibrationPattern.suggestScalePct(52, 0), 96, 'a 52 mm line suggests 96%');
+    strictAssert.equal(
+      calibrationPattern.suggestScalePct(10, 0),
+      null,
+      'an implausible reading is refused',
+    );
+    strictAssert.equal(
+      calibrationPattern.suggestOffsetMm(7, 3, 0),
+      -2,
+      'a wider left margin moves the bill left by half the difference',
+    );
+    strictAssert.deepEqual(
+      calibrationPattern.physicalMarginsMm({
+        paperMm: 80,
+        printableMm: 72,
+        leftMm: 0,
+        widthMm: 68,
+      }),
+      { leftMm: 4, rightMm: 8, overflowMm: 0 },
+      'paper margins assume the driver printable width is centred on the paper',
+    );
     const defaults = webPrint.resolveThermalPrintArea('thermal80', {});
     strictAssert.deepEqual(
       {
@@ -449,7 +510,7 @@ async function run() {
     strictAssert.ok(
       calibratedHtml.includes('@page { size: 72mm auto; margin: 0; }') &&
         calibratedHtml.includes(
-          'body { width: 70mm; max-width: 70mm; margin: 0 0 0 2mm; font-size: 16px; line-height: 1.5; }',
+          'body { width: 70mm; max-width: 70mm; margin: 0 0 0 2mm; padding: 0mm 0mm 0; font-size: 16px; line-height: 1.5; }',
         ),
       'the browser bill page matches the driver page and the body takes the calibration',
     );

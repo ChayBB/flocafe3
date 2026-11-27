@@ -799,6 +799,123 @@ function mapWindowsPrinterStatus(printerStatus: unknown): 'idle' | 'printing' | 
   return 'offline';
 }
 
+// Page geometry each Windows driver reports, read through System.Drawing (hundredths of an inch).
+const WINDOWS_DRIVER_GEOMETRY_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+try {
+  Add-Type -AssemblyName System.Drawing
+  $ports = @{}
+  try {
+    Get-CimInstance -ClassName Win32_TCPIPPrinterPort -Property Name,HostAddress | ForEach-Object { $ports[$_.Name] = $_.HostAddress }
+  } catch { }
+  $out = @()
+  foreach ($p in Get-CimInstance -ClassName Win32_Printer -Property Name,PortName,DriverName,Default) {
+    $settings = New-Object System.Drawing.Printing.PrinterSettings
+    $settings.PrinterName = $p.Name
+    if (-not $settings.IsValid) { continue }
+    $page = $settings.DefaultPageSettings
+    $out += [pscustomobject]@{
+      name = $p.Name
+      driver = $p.DriverName
+      port = $p.PortName
+      hostAddress = $ports[$p.PortName]
+      isDefault = [bool]$p.Default
+      paperName = $page.PaperSize.PaperName
+      paperWidth = $page.PaperSize.Width
+      printableX = $page.PrintableArea.X
+      printableWidth = $page.PrintableArea.Width
+      hardMarginX = $page.HardMarginX
+      dpiX = $page.PrinterResolution.X
+      dpiY = $page.PrinterResolution.Y
+    }
+  }
+  ConvertTo-Json -Compress -InputObject @($out)
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  [Console]::Error.Flush()
+  exit 1
+}
+`;
+
+export interface WindowsDriverGeometry {
+  name: string;
+  driver: string;
+  port: string;
+  hostAddress: string | null;
+  isDefault: boolean;
+  paperName: string;
+  paperWidthMm: number;
+  printableLeftMm: number;
+  printableWidthMm: number;
+  hardMarginLeftMm: number;
+  hardMarginRightMm: number;
+  dpiX: number | null;
+  dpiY: number | null;
+}
+
+const HUNDREDTHS_INCH_MM = 0.254;
+const toMm = (value: unknown): number =>
+  Math.round((Number(value) || 0) * HUNDREDTHS_INCH_MM * 10) / 10;
+const positiveDpi = (value: unknown): number | null =>
+  Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null;
+
+/** What each Windows printer driver reports about its page; empty off Windows or on failure. */
+export async function readWindowsDriverGeometry(): Promise<WindowsDriverGeometry[]> {
+  if (process.platform !== 'win32') return [];
+  const { stdout } = await execFileAsync(
+    'powershell',
+    windowsPowerShellCommandArgs(WINDOWS_DRIVER_GEOMETRY_SCRIPT),
+    {
+      encoding: 'utf8',
+      timeout: PRINTER_DETECTION_TIMEOUT_MS,
+      windowsHide: true,
+      maxBuffer: 10 * 1024 * 1024,
+    },
+  );
+  const trimmed = stdout.trim();
+  if (!trimmed || trimmed === 'null') return [];
+  const parsed = JSON.parse(trimmed);
+  const entries: Array<Record<string, unknown>> = Array.isArray(parsed) ? parsed : [parsed];
+  return entries
+    .filter((entry) => typeof entry?.name === 'string' && entry.name.trim())
+    .map((entry) => {
+      const paperWidthMm = toMm(entry.paperWidth);
+      const printableLeftMm = toMm(entry.printableX);
+      const printableWidthMm = toMm(entry.printableWidth);
+      return {
+        name: String(entry.name).trim(),
+        driver: String(entry.driver ?? ''),
+        port: String(entry.port ?? ''),
+        hostAddress: typeof entry.hostAddress === 'string' ? entry.hostAddress : null,
+        isDefault: entry.isDefault === true,
+        paperName: String(entry.paperName ?? ''),
+        paperWidthMm,
+        printableLeftMm,
+        printableWidthMm,
+        hardMarginLeftMm: toMm(entry.hardMarginX),
+        hardMarginRightMm: Math.max(
+          0,
+          Math.round((paperWidthMm - printableLeftMm - printableWidthMm) * 10) / 10,
+        ),
+        dpiX: positiveDpi(entry.dpiX),
+        dpiY: positiveDpi(entry.dpiY),
+      };
+    });
+}
+
+/** The Windows queue for a saved printer: its device name, else the queue on its IP address. */
+export function matchWindowsDriver(
+  printer: { device_name?: string | null; name?: string | null; ip_address?: string | null },
+  drivers: readonly WindowsDriverGeometry[],
+): WindowsDriverGeometry | null {
+  const byName = (value?: string | null) =>
+    value ? drivers.find((d) => d.name.toLowerCase() === value.trim().toLowerCase()) : undefined;
+  const byHost = printer.ip_address
+    ? drivers.find((d) => d.hostAddress === printer.ip_address!.trim())
+    : undefined;
+  return byName(printer.device_name) ?? byHost ?? byName(printer.name) ?? null;
+}
+
 async function detectWindowsPrinters(signal?: AbortSignal): Promise<PrinterInfo[]> {
   const printers: PrinterInfo[] = [];
 

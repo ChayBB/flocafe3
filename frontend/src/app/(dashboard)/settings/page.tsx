@@ -133,6 +133,7 @@ import { useFormatDate } from '@/hooks/useFormatDate';
 import { useUpdateStatus } from '@/hooks/useUpdateStatus';
 import { tenantCan } from '@/lib/permissions';
 import { searchSettingsCatalog, type SettingsSearchResult } from '@/lib/settings-search';
+import { parseReceiptHeaderLayout } from '@print/receipt-header';
 
 const HIGHLIGHT_CLASSES = ['ring-2', 'ring-brand', 'ring-offset-2', 'transition-all'] as const;
 
@@ -1849,6 +1850,7 @@ export default function SettingsPage() {
     billLogoWidthMm: posSettings.billLogoWidthMm,
     billLogoHeightMm: posSettings.billLogoHeightMm,
     billPrintCalibration: posSettings.billPrintCalibration,
+    billHeaderLayout: posSettings.billHeaderLayout,
     billShowName: posSettings.billShowName,
     billShowAddress: posSettings.billShowAddress,
     billShowPhone: posSettings.billShowPhone,
@@ -1957,6 +1959,7 @@ export default function SettingsPage() {
         bill_logo_width_mm: formSnapshot.billLogoWidthMm,
         bill_logo_height_mm: formSnapshot.billLogoHeightMm,
         ...billPrintCalibrationToSettings(formSnapshot.billPrintCalibration),
+        bill_header_layout: formSnapshot.billHeaderLayout,
         bill_show_name: formSnapshot.billShowName,
         bill_show_address: formSnapshot.billShowAddress,
         bill_show_phone: formSnapshot.billShowPhone,
@@ -1994,6 +1997,7 @@ export default function SettingsPage() {
         formSnapshot.billLogoHeightMm,
       );
       posSettings.setBillPrintCalibration(formSnapshot.billPrintCalibration);
+      posSettings.setBillHeaderLayout(formSnapshot.billHeaderLayout);
       posSettings.setBillShowName(formSnapshot.billShowName);
       posSettings.setBillShowAddress(formSnapshot.billShowAddress);
       posSettings.setBillShowPhone(formSnapshot.billShowPhone);
@@ -2351,6 +2355,7 @@ export default function SettingsPage() {
         billLogoWidthMm: normalizeReceiptLogoDimensionMm(d.bill_logo_width_mm),
         billLogoHeightMm: normalizeReceiptLogoDimensionMm(d.bill_logo_height_mm),
         billPrintCalibration: billPrintCalibrationFromSettings(d),
+        billHeaderLayout: parseReceiptHeaderLayout(d.bill_header_layout),
         billShowName: d.bill_show_name !== false,
         billShowAddress: d.bill_show_address !== false,
         billShowPhone: d.bill_show_phone !== false,
@@ -2709,6 +2714,7 @@ export default function SettingsPage() {
           billLogoWidthMm: normalizeReceiptLogoDimensionMm(d.bill_logo_width_mm),
           billLogoHeightMm: normalizeReceiptLogoDimensionMm(d.bill_logo_height_mm),
           billPrintCalibration: billPrintCalibrationFromSettings(d),
+          billHeaderLayout: parseReceiptHeaderLayout(d.bill_header_layout),
           billShowName: d.bill_show_name !== false,
           billShowAddress: d.bill_show_address !== false,
           billShowPhone: d.bill_show_phone !== false,
@@ -2943,6 +2949,11 @@ export default function SettingsPage() {
         const billPrintCalibration = billPrintCalibrationFromSettings(printingPayload);
         posSettings.setBillPrintCalibration(billPrintCalibration);
         printingPatch.billPrintCalibration = billPrintCalibration;
+      }
+      if (printingPayload.bill_header_layout !== undefined) {
+        const billHeaderLayout = parseReceiptHeaderLayout(printingPayload.bill_header_layout);
+        posSettings.setBillHeaderLayout(billHeaderLayout);
+        printingPatch.billHeaderLayout = billHeaderLayout;
       }
       if (typeof printingPayload.cash_drawer_pulse_enabled === 'boolean') {
         printingPatch.cashDrawerPulseEnabled = printingPayload.cash_drawer_pulse_enabled;
@@ -7126,6 +7137,7 @@ export default function SettingsPage() {
               kdsEnabledSetting={kdsEnabledSetting}
               pulseCustomMethods={pulseCustomMethods}
               markHydrationTouched={markHydrationTouched}
+              onSavePrinting={() => savePrinting(false)}
               onPersistPrintMethod={(method) => {
                 if (!canManagePrinters) return;
                 setPrintMethod(method);

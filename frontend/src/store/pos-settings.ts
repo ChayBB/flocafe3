@@ -16,6 +16,7 @@ import {
   normalizeReceiptLogoSize,
   type ReceiptLogoSize,
 } from '@print/image-raster';
+import { parseReceiptHeaderLayout, type ReceiptHeaderLayout } from '@print/receipt-header';
 
 export type PaperSize = 'thermal58' | 'thermal80';
 export type PrinterPrintMode = 'escpos' | 'browser';
@@ -62,6 +63,8 @@ export interface PosSettingsState {
   billLogoWidthMm: number;
   billLogoHeightMm: number;
   billPrintCalibration: BillPrintCalibration;
+  /** Saved bill header layout; null keeps the built-in header. */
+  billHeaderLayout: ReceiptHeaderLayout | null;
   billShowName: boolean;
   billShowAddress: boolean;
   billShowPhone: boolean;
@@ -114,6 +117,7 @@ export interface PosSettingsState {
   setBillLogoSize: (v: ReceiptLogoSize) => void;
   setBillLogoOffsetMm: (v: number) => void;
   setBillPrintCalibration: (patch: Partial<BillPrintCalibration>) => void;
+  setBillHeaderLayout: (layout: ReceiptHeaderLayout | null) => void;
   setBillLogoDimensionsMm: (widthMm: number, heightMm: number) => void;
   setBillShowName: (v: boolean) => void;
   setBillShowAddress: (v: boolean) => void;
@@ -224,6 +228,7 @@ export const usePosSettingsStore = create<PosSettingsState>()(
       billLogoWidthMm: 0,
       billLogoHeightMm: 0,
       billPrintCalibration: DEFAULT_BILL_PRINT_CALIBRATION,
+      billHeaderLayout: null,
       billShowName: true,
       billShowAddress: true,
       billShowPhone: true,
@@ -283,6 +288,7 @@ export const usePosSettingsStore = create<PosSettingsState>()(
             ),
           ),
         })),
+      setBillHeaderLayout: (layout) => set({ billHeaderLayout: parseReceiptHeaderLayout(layout) }),
       setBillLogoDimensionsMm: (widthMm, heightMm) =>
         set({
           billLogoWidthMm: normalizeReceiptLogoDimensionMm(widthMm),
@@ -347,6 +353,9 @@ export const usePosSettingsStore = create<PosSettingsState>()(
                 ];
               }),
             ) as unknown as BillPrintCalibration;
+          }
+          if ('bill_header_layout' in d) {
+            updates.billHeaderLayout = parseReceiptHeaderLayout(d.bill_header_layout);
           }
           const showName = d.bill_show_name ?? d.billShowName;
           if (showName !== undefined && showName !== null) {

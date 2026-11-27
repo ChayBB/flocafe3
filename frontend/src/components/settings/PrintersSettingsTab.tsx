@@ -47,6 +47,7 @@ import {
   type BillPrintCalibration,
   type ReceiptLogoSize,
 } from '@print/image-raster';
+import type { ReceiptHeaderLayout } from '@print/receipt-header';
 
 const SELECTABLE_LANGUAGES: Language[] = (Object.keys(LANGUAGES) as Language[]).filter(
   (lang) => LANGUAGES[lang].selectable,
@@ -119,6 +120,7 @@ export type PrintingForm = {
   billLogoWidthMm: number;
   billLogoHeightMm: number;
   billPrintCalibration: BillPrintCalibration;
+  billHeaderLayout: ReceiptHeaderLayout | null;
   billShowName: boolean;
   billShowAddress: boolean;
   billShowPhone: boolean;
@@ -195,6 +197,7 @@ export interface PrintersSettingsTabProps {
   pulseCustomMethods: string[];
   markHydrationTouched: (field: string) => void;
   onPersistPrintMethod?: (method: 'escpos' | 'browser') => void | Promise<void>;
+  onSavePrinting?: () => Promise<void>;
   confirm: (
     message: string,
     options?: { title?: string; confirmLabel?: string; destructive?: boolean },
@@ -221,6 +224,7 @@ export function PrintersSettingsTab({
   pulseCustomMethods,
   markHydrationTouched,
   onPersistPrintMethod,
+  onSavePrinting,
   confirm,
 }: PrintersSettingsTabProps) {
   const t = useTranslations('settings');
@@ -1063,6 +1067,21 @@ export function PrintersSettingsTab({
                 }
                 profileId={printerForm.profile_id}
                 paperWidth={printerForm.paper_width}
+                printMethod={printingForm.printMethod}
+                driverQuery={{
+                  ip: printerForm.connection_type === 'network' ? printerForm.ip_address : null,
+                  device: printerForm.connection_type === 'usb' ? printerForm.device_name : null,
+                  name: printerForm.name,
+                }}
+                onSaveProfile={onSavePrinting}
+                onUseEscpos={async () => {
+                  if (!canEditPrintingOptions) return;
+                  markHydrationTouched('printMethod');
+                  setPrintingForm((prev) => ({ ...prev, printMethod: 'escpos' }));
+                  setPrintMethod('escpos');
+                  await onPersistPrintMethod?.('escpos');
+                  toast.success(t('printerCalibrationUsingEscpos'));
+                }}
                 onColumnsChange={(paperWidth) => {
                   setPaperWidthTouched(true);
                   setPrinterForm((p) => ({ ...p, paper_width: paperWidth }));
@@ -1100,6 +1119,12 @@ export function PrintersSettingsTab({
                 onPaperSizeChange={(printerPaperSize) => {
                   markHydrationTouched('printerPaperSize');
                   setPrintingForm((previous) => ({ ...previous, printerPaperSize }));
+                }}
+                headerLayout={printingForm.billHeaderLayout}
+                onHeaderLayoutChange={(billHeaderLayout) => {
+                  if (!canEditPrintingOptions) return;
+                  markHydrationTouched('billHeaderLayout');
+                  setPrintingForm((previous) => ({ ...previous, billHeaderLayout }));
                 }}
               />
 
@@ -1646,7 +1671,8 @@ export function PrintersSettingsTab({
                     id="footer-font-size"
                     label={t('footerFontSize')}
                     value={footerFontShownPt}
-                    display={`${footerFontShownPt} pt`}
+                    unit="pt"
+                    precision={1}
                     min={BILL_PRINT_CALIBRATION_SPECS.footerFontSizePt.min}
                     max={BILL_PRINT_CALIBRATION_SPECS.footerFontSizePt.max}
                     step={BILL_PRINT_CALIBRATION_SPECS.footerFontSizePt.step}

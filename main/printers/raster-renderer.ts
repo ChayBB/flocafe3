@@ -17,6 +17,8 @@ import {
   type ThermalPrinterCapabilities,
 } from '../../shared/print/thermal-capabilities';
 import { paintRasterRequest } from '../../shared/print/raster-canvas';
+import { paintHeaderRaster } from '../../shared/print/raster-header-canvas';
+import type { RasterHeaderSpec } from '../../shared/print/receipt-header';
 
 const DEFAULT_RENDER_TIMEOUT_MS = 15_000;
 const MAX_RENDER_TIMEOUT_MS = 2_147_483_647;
@@ -27,6 +29,7 @@ export function rasterRendererHtml(): string {
 <style>html,body{margin:0;padding:0;background:#fff}canvas{display:block}</style>
 <script>
 const paintRasterRequest = ${paintRasterRequest.toString()};
+const paintHeaderRaster = ${paintHeaderRaster.toString()};
 (() => {
   const api = window.__floRaster;
   if (!api) return;
@@ -52,7 +55,9 @@ const paintRasterRequest = ${paintRasterRequest.toString()};
           }
         }
       }
-      return paintRasterRequest(request, () => document.createElement('canvas'));
+      return request.header
+        ? paintHeaderRaster(request, () => document.createElement('canvas'))
+        : paintRasterRequest(request, () => document.createElement('canvas'));
     } catch (error) {
       return makeFailure(request, 'render-failed', error instanceof Error ? error.message : String(error));
     }
@@ -596,6 +601,28 @@ function requestForRasterLine(
   };
 }
 
+/** One request that paints a whole configured header group; `text` is its plain fallback. */
+function headerRasterRequest(
+  header: RasterHeaderSpec,
+  capabilities: ThermalPrinterCapabilities,
+  requestId: string,
+  fallbackText: string,
+): RasterRenderRequest {
+  return {
+    version: 1,
+    requestId,
+    text: fallbackText || ' ',
+    widthDots: capabilities.raster.widthDots,
+    maxBandHeight: capabilities.raster.maxBandHeight,
+    direction: 'ltr',
+    style: 'normal',
+    financial: false,
+    maxLines: 256,
+    header: { ...header, dotsPerMm: capabilities.raster.dotsPerMm ?? header.dotsPerMm },
+    ...(capabilities.raster.font ? { bundledFont: capabilities.raster.font } : {}),
+  };
+}
+
 export async function renderUnsupportedRasterLines(
   renderer: Pick<ChromiumRasterRenderer, 'render'>,
   lines: readonly string[],
@@ -698,12 +725,14 @@ export async function renderUnsupportedRasterLines(
       )
       .filter(Boolean)
       .join('\n');
-    const needsRaster = ranges.some((range) =>
-      (range.sourceLines ?? range.lines).some((line) => {
-        const text = range.sourceLines ? line : stripRasterControlTokens(line);
-        return text.length > 0 && !isThermalTextRepresentable(text, capabilities);
-      }),
-    );
+    const needsRaster =
+      ranges.some((range) => range.header !== undefined) ||
+      ranges.some((range) =>
+        (range.sourceLines ?? range.lines).some((line) => {
+          const text = range.sourceLines ? line : stripRasterControlTokens(line);
+          return text.length > 0 && !isThermalTextRepresentable(text, capabilities);
+        }),
+      );
     if (!needsRaster) continue;
     const financial = ranges.some(
       (range) =>
@@ -717,6 +746,42 @@ export async function renderUnsupportedRasterLines(
     let failure: RasterLineRenderFailure | null = null;
     for (const range of ranges) {
       const renderedUnits: RasterSemanticUnit[] = [];
+      if (range.header) {
+        const request = headerRasterRequest(
+          range.header,
+          capabilities,
+          `${requestPrefix}-header-${range.lineIndex}`,
+          groupText,
+        );
+        let result: Awaited<ReturnType<typeof renderRasterSemanticUnit>>;
+        try {
+          result = await renderRasterSemanticUnit(renderer, request, false);
+        } catch (error) {
+          result = {
+            ok: false,
+            code: 'render-failed',
+            detail: error instanceof Error ? error.message : String(error),
+            financial: false,
+          };
+        }
+        if (!result.ok) {
+          failure = {
+            lineIndex: range.lineIndex,
+            lineCount: range.lineCount,
+            text: groupText,
+            financial: false,
+            code: result.code,
+            detail: result.detail,
+          };
+          break;
+        }
+        renderedRanges.push({
+          lineIndex: range.lineIndex,
+          lineCount: range.lines.length,
+          bands: result.unit.bands,
+        });
+        continue;
+      }
       const physicalSourceLines = mapPhysicalSourceLines(range);
       if (!physicalSourceLines) {
         failure = {

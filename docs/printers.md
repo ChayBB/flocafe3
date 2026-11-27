@@ -126,6 +126,72 @@ page at actual size. The test creates no bill, order, or payment. The calibratio
 ESC/POS jobs over USB and the network. WebUSB and browser-print jobs keep the store-wide bill
 settings.
 
+## Browser (Windows) printing calibration
+
+When **Print method** is browser printing, bills go through the Windows print dialog and the
+driver. The calibration card shows which route bills take, with a button to switch to ESC/POS. Its
+**Printer Calibration V2** panel applies only to browser printing and uses the store-wide `bill_*`
+settings:
+
+| Control | Setting | Range | Effect |
+| --- | --- | --- | --- |
+| Actual print area | `bill_print_width_mm` | 40-72 mm | Content width on the driver page |
+| Horizontal position | `bill_print_offset_mm` | -5 to +5 mm | Negative moves left; stops at the page edge |
+| Print scale | `bill_print_scale_pct` | 80-120 % | Scales the bill inside the content width |
+| Internal padding | `bill_print_padding_mm` | 0-5 mm | Space kept inside the content width on each side |
+| Top offset | `bill_print_top_offset_mm` | 0-10 mm | Blank space above the bill |
+
+The panel reads each Windows driver's page width, printable width, hard margins, and DPI through
+`GET /api/printers/driver-geometry`, and matches the printer by device name or by the queue on its
+IP address. It shows the paper margins and the effective offset, and warns when the content runs
+past the printable width or when an offset cannot be applied at the chosen width. The bill page is
+the driver's printable width in CSS millimetres. DPI is shown for reference only, because the
+browser path does not convert to dots.
+
+**Test profiles A, B, and C** print the calibration pattern at 66 mm / 0 mm, 68 mm / -2 mm, and
+68 mm / -1 mm. The pattern prints through the same browser path as bills and is never scaled. It
+contains a millimetre ruler, boxes 60-72 mm wide with L and R marks, a centre line, a 50 mm reference
+line, Thai text, a price column, and a test QR code. **Print sample receipt** prints a made-up bill
+whose QR code encodes test text, not a payment. The **calibration wizard** takes the measured
+reference line and the paper margins beside the widest complete box, and suggests a scale, offset,
+and content width. It applies them to the form only after you confirm.
+
+Every numeric control is a stepper: type a value, use the arrow keys, or press − and +. Out-of-range
+input shows the allowed range and is not applied. Print geometry and receipt appearance sit side by
+side on wide screens; scale, padding, and top offset are under **Advanced**. The action bar at the
+bottom of the card shows unsaved changes. **Save settings** stores the store-wide values,
+**Restore** returns to the values from when the card opened, and **Test print** prints the sample
+receipt with the values on screen.
+
+## Shop name and bill header layout
+
+The calibration card can replace the built-in header with a configured one, stored as one JSON
+setting, `bill_header_layout`. When the setting is empty, bills print the built-in header unchanged.
+Turning the layout on starts from the suggested design; nothing is stored until you save.
+
+- **Shop / branch name**: font size, weight, alignment, horizontal offset, and spacing after the
+  logo. The name comes from the store's business name.
+- **Bill header**: a table box beside the order number, invoice number, and date. The box has its
+  own label and number sizes, number weight, frame width and height, border on or off, border
+  thickness, corner radius, and inner padding. The order, invoice, and date lines have their own
+  sizes and weights, line spacing, and gap from the box. The whole group has a horizontal offset,
+  top and bottom spacing, and alignment.
+
+The suggested design is a 12 pt bold centred name with no extra spacing after the logo, a
+14 x 22 mm frame with a 0.3 mm border and 2 mm corners, a 22 pt bold table number under a 9 pt label,
+a 9 pt bold order number, 8 pt invoice and date lines, and a 2 mm gap. The live preview uses the
+calibrated content width. The card estimates the header width as frame width + gap + the widest
+information line, plus the group offset, and warns when it exceeds the content width or when the
+table name is wider than the frame. Order and invoice numbers are never truncated; on paper they
+wrap to another line.
+
+On browser printing the header is drawn in CSS millimetres and points. On ESC/POS, a printer whose
+profile supports raster images prints the name and the header group as image bands with the classic
+bill template. Native ESC/POS text mode has no point sizes, frames, or rounded corners, so text-only
+printers, other templates, and a failed raster render print the built-in text header. Bills without
+a table keep the built-in header. The ESC/POS paper calibration and the browser calibration stay
+separate.
+
 ## Arabic-script text
 
 In **Settings > Printers**, enable **Printer supports Arabic/Persian shaping** only for a thermal

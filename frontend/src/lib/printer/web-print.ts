@@ -47,6 +47,12 @@ import {
   type TotalsBlock,
 } from '@print/document';
 import type { ResolvedPrintLanguages, TextDirection } from '@print/types';
+import type { ReceiptHeaderLayout } from '@print/receipt-header';
+import {
+  receiptHeaderCss,
+  receiptHeaderGroupHtml,
+  receiptShopNameHtml,
+} from './receipt-header-html';
 
 export type PaperSize = 'thermal58' | 'thermal80';
 
@@ -156,6 +162,8 @@ export interface WebPrintOptions {
   loadPaymentQr?: () => Promise<PaymentQrImage | undefined>;
   /** Printer calibration: print area, position, font size, QR size, and line spacing. */
   printCalibration?: Partial<BillPrintCalibration>;
+  /** Saved shop-name and table/order header layout; null or absent keeps the built-in header. */
+  headerLayout?: ReceiptHeaderLayout | null;
 }
 
 export interface PaymentQrImage {
@@ -243,7 +251,12 @@ export async function printWebBill(
     throw error;
   }
 
-  // 3. Write HTML and trigger print
+  await printHtmlInWindow(printWindow, html);
+  return warnings;
+}
+
+/** Writes a ready document into a print window and opens the print dialog once its images decode. */
+export function printHtmlInWindow(printWindow: Window, html: string): Promise<void> {
   if (printWindow.closed) {
     throw new Error('Print window was closed before receipt could be printed');
   }
@@ -323,7 +336,7 @@ export async function printWebBill(
       toast.error('Failed to open print dialog');
       settle(err instanceof Error ? err : new Error(String(err)));
     }
-  }).then(() => warnings);
+  });
 }
 
 const IMAGE_WAIT_MS = 2000;
@@ -455,7 +468,11 @@ export function generateBillHtml(
     calibration: opts.printCalibration,
     textSize: opts.textSize,
   });
-  const styles = getPaperStyles(paperSize, opts.textSize) + thermalPrintAreaStyles(printArea);
+  const headerLayout = opts.headerLayout ?? null;
+  const styles =
+    getPaperStyles(paperSize, opts.textSize) +
+    thermalPrintAreaStyles(printArea) +
+    (headerLayout ? receiptHeaderCss(headerLayout) : '');
 
   const items = itemsBlock?.rows ?? [];
   const itemisedCharges = receiptChargeLines(totals?.chargesBreakdown);
@@ -478,8 +495,16 @@ export function generateBillHtml(
   const tableName = meta?.table?.name.text.trim() ?? '';
   const orderNumberText = (meta?.orderNumber?.text ?? '').trim().replace(/^#/, '');
   const tableBlock =
-    meta && tableName
-      ? `<div class="bill-meta">
+    meta && tableName && headerLayout
+      ? receiptHeaderGroupHtml({
+          tableLabel: L.table,
+          tableName,
+          orderNumber: orderNumberText,
+          invoiceHtml: directionalValue(meta.invoiceNumber, base),
+          dateHtml: receiptDate,
+        })
+      : meta && tableName
+        ? `<div class="bill-meta">
       <div class="table-box"><span class="table-box-label">${escapeHtml(L.table)}</span><span class="table-box-number">${escapeHtml(/^\d$/.test(tableName) ? tableName.padStart(2, '0') : tableName)}</span></div>
       <div class="bill-meta-lines">
         ${orderNumberText ? `<strong dir="ltr">${escapeHtml(orderNumberText)}</strong>` : ''}
@@ -487,7 +512,7 @@ export function generateBillHtml(
         <span>${receiptDate}</span>
       </div>
     </div>`
-      : '';
+        : '';
 
   return `<!DOCTYPE html>
 <html lang="${localeTag}" dir="${dir}">
@@ -509,7 +534,7 @@ export function generateBillHtml(
     <!-- Header -->
     <div class="header">
       ${header?.logo && header.logo.startsWith('data:image/') ? `<div class="logo-container"><img ${receiptLogoImgAttrs(header.logoSize, header.logoOffsetMm, header.logoWidthMm, header.logoHeightMm)} src="${escapeHtml(header.logo)}" alt="Logo" /></div>` : ''}
-      ${header?.name ? `<h1>${escapeHtml(header.name.text)}</h1>` : ''}
+      ${header?.name ? (headerLayout ? receiptShopNameHtml(header.name.text) : `<h1>${escapeHtml(header.name.text)}</h1>`) : ''}
       ${header?.address ? `<p>${escapeHtml(header.address.text).replace(/\n/g, '<br>')}</p>` : ''}
       ${header?.phone && header.phoneLabel ? `<p>${escapeHtml(header.phoneLabel.primary)}: ${directionalValue(header.phone, base)}</p>` : ''}
       ${header?.taxId ? `<p>${escapeHtml(header.taxId.label.primary)}: ${directionalValue(header.taxId.value, base)}</p>` : ''}
@@ -735,6 +760,10 @@ export interface ThermalPrintArea {
   footerAlign: 'left' | 'center' | 'right';
   /** Weight of the bill details, items, and subtotals; extra-large text keeps them heavier. */
   bodyWeight: number;
+  /** Content scale (1 = 100%), applied inside the content width so the bill keeps its place. */
+  scale: number;
+  paddingMm: number;
+  topOffsetMm: number;
 }
 
 /** The calibrated receipt area on the driver's printable page, with its type and QR sizes. */
@@ -764,7 +793,18 @@ export function resolveThermalPrintArea(
     footerFontPx: Math.round(setting('footerFontSizePt') * CSS_PX_PER_PT * 10) / 10,
     footerAlign: FOOTER_ALIGN[setting('footerAlign')] ?? 'center',
     bodyWeight: normalizePrinterTextSize(opts.textSize) === 'extra_large' ? 700 : 400,
+    scale: (setting('scalePct') || 100) / 100,
+    paddingMm: Math.min(setting('paddingMm'), widthMm / 4),
+    topOffsetMm: setting('topOffsetMm'),
   };
+}
+
+/** CSS that scales the bill inside its content box, so a 50 mm line can be trued without moving it. */
+function thermalScaleStyles(area: ThermalPrintArea): string {
+  if (area.scale === 1) return '';
+  const innerMm = Math.round(((area.widthMm - area.paddingMm * 2) / area.scale) * 100) / 100;
+  return `
+    .bill-container { zoom: ${area.scale}; width: ${innerMm}mm; max-width: none; }`;
 }
 
 /** On 80 mm paper items read name 60% (wrapping), quantity 16% centred, amount 24% unwrapped. */
@@ -785,7 +825,7 @@ export function thermalPrintAreaStyles(area: ThermalPrintArea): string {
   return `
     @page { size: ${area.pageMm}mm auto; margin: 0; }
     html { margin: 0; padding: 0; }
-    body { width: ${area.widthMm}mm; max-width: ${area.widthMm}mm; margin: 0 0 0 ${area.leftMm}mm; font-size: ${font}; line-height: ${area.lineHeight}; }
+    body { width: ${area.widthMm}mm; max-width: ${area.widthMm}mm; margin: 0 0 0 ${area.leftMm}mm; padding: ${area.topOffsetMm}mm ${area.paddingMm}mm 0; font-size: ${font}; line-height: ${area.lineHeight}; }
     .bill-container { padding: 1mm 0; width: 100%; max-width: 100%; font-size: ${font}; overflow-wrap: anywhere; }
     .header { margin-bottom: 6px; padding-bottom: 4px; }
     .receipt-logo { max-width: 100%; }
@@ -805,6 +845,7 @@ ${area.pageMm >= 72 ? FIXED_ITEM_COLUMNS : ''}
     .bill-meta, .bill-meta-lines strong { font-size: ${font}; }
     .payment-qr-account { font-size: 1.1em; overflow-wrap: anywhere; }
     .payment-qr { width: ${area.qrSizeMm}mm; height: ${area.qrSizeMm}mm; max-width: 100%; image-rendering: pixelated; }
+${thermalScaleStyles(area)}
   `;
 }
 

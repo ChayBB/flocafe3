@@ -137,6 +137,12 @@ export interface BillPrintCalibration {
   footerAlign: number;
   /** 1 prints amounts without the currency symbol; 0 keeps it. */
   hideCurrencySymbol: number;
+  /** Browser-print scale in percent; 0 prints at 100%. */
+  scalePct: number;
+  /** Space kept inside the content width on both sides, in mm. */
+  paddingMm: number;
+  /** Blank space above the bill on the browser page, in mm. */
+  topOffsetMm: number;
 }
 
 interface BillPrintSettingSpec {
@@ -172,6 +178,15 @@ export const BILL_PRINT_CALIBRATION_SPECS: Record<
     step: 1,
     zeroIsDefault: true,
   },
+  scalePct: { setting: 'bill_print_scale_pct', min: 80, max: 120, step: 1, zeroIsDefault: true },
+  paddingMm: { setting: 'bill_print_padding_mm', min: 0, max: 5, step: 0.5, zeroIsDefault: false },
+  topOffsetMm: {
+    setting: 'bill_print_top_offset_mm',
+    min: 0,
+    max: 10,
+    step: 0.5,
+    zeroIsDefault: false,
+  },
 };
 
 export const BILL_PRINT_CALIBRATION_FIELDS = Object.keys(
@@ -187,6 +202,9 @@ export const DEFAULT_BILL_PRINT_CALIBRATION: BillPrintCalibration = {
   footerFontSizePt: 0,
   footerAlign: 0,
   hideCurrencySymbol: 0,
+  scalePct: 0,
+  paddingMm: 0,
+  topOffsetMm: 0,
 };
 
 function roundToStep(value: number, step: number): number {

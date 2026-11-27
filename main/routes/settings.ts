@@ -103,6 +103,12 @@ import {
 import { listMerchantPrintTemplates } from '../services/merchant-print-templates';
 import { isSyntacticallyValidCurrencyCode } from '../../shared/print/currency';
 import {
+  normalizeReceiptHeaderLayout,
+  parseReceiptHeaderLayout,
+  RECEIPT_HEADER_LAYOUT_SETTING,
+  receiptHeaderLayoutError,
+} from '../../shared/print/receipt-header';
+import {
   BILL_PRINT_CALIBRATION_FIELDS,
   BILL_PRINT_CALIBRATION_SPECS,
   billPrintCalibrationFromSettings,
@@ -242,6 +248,9 @@ const OPTIONAL_SETTING_DEFAULTS: Record<string, string> = {
   bill_footer_font_size_pt: '0',
   bill_footer_align: '0',
   bill_hide_currency_symbol: '0',
+  bill_print_scale_pct: '0',
+  bill_print_padding_mm: '0',
+  bill_print_top_offset_mm: '0',
   bill_show_large_order_number: 'true',
   receipt_logo: '',
   receipt_logo_raster: '',
@@ -2434,6 +2443,7 @@ const PRINTING_BATCH_KEYS = new Set<string>([
   'bill_logo_width_mm',
   'bill_logo_height_mm',
   ...BILL_PRINT_CALIBRATION_FIELDS.map((field) => BILL_PRINT_CALIBRATION_SPECS[field].setting),
+  RECEIPT_HEADER_LAYOUT_SETTING,
 ]);
 
 function parseCashDrawerPulseMethods(raw: string | undefined): string[] {
@@ -2473,6 +2483,7 @@ function printingShape(s: Record<string, string>) {
     bill_logo_width_mm: normalizeReceiptLogoDimensionMm(s.bill_logo_width_mm),
     bill_logo_height_mm: normalizeReceiptLogoDimensionMm(s.bill_logo_height_mm),
     ...billPrintCalibrationToSettings(billPrintCalibrationFromSettings(s)),
+    bill_header_layout: parseReceiptHeaderLayout(s[RECEIPT_HEADER_LAYOUT_SETTING]),
     bill_show_name: s.bill_show_name !== 'false',
     bill_show_address: s.bill_show_address !== 'false',
     bill_show_phone: s.bill_show_phone !== 'false',
@@ -2566,6 +2577,11 @@ router.put(
           return res.status(400).json({ error: billPrintSettingError(field) });
         }
       }
+      const headerLayoutError =
+        values[RECEIPT_HEADER_LAYOUT_SETTING] === undefined
+          ? null
+          : receiptHeaderLayoutError(values[RECEIPT_HEADER_LAYOUT_SETTING]);
+      if (headerLayoutError) return res.status(400).json({ error: headerLayoutError });
       const billLanguagePolicy = validateLanguagePolicySetting(
         BILL_LANGUAGE_POLICY_KEY,
         values[BILL_LANGUAGE_POLICY_KEY],
@@ -2654,6 +2670,12 @@ router.put(
         if (isBillPrintSettingValue(field, values[setting])) {
           entries[setting] = String(normalizeBillPrintSetting(field, values[setting]));
         }
+      }
+      if (values[RECEIPT_HEADER_LAYOUT_SETTING] !== undefined) {
+        entries[RECEIPT_HEADER_LAYOUT_SETTING] =
+          values[RECEIPT_HEADER_LAYOUT_SETTING] === null
+            ? ''
+            : JSON.stringify(normalizeReceiptHeaderLayout(values[RECEIPT_HEADER_LAYOUT_SETTING]));
       }
       if (hasCashDrawerEnabled) {
         entries.cash_drawer_pulse_enabled = values.cash_drawer_pulse_enabled ? 'true' : 'false';

@@ -8,6 +8,7 @@
  */
 
 import type { ThermalPrinterCapabilities } from './thermal-capabilities';
+import { isRasterHeaderSpec, type RasterHeaderSpec } from './receipt-header';
 
 export const DEFAULT_RASTER_MAX_BAND_HEIGHT = 200;
 const MAX_RASTER_WIDTH_DOTS = 8192;
@@ -52,6 +53,8 @@ export interface RasterSemanticLineGroup {
   readonly sourceTextScales?: readonly (number | undefined)[];
   readonly financialSourceLines?: readonly boolean[];
   readonly financial?: boolean;
+  /** Paints the group as one configured header band instead of line by line. */
+  readonly header?: RasterHeaderSpec;
 }
 
 export interface RasterRenderRequest {
@@ -71,6 +74,8 @@ export interface RasterRenderRequest {
   readonly maxLines: number;
   /** An optional data: URL for a font bundled by the application, never a network URL. */
   readonly bundledFont?: { readonly family: string; readonly dataUrl: string };
+  /** A configured header band; `text` still carries the plain fallback lines. */
+  readonly header?: RasterHeaderSpec;
 }
 
 export type RasterRenderResult =
@@ -410,6 +415,7 @@ export function isRasterRenderRequest(value: unknown): value is RasterRenderRequ
           ['normal', 'bold', 'double-height', 'double-width', 'font-b'].includes(style),
         ))) &&
     typeof request.financial === 'boolean' &&
+    (request.header === undefined || isRasterHeaderSpec(request.header)) &&
     Number.isSafeInteger(request.maxLines) &&
     (request.maxLines as number) > 0 &&
     (request.maxLines as number) <= 256 &&

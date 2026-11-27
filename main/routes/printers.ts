@@ -38,6 +38,8 @@ import {
   printPaymentRequestSlip,
   buildPaymentRequestSlipHtml,
   WINDOWS_DOCUMENT_PRINTER_MARKER,
+  readWindowsDriverGeometry,
+  matchWindowsDriver,
   printPaymentTicketDetailed,
   detectConnectedPrinters,
   prepareReceipt,
@@ -375,6 +377,30 @@ router.get(
   (_req: Request, res: Response) => {
     res.json({ unprinted: listUnprintedKots() });
   },
+);
+
+// GET /api/printers/driver-geometry — page size, printable area, margins and DPI each Windows driver reports
+router.get(
+  '/driver-geometry',
+  requirePermission('printers.manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const text = (value: unknown) => (typeof value === 'string' ? value : null);
+    try {
+      const drivers = await readWindowsDriverGeometry();
+      const match = matchWindowsDriver(
+        {
+          device_name: text(req.query.device),
+          name: text(req.query.name),
+          ip_address: text(req.query.ip),
+        },
+        drivers,
+      );
+      res.json({ drivers, match });
+    } catch (error: any) {
+      console.warn('[Printers] Reading Windows driver geometry failed:', error?.message || error);
+      res.json({ drivers: [], match: null, error: 'driver geometry unavailable' });
+    }
+  }),
 );
 
 router.get('/:id', requirePermission('printers.manage'), (req: Request, res: Response) => {
@@ -1381,6 +1407,7 @@ router.post(
         points_balance: pointsBalance,
         trim_decimals: settings.printer_trim_decimals === 'true',
         hide_currency_symbol: Number(settings.bill_hide_currency_symbol) > 0,
+        header_layout: settings.bill_header_layout || '',
         timezone: settings.timezone || '',
         show_name: settings.bill_show_name !== 'false',
         show_address: settings.bill_show_address !== 'false',

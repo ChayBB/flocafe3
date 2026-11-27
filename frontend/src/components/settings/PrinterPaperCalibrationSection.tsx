@@ -65,10 +65,6 @@ const NUMERIC_TILES = [
   ['cutFeedMm', 'paperCalibrationCutFeed'],
 ] as const;
 
-function formatMm(value: number): string {
-  return `${Number(value.toFixed(1))} mm`;
-}
-
 export function paperMmForHead(headDots: number): number {
   return headDots <= 384 ? 58 : 80;
 }
@@ -112,7 +108,8 @@ export function PrinterPaperCalibrationSection({
           ? normalizePrinterPaperCalibration(res.data.calibration)
           : null;
         setHead(res.data?.head ?? null);
-        setSaved(stored);
+        // A printer without a stored calibration prints with the defaults, so they count as saved.
+        setSaved(stored ?? normalizePrinterPaperCalibration(DEFAULT_PRINTER_PAPER_CALIBRATION));
         setValues(
           stored ?? {
             ...DEFAULT_PRINTER_PAPER_CALIBRATION,
@@ -133,7 +130,7 @@ export function PrinterPaperCalibrationSection({
     () => (head ? resolvePaperLayout(head.headDots, head.dotsPerMm, values) : null),
     [head, values],
   );
-  const dirty = JSON.stringify(values) !== JSON.stringify(saved ?? values) || saved === null;
+  const dirty = saved !== null && JSON.stringify(values) !== JSON.stringify(saved);
   const maxColumns = layout ? maxColumnsForDots(layout.contentDots) : null;
   const disabled = !editable || !printerId || !loaded;
 
@@ -164,7 +161,7 @@ export function PrinterPaperCalibrationSection({
       const path = `/printer-calibration/${encodeURIComponent(printerId)}`;
       if (isDefaultPaperCalibration(values) && legacyOffsetMm === 0) {
         await api.delete(path);
-        setSaved(null);
+        setSaved(normalizePrinterPaperCalibration(DEFAULT_PRINTER_PAPER_CALIBRATION));
       } else {
         const res = await api.put(path, values);
         setSaved(normalizePrinterPaperCalibration(res.data?.calibration ?? values));
@@ -194,10 +191,15 @@ export function PrinterPaperCalibrationSection({
   };
 
   return (
-    <div className="space-y-3 rounded-lg border border-border p-3" data-testid="paper-calibration">
+    <div
+      className="space-y-2 rounded-md border border-border p-2.5"
+      data-testid="paper-calibration"
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <span className="flex flex-col">
-          <span className="font-medium text-foreground">{t('paperCalibrationTitle')}</span>
+          <span className="text-[13px] font-semibold text-foreground">
+            {t('paperCalibrationTitle')}
+          </span>
           <span className="text-[11px] text-muted-foreground" dir="auto">
             {head
               ? t('paperCalibrationHead', {
@@ -209,24 +211,26 @@ export function PrinterPaperCalibrationSection({
               : t('paperCalibrationHint')}
           </span>
         </span>
-        {saved === null && loaded && (
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+        {dirty && loaded && (
+          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
             {t('paperCalibrationNotSaved')}
           </span>
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-x-6 sm:grid-cols-2">
         {NUMERIC_TILES.map(([field, labelKey]) => (
           <SliderTile
             key={field}
             id={`paper-calibration-${field}`}
             label={t(labelKey)}
             value={values[field]}
-            display={
+            unit="mm"
+            precision={1}
+            note={
               field === 'cutFeedMm' && values.cutFeedMm === 0
                 ? t('printerCalibrationAuto')
-                : formatMm(values[field])
+                : undefined
             }
             min={PAPER_CALIBRATION_SPECS[field].min}
             max={PAPER_CALIBRATION_SPECS[field].max}
@@ -237,10 +241,10 @@ export function PrinterPaperCalibrationSection({
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-foreground">{t('paperCalibrationAlign')}</span>
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
+        <span className="text-[13px] text-foreground">{t('paperCalibrationAlign')}</span>
         <div
-          className="flex gap-1 rounded-full bg-muted/60 p-0.5"
+          className="flex gap-0.5 rounded-md bg-muted/60 p-0.5"
           role="radiogroup"
           aria-label={t('paperCalibrationAlign')}
         >
@@ -252,7 +256,7 @@ export function PrinterPaperCalibrationSection({
               aria-checked={values.align === align}
               disabled={disabled}
               onClick={() => set({ align })}
-              className={`rounded-full px-3 py-1 text-xs font-medium ${
+              className={`h-7 rounded px-2.5 text-xs font-medium ${
                 values.align === align
                   ? 'bg-card text-foreground shadow-sm'
                   : 'text-muted-foreground hover:bg-muted'
@@ -283,7 +287,7 @@ export function PrinterPaperCalibrationSection({
 
       {head && layout && <PaperPreview head={head} layout={layout} />}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-1.5">
         <ActionButton
           icon={<ChevronLeft size={14} />}
           label={t('paperCalibrationShiftLeft')}
@@ -324,7 +328,7 @@ export function PrinterPaperCalibrationSection({
           type="button"
           onClick={() => void save()}
           disabled={disabled || busy !== null || !dirty}
-          className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+          className="flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
           data-testid="paper-calibration-save"
         >
           <Save size={14} />
@@ -364,7 +368,7 @@ function ActionButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+      className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
     >
       {icon}
       {label}
@@ -381,9 +385,9 @@ function PaperPreview({ head, layout }: { head: PrinterHeadInfo; layout: PaperLa
   const t = useTranslations('settings');
   const g = paperPreviewGeometry(head, layout);
   return (
-    <div className="rounded-lg bg-muted/50 px-4 py-4" data-testid="paper-calibration-preview">
+    <div className="rounded-md bg-muted/50 px-3 py-2" data-testid="paper-calibration-preview">
       <div className="mx-auto max-w-full" style={{ width: `${g.paperMm * 3}px` }} dir="ltr">
-        <div className="relative h-28 border border-border bg-white shadow-sm">
+        <div className="relative h-14 border border-border bg-white shadow-sm">
           <div
             className="absolute inset-y-0 left-0 bg-red-100/80"
             style={{ width: pct(g.headLeftMm, g.paperMm) }}

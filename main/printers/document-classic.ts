@@ -79,6 +79,12 @@ import { clockNow } from '../lib/clock';
 import { receiptChargeLines } from '../../shared/charges';
 import { isExcludedFromBillReceipt } from '../../shared/order-item-status';
 import { itemLine } from '../../shared/item-line';
+import {
+  headerTableNumber,
+  parseReceiptHeaderLayout,
+  type RasterHeaderSpec,
+  type ReceiptHeaderLayout,
+} from '../../shared/print/receipt-header';
 
 // Direction facts (registry-derived, no language unions).
 
@@ -307,6 +313,8 @@ export interface ClassicDocumentRenderOptions {
   readonly maskCustomerPhone?: boolean;
   readonly rasterGroups?: RasterSemanticLineGroup[];
   readonly financialLineRanges?: Array<{ lineIndex: number; lineCount: number }>;
+  /** Saved bill header layout, painted as raster bands when the printer rasterizes. */
+  readonly headerLayout?: ReceiptHeaderLayout | null;
 }
 
 function labelOf(label: SemanticLabel): string {
@@ -422,6 +430,7 @@ export function renderBillDocumentToClassicLines(
       sourceLayouts?: readonly (RasterTextLayout | undefined)[];
       financialSourceLines?: readonly boolean[];
       financial?: boolean;
+      header?: RasterHeaderSpec;
     }>;
     financialRanges: {
       pre: Array<{ start: number; count: number }>;
@@ -430,6 +439,30 @@ export function renderBillDocumentToClassicLines(
     };
   }
   const segments = new Map<PrintDocumentBlock['kind'], BlockSegments>();
+  const headerLayout =
+    options.headerLayout && options.capabilities?.raster.enabled === true
+      ? options.headerLayout
+      : null;
+  const headerDotsPerMm = options.capabilities?.raster.dotsPerMm ?? 8;
+  /** Groups every line from `start` on, keeping each source row with its first physical line. */
+  const groupFrom = (
+    segment: BlockSegments,
+    groupId: string,
+    start: number,
+    sourceStart: number,
+    header?: RasterHeaderSpec,
+  ): void => {
+    const count = segment.main.length - start;
+    if (count <= 0) return;
+    segment.groups.push({
+      groupId,
+      start,
+      count,
+      sourceLines: segment.sourceLines.main.slice(sourceStart),
+      sourceControlLines: segment.sourceControlLines.main.slice(sourceStart),
+      ...(header ? { header } : {}),
+    });
+  };
   const segmentOf = (kind: PrintDocumentBlock['kind']): BlockSegments => {
     let segment = segments.get(kind);
     if (!segment) {
@@ -611,6 +644,8 @@ export function renderBillDocumentToClassicLines(
             segment.main.push(`{RAW_BYTES:${Buffer.from(rawBytes).toString('base64')}}`);
           }
         }
+        const nameStart = segment.main.length;
+        const nameSourceStart = segment.sourceLines.main.length;
         if (block.name) {
           segment.main.push(
             '{STORE_NAME}{CENTER}{BOLD}{FONT_B}{DOUBLE_HEIGHT}{DOUBLE_WIDTH}' +
@@ -625,7 +660,17 @@ export function renderBillDocumentToClassicLines(
           );
           segment.sourceLines.main.push(block.name.text);
           segment.sourceControlLines.main.push(segment.main.at(-1) ?? '');
+          if (headerLayout) {
+            groupFrom(segment, 'header-shop-name', nameStart, nameSourceStart, {
+              kind: 'shop-name',
+              layout: headerLayout,
+              dotsPerMm: headerDotsPerMm,
+              shopName: block.name.text,
+            });
+          }
         }
+        const contactStart = segment.main.length;
+        const contactSourceStart = segment.sourceLines.main.length;
         // Contact/tax facts sit under the store name, as on the browser bill, and travel
         // with the header block's position in reordered compositions.
         const contactLines: string[] = [];
@@ -646,6 +691,9 @@ export function renderBillDocumentToClassicLines(
           );
           segment.sourceLines.main.push(contactLine);
           segment.sourceControlLines.main.push(segment.main[start] ?? '');
+        }
+        if (headerLayout && segment.groups.length > 0) {
+          groupFrom(segment, 'business-header', contactStart, contactSourceStart);
         }
         break;
       }
@@ -720,7 +768,9 @@ export function renderBillDocumentToClassicLines(
         };
         pushPlain(dash, dash);
         const cleanOrderNumber = block.orderNumber?.text.trim().replace(/^#/, '') ?? '';
-        if (block.showLargeOrderNumber === true && cleanOrderNumber.length > 0) {
+        const headerGroup =
+          headerLayout !== null && block.table !== undefined && block.table !== null;
+        if (block.showLargeOrderNumber === true && cleanOrderNumber.length > 0 && !headerGroup) {
           // The bill's order number prints bold at body size; the kitchen ticket keeps the large one.
           const orderBannerText = `#${cleanOrderNumber}`;
           pushPlain(`{CENTER}{BOLD}${normalize(orderBannerText)}{/BOLD}{/CENTER}`, orderBannerText);
@@ -758,6 +808,34 @@ export function renderBillDocumentToClassicLines(
             ' ' +
             date.toLocaleTimeString(dateLocale, clock)
           : namedMonth;
+        if (headerGroup && headerLayout && block.table) {
+          groupFrom(segment, 'document-meta', 0, 0);
+          const headerStart = segment.main.length;
+          const headerSourceStart = segment.sourceLines.main.length;
+          const tableLabel = block.table.label.primary
+            .replace('{name}', '')
+            .replace(/[:：]s*$/, '')
+            .trim();
+          if (cleanOrderNumber) pushMeta(cleanOrderNumber);
+          pushMeta(block.invoiceNumber.text);
+          pushMeta(printedDate);
+          pushMeta(tableLabel + ' ' + block.table.name.text);
+          groupFrom(segment, 'header-group', headerStart, headerSourceStart, {
+            kind: 'group',
+            layout: headerLayout,
+            dotsPerMm: headerDotsPerMm,
+            tableLabel,
+            tableName: headerTableNumber(block.table.name.text),
+            orderNumber: cleanOrderNumber,
+            invoiceNumber: block.invoiceNumber.text,
+            dateText: printedDate,
+          });
+          const tailStart = segment.main.length;
+          const tailSourceStart = segment.sourceLines.main.length;
+          pushPlain(dash, dash);
+          groupFrom(segment, 'document-meta-end', tailStart, tailSourceStart);
+          break;
+        }
         // The date shares the bill-number row on the right, dropping the labels when the row is
         // tight. Only when even the bare number and date do not fit does the label keep the date's
         // row and the bill number move whole to the next line, never split mid-number.
@@ -1312,6 +1390,7 @@ export function renderBillDocumentToClassicLines(
               ? { financialSourceLines: group.financialSourceLines }
               : {}),
             ...(group.financial ? { financial: true } : {}),
+            ...(group.header ? { header: group.header } : {}),
           });
         }
       } else {
@@ -1423,6 +1502,7 @@ export function renderClassicReceiptViaDocument(
     maskCustomerPhone: false,
     preserveCurrencySymbol: opts.preserveCurrencySymbol,
     hideCurrencySymbol: semanticBusiness?.hide_currency_symbol === true,
+    headerLayout: parseReceiptHeaderLayout(semanticBusiness?.header_layout),
   };
   const lines = renderBillDocumentToClassicLines(document, {
     ...baseRenderOptions,
