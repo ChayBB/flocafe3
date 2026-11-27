@@ -383,6 +383,66 @@ async function main() {
     assertEqualOrThrow(zoned('tb-own').floor, '1-1', 'the table moves to its new zone');
     assertEqualOrThrow(zoned('tb-own').position_x, null, 'a moved table leaves the old floor plan');
     assertEqualOrThrow(zoned('tb-other').position_x, 10, 'an unmoved table keeps its position');
+    db.prepare(
+      `INSERT INTO tables (id, number, capacity, status, floor, is_active, owner_user_id)
+       VALUES ('tb-skip', '98', 4, 'available', 'Old', 1, ?), ('tb-busy', '99', 4, 'occupied', 'Old', 1, NULL)`,
+    ).run(owner.userId);
+    db.prepare(
+      `INSERT INTO orders (order_number, type, subtotal, tax_amount, total, status, table_id, created_at, updated_at)
+       VALUES ('ORD-REZONE-BUSY', 'dine_in', 0, 0, 0, 'pending', 'tb-busy', datetime('now'), datetime('now'))`,
+    ).run();
+    const rezoneClosing = (closeIds: unknown) =>
+      api(baseUrl, '/api/tables/zones', {
+        method: 'PUT',
+        headers: owner.authHeader,
+        body: {
+          zones: [{ name: '1-1', table_ids: ['tb-own', 'tb-other'] }],
+          close_table_ids: closeIds,
+        },
+      });
+    assertEqualOrThrow(
+      (await rezoneClosing(['tb-own'])).status,
+      400,
+      'a table cannot be both zoned and closed',
+    );
+    const closedOnRezone = await rezoneClosing(['tb-skip', 'tb-busy']);
+    assertEqualOrThrow(closedOnRezone.status, 200, 're-zone with tables not in use succeeds');
+    assertEqualOrThrow(
+      JSON.stringify(closedOnRezone.data.closed_tables),
+      JSON.stringify(['98']),
+      'the free table not in use is closed',
+    );
+    assertEqualOrThrow(
+      JSON.stringify(closedOnRezone.data.busy_tables),
+      JSON.stringify(['99']),
+      'a table not in use with an open order stays open',
+    );
+    const skipRow = db
+      .prepare("SELECT is_active, owner_user_id FROM tables WHERE id = 'tb-skip'")
+      .get() as { is_active: number; owner_user_id: string | null };
+    assertEqualOrThrow(skipRow.is_active, 0, 'the closed table is inactive');
+    assertEqualOrThrow(skipRow.owner_user_id, null, 'the closed table loses its staff');
+    assertEqualOrThrow(
+      (
+        db.prepare("SELECT is_active FROM tables WHERE id = 'tb-busy'").get() as {
+          is_active: number;
+        }
+      ).is_active,
+      1,
+      'the busy table is still open',
+    );
+    assertOrThrow(
+      Boolean(
+        db
+          .prepare(
+            "SELECT 1 FROM table_owner_audit WHERE table_id = 'tb-skip' AND action = 'table_closed_on_rezone'",
+          )
+          .get(),
+      ),
+      'closing a table on re-zone is audited',
+    );
+    db.prepare("DELETE FROM orders WHERE order_number = 'ORD-REZONE-BUSY'").run();
+    db.prepare("DELETE FROM tables WHERE id IN ('tb-skip', 'tb-busy')").run();
     const shuffled = await api(baseUrl, '/api/tables/owner-assignment/shuffle', {
       method: 'POST',
       headers: owner.authHeader,

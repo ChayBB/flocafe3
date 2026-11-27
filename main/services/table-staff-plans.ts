@@ -373,7 +373,8 @@ export interface PlanApplyResult {
   busy_tables: string[];
 }
 
-function tableIsBusy(db: Db, tableId: string): boolean {
+/** A table with an unfinished or held order must stay open. */
+export function tableIsBusy(db: Db, tableId: string): boolean {
   return Boolean(
     db
       .prepare(

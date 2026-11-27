@@ -40,6 +40,7 @@ import {
   duplicateTableStaffPlan,
   listTableStaffPlans,
   suggestTableStaffPlan,
+  tableIsBusy,
   updateTableStaffPlan,
   validatePlanInput,
 } from '../services/table-staff-plans';
@@ -62,8 +63,10 @@ import {
   type TableOwnerAssignmentMode,
   REZONE_SKIP_MAX_LENGTH,
   saveRezoneSkip,
+  setTableStaff,
   shuffleTableStaffNow,
 } from '../services/table-owner-rotation';
+import { currentBusinessDate } from '../services/attendance';
 
 const router = Router();
 
@@ -1053,14 +1056,53 @@ router.put('/zones', requirePermission('tables.manage'), (req: Request, res: Res
         moves.push({ id, floor: name });
       }
     }
+    const rawClose = req.body?.close_table_ids ?? [];
+    if (
+      !Array.isArray(rawClose) ||
+      rawClose.some((id) => typeof id !== 'string' || !active.has(id) || seen.has(id))
+    ) {
+      return res.status(400).json({
+        code: 'CLOSE_TABLES_INVALID',
+        error: 'Tables to close must be open tables outside the new zones',
+      });
+    }
+    const closeIds = [...new Set(rawClose as string[])];
+    const busy = closeIds.filter((id) => tableIsBusy(db, id));
+    const closing = closeIds.filter((id) => !busy.includes(id));
     const changed = moves.filter((move) => active.get(move.id) !== move.floor);
     withTxn(() => {
       const update = db.prepare(
         'UPDATE tables SET floor = ?, position_x = NULL, position_y = NULL, updated_at = ? WHERE id = ?',
       );
       for (const move of changed) update.run(move.floor, now(), move.id);
+      const businessDate = currentBusinessDate(db);
+      const readTable = db.prepare(
+        'SELECT id, floor, owner_user_id, backup_user_id FROM tables WHERE id = ?',
+      );
+      const close = db.prepare('UPDATE tables SET is_active = 0, updated_at = ? WHERE id = ?');
+      for (const id of closing) {
+        setTableStaff(
+          db,
+          readTable.get(id) as {
+            id: string;
+            floor: string | null;
+            owner_user_id: string | null;
+            backup_user_id: string | null;
+          },
+          { owner: null, backup: null },
+          { action: 'table_closed_on_rezone', actorUserId: actorOf(req), businessDate },
+        );
+        close.run(now(), id);
+      }
     });
-    res.json({ affected: changed.length });
+    const numbers = db.prepare('SELECT number FROM tables WHERE id = ?');
+    const label = (id: string) =>
+      String((numbers.get(id) as { number: string } | undefined)?.number ?? id);
+    res.json({
+      affected: changed.length,
+      closed_tables: closing.map(label),
+      busy_tables: busy.map(label),
+    });
   } catch (error: any) {
     res.locals.postHogError = error;
     console.error('[API] Re-zone failed:', error);

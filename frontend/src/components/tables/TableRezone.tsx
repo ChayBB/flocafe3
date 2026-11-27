@@ -70,8 +70,8 @@ export default function TableRezone({
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Tables marked as not in use keep their zone and stay out of the split.
-  const { ids: skipped } = resolveSkippedTables(skip, all);
+  // Tables marked as not in use stay out of the split and are closed when the new zones are saved.
+  const { ids: skipped, names: skippedNames } = resolveSkippedTables(skip, all);
   const sorted = all.filter((table) => !skipped.has(table.id));
   const staffNumber = Number(staff);
   const staffValid = Number.isInteger(staffNumber) && staffNumber >= 1;
@@ -99,13 +99,17 @@ export default function TableRezone({
   const apply = async () => {
     setSaving(true);
     try {
-      await api.put('/tables/zones', {
+      const { data } = await api.put<{ busy_tables?: string[] }>('/tables/zones', {
         zones: proposed.map((list) => ({
           name: zoneName(list),
           table_ids: list.map((table) => table.id),
         })),
+        close_table_ids: [...skipped],
       });
       toast.success(t('rezoneDone'));
+      if (data.busy_tables?.length) {
+        toast(t('rezoneBusyKeptOpen', { tables: data.busy_tables.join(', ') }));
+      }
       setConfirming(false);
       onRezoned();
     } catch {
@@ -233,6 +237,12 @@ export default function TableRezone({
           data-testid="table-rezone-confirm"
         >
           {t('rezoneConfirm', { count: proposed.length })}
+          {skipped.size > 0 && (
+            <>
+              <br />
+              {t('rezoneConfirmClose', { tables: skippedNames })}
+            </>
+          )}
         </p>
       )}
       <div className="mt-3 flex gap-2">
@@ -244,7 +254,9 @@ export default function TableRezone({
         <Button
           type="button"
           data-testid="table-rezone-apply"
-          disabled={saving || staffMismatch || proposed.length === 0 || unchanged}
+          disabled={
+            saving || staffMismatch || proposed.length === 0 || (unchanged && skipped.size === 0)
+          }
           onClick={() => (confirming ? void apply() : setConfirming(true))}
         >
           {confirming ? t('rezoneConfirmButton') : t('rezoneApply')}
