@@ -3289,6 +3289,7 @@ type CurrencyResetMenuSnapshot = {
   addons: Record<string, unknown>[];
   addonGroupProducts: Record<string, unknown>[];
   categoryAddonGroups: Record<string, unknown>[];
+  translations: Record<string, Record<string, unknown>[]>;
 };
 
 export interface CurrencyResetImpact {
@@ -3337,6 +3338,9 @@ function captureCurrencyResetMenu(dbInstance: Database.Database): CurrencyResetM
     addons: rows('addons'),
     addonGroupProducts: rows('addon_group_product'),
     categoryAddonGroups: rows('category_addon_groups'),
+    translations: Object.fromEntries(
+      MENU_TRANSLATION_TABLES.map(({ table }) => [table, rows(table)]),
+    ),
   };
 }
 
@@ -3435,6 +3439,23 @@ function restoreCurrencyResetMenu(
   insertSnapshotRows(dbInstance, 'product_variants', productVariants);
   insertSnapshotRows(dbInstance, 'addon_group_product', addonGroupProducts);
   insertSnapshotRows(dbInstance, 'category_addon_groups', categoryAddonGroups);
+  const survivingIds: Record<string, Set<unknown>> = {
+    products: productIds,
+    product_variants: new Set(
+      productVariants.map((variant) => (variant as Record<string, unknown>).id),
+    ),
+    categories: categoryIds,
+    addon_groups: addonGroupIds,
+    addons: new Set(addons.map((addon) => (addon as Record<string, unknown>).id)),
+  };
+  for (const { table, key, parent } of MENU_TRANSLATION_TABLES) {
+    const rows = snapshot.translations[table] ?? [];
+    insertSnapshotRows(
+      dbInstance,
+      table,
+      rows.filter((row) => survivingIds[parent].has(row[key])),
+    );
+  }
 }
 
 export async function resetDatabaseForCurrencyChange(
@@ -3444,7 +3465,14 @@ export async function resetDatabaseForCurrencyChange(
 ): Promise<{ backupPath: string; committed?: boolean; cleanupPending?: boolean }> {
   return withDatabaseMaintenanceLock(async (maintenanceSignal) => {
     const currentDb = getDatabase();
-    const PRESERVED_SETTINGS = ['country', 'currency', 'timezone', 'local_backup_enabled'] as const;
+    const PRESERVED_SETTINGS = [
+      'country',
+      'currency',
+      'timezone',
+      'local_backup_enabled',
+      'menu_locales',
+      'menu_base_locale',
+    ] as const;
     const settingsRows = currentDb
       .prepare(
         `SELECT key, value FROM settings WHERE key IN (${PRESERVED_SETTINGS.map(() => '?').join(', ')})`,
@@ -3472,8 +3500,8 @@ export async function resetDatabaseForCurrencyChange(
         writeSetting.run('currency', regional.currency, now());
         writeSetting.run('currency_symbol', regional.currencySymbol, now());
         writeSetting.run('timezone', regional.timezone, now());
-        if (settings.local_backup_enabled !== undefined) {
-          writeSetting.run('local_backup_enabled', settings.local_backup_enabled, now());
+        for (const key of ['local_backup_enabled', 'menu_locales', 'menu_base_locale'] as const) {
+          if (settings[key] !== undefined) writeSetting.run(key, settings[key], now());
         }
         freshDb.prepare('INSERT OR REPLACE INTO _flo_meta (key, value) VALUES (?, ?)').run(
           'currency_reset_pending',
@@ -10701,7 +10729,43 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       }
     },
   },
+  {
+    version: 151,
+    name: 'add_menu_translations',
+    up: () => {
+      for (const { table, key, parent } of MENU_TRANSLATION_TABLES) {
+        db.exec(`
+          CREATE TABLE IF NOT EXISTS ${table} (
+            id TEXT PRIMARY KEY,
+            ${key} TEXT NOT NULL,
+            locale TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT,${table === 'product_translations' ? '\n            variant_group_name TEXT,' : ''}
+            status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+            source_hash TEXT NOT NULL,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (${key}, locale),
+            FOREIGN KEY (${key}) REFERENCES ${parent}(id) ON DELETE CASCADE
+          );
+        `);
+      }
+      insertSettingIfMissing('menu_locales', '[]');
+      // The menu's own language stays put when the staff later switch the UI language.
+      const language = db.prepare("SELECT value FROM settings WHERE key = 'language'").get() as
+        | { value?: string }
+        | undefined;
+      if (language?.value) insertSettingIfMissing('menu_base_locale', language.value);
+    },
+  },
 ];
+
+export const MENU_TRANSLATION_TABLES = [
+  { table: 'product_translations', key: 'product_id', parent: 'products' },
+  { table: 'product_variant_translations', key: 'variant_id', parent: 'product_variants' },
+  { table: 'category_translations', key: 'category_id', parent: 'categories' },
+  { table: 'modifier_group_translations', key: 'addon_group_id', parent: 'addon_groups' },
+  { table: 'modifier_option_translations', key: 'addon_id', parent: 'addons' },
+] as const;
 
 const LEGACY_LOCAL_MIGRATIONS: typeof MIGRATIONS = [
   {

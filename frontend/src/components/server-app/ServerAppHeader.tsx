@@ -6,6 +6,7 @@ import { ChefHat, History, Moon, Sun, UtensilsCrossed, UserRound } from 'lucide-
 import { useTranslations } from 'use-intl';
 import type { Language } from '@/lib/i18n/languages';
 import { LanguageFlag } from './LanguageFlag';
+import { menuLocaleBadge, menuLocaleName } from '@/lib/menu-locale';
 import { ServiceMenu } from './ServiceMenu';
 import { TableUserSelector } from './TableUserSelector';
 
@@ -32,6 +33,8 @@ export function ServerAppHeader({
   customerName,
   language,
   onLanguage,
+  menuLocale,
+  onCycleMenuLocale,
   onStaffLogin,
   staffLoginLabel,
   staffName,
@@ -53,6 +56,9 @@ export function ServerAppHeader({
   customerName: ReactNode;
   language: Language;
   onLanguage: (language: Language) => void;
+  /** A guest menu with translations steps through its languages instead of Thai/English. */
+  menuLocale?: string | null;
+  onCycleMenuLocale?: () => void;
   onStaffLogin: () => void;
   staffLoginLabel: string;
   staffName?: string;
@@ -111,10 +117,27 @@ export function ServerAppHeader({
                 data-testid="server-app-language-button"
                 aria-label={t('changeLanguage')}
                 title={t('changeLanguage')}
-                onClick={() => onLanguage(language === 'th' ? 'en' : 'th')}
+                onClick={() =>
+                  menuLocale && onCycleMenuLocale
+                    ? onCycleMenuLocale()
+                    : onLanguage(language === 'th' ? 'en' : 'th')
+                }
                 className={ICON_BUTTON}
               >
-                <LanguageFlag language={language} className="size-[21.6px]" />
+                {menuLocale && menuLocale !== 'th' && menuLocale !== 'en' ? (
+                  <span
+                    data-testid="server-app-menu-locale"
+                    title={menuLocaleName(menuLocale)}
+                    className="flex size-[21.6px] items-center justify-center rounded-full bg-[#111111] text-[10px] font-bold text-white"
+                  >
+                    {menuLocaleBadge(menuLocale)}
+                  </span>
+                ) : (
+                  <LanguageFlag
+                    language={menuLocale === 'th' || menuLocale === 'en' ? menuLocale : language}
+                    className="size-[21.6px]"
+                  />
+                )}
               </button>
               {onDark ? (
                 <button

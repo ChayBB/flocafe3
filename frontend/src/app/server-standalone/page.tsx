@@ -32,7 +32,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useSyncServerLanguage, writeLanguageOverride } from '@/lib/i18n';
+import { readLanguageOverride, useSyncServerLanguage, writeLanguageOverride } from '@/lib/i18n';
 import type { Language } from '@/lib/i18n/languages';
 import { usePosSettingsStore } from '@/store/pos-settings';
 import {
@@ -96,6 +96,13 @@ import { playSoundFile, unlockKdsAlertSound } from '@/lib/kds-alert-sound';
 import { kdsItemLine } from '@/lib/item-options-note';
 import { blockLongPressMenu } from '@/lib/block-long-press-menu';
 import { lockPageZoom } from '@/lib/lock-page-zoom';
+import { pickMenuLocale } from '@shared/menu-translations';
+import {
+  guestMenuLocaleOptions,
+  localizeMenu,
+  uiLanguageForMenuLocale,
+  type MenuLanguages,
+} from '@/lib/menu-locale';
 
 const SERVE_CONFIRM_BELL = '/sounds/serve-confirm-bell.wav';
 
@@ -168,6 +175,7 @@ type ServerAppInfo = {
   store_cover_version?: string | null;
   category_sort?: PosCategorySort;
   item_sort?: PosItemSort;
+  menu_languages?: MenuLanguages;
 };
 
 // Staff-only dialogs load on first use so a guest phone does not download their printing code.
@@ -374,6 +382,7 @@ const guestDeviceStorageKey = (tableId: string) => `flocafe:guest-device:${table
 const guestOrderStorageKey = (tableId: string) => `flocafe:guest-order:${tableId}`;
 const guestOrderJson = { headers: { 'Content-Type': 'application/json' } };
 const guestOrderStatusPath = '/api/guest/order/status';
+const GUEST_MENU_LOCALE_KEY = 'flocafe:guest-menu-locale';
 
 function readGuestDevice(key: string): string | null {
   try {
@@ -546,6 +555,50 @@ export default function ServerStandalonePage() {
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  // Guests read the menu in a language of their own; staff always see the menu's base text.
+  const menuLocaleOptions = user ? [] : guestMenuLocaleOptions(regional?.menu_languages);
+  const menuBaseLocale = regional?.menu_languages?.base_locale ?? language;
+  const [chosenMenuLocale, setChosenMenuLocale] = useState<string | null>(() =>
+    typeof window === 'undefined' ? null : readGuestDevice(GUEST_MENU_LOCALE_KEY),
+  );
+  const menuLocale =
+    menuLocaleOptions.length === 0
+      ? null
+      : chosenMenuLocale && menuLocaleOptions.includes(chosenMenuLocale)
+        ? chosenMenuLocale
+        : menuLocaleOptions.includes(language)
+          ? language
+          : menuBaseLocale;
+  const autoMenuLocaleRef = useRef(false);
+  useEffect(() => {
+    if (autoMenuLocaleRef.current || menuLocaleOptions.length === 0 || chosenMenuLocale) return;
+    autoMenuLocaleRef.current = true;
+    // A language this phone already picked by hand wins over the phone's own settings.
+    const preferred = [
+      readLanguageOverride(LANGUAGE_KEY),
+      ...(navigator.languages ?? []),
+      navigator.language,
+    ].filter((tag): tag is string => Boolean(tag));
+    const auto = pickMenuLocale(preferred, menuLocaleOptions, menuBaseLocale);
+    setChosenMenuLocale(auto);
+    if (uiLanguageForMenuLocale(auto) !== language) chooseLanguage(uiLanguageForMenuLocale(auto));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the menu languages arrive
+  }, [menuLocaleOptions.join(','), chosenMenuLocale]);
+  const cycleMenuLocale = () => {
+    if (!menuLocale) return;
+    const next =
+      menuLocaleOptions[(menuLocaleOptions.indexOf(menuLocale) + 1) % menuLocaleOptions.length];
+    writeGuestDevice(GUEST_MENU_LOCALE_KEY, next);
+    setChosenMenuLocale(next);
+    chooseLanguage(uiLanguageForMenuLocale(next));
+  };
+  const shownMenu = useMemo(
+    () =>
+      menuLocale
+        ? localizeMenu(categories, products, menuLocale, menuBaseLocale)
+        : { categories, products },
+    [categories, products, menuLocale, menuBaseLocale],
+  );
   const isDrinkItem = useMemo(() => {
     const drinkName = /เครื่องดื่ม|drink|beverage/i;
     const categoryById = new Map(categories.map((category) => [String(category.id), category]));
@@ -1252,6 +1305,17 @@ export default function ServerStandalonePage() {
       }),
     [categories, products, popularIds, t],
   );
+  // The shortcut lists read the base text, so a translated menu item is matched by its own row.
+  const shownQuickFilters = useMemo<QuickFilter[]>(() => {
+    if (!menuLocale) return quickFilters;
+    const baseById = new Map(products.map((product) => [String(product.id), product]));
+    const base = (product: Product) => baseById.get(String(product.id)) ?? product;
+    return quickFilters.map((filter) => ({
+      ...filter,
+      match: (product) => filter.match(base(product)),
+      rank: filter.rank ? (product) => filter.rank!(base(product)) : undefined,
+    }));
+  }, [quickFilters, products, menuLocale]);
 
   useEffect(() => {
     if (!user || !api) return;
@@ -2903,6 +2967,8 @@ export default function ServerStandalonePage() {
         })()}
         language={language}
         onLanguage={chooseLanguage}
+        menuLocale={menuLocale}
+        onCycleMenuLocale={cycleMenuLocale}
         onStaffLogin={() => setShowLogin(true)}
         staffLoginLabel={tAuth('signIn')}
         staffName={user?.name}
@@ -3304,8 +3370,8 @@ export default function ServerStandalonePage() {
               </p>
             )}
             <ProductGrid
-              categories={categories}
-              products={products}
+              categories={shownMenu.categories}
+              products={shownMenu.products}
               selectedCategory={selectedCategoryId}
               setSelectedCategory={setSelectedCategoryId}
               search={query}
@@ -3335,7 +3401,7 @@ export default function ServerStandalonePage() {
               showImages={true}
               gridClassName="grid-cols-2"
               searchPlaceholder={t('searchMenu')}
-              quickFilters={quickFilters}
+              quickFilters={shownQuickFilters}
               scrollSpy
               flat
             />

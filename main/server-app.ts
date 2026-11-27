@@ -73,6 +73,7 @@ import {
   sanitizeGuestProduct,
 } from './lib/guest-order';
 import { guestMenu } from './lib/guest-menu-cache';
+import { attachMenuTranslations, menuLanguageSettings } from './services/menu-translations';
 import {
   effectivePermissionRevision,
   hasPermission,
@@ -402,6 +403,7 @@ export function startServerApp(): Promise<void> {
       }
       res.json({
         language: settings.language || null,
+        menu_languages: menuLanguageSettings(),
         business_name: settings.business_name || '',
         store_logo_version: storeImageVersion(settings[STORE_IMAGE_KEYS.logo]),
         store_cover_version: storeImageVersion(settings[STORE_IMAGE_KEYS.cover]),
@@ -1051,10 +1053,10 @@ export function startServerApp(): Promise<void> {
             ]),
           );
           if (categories.status >= 400 || products.status >= 400) return null;
-          return {
+          return attachMenuTranslations(getDatabase(), {
             categories: categories.data?.categories ?? [],
             products: (products.data?.products ?? []).map(sanitizeGuestProduct),
-          };
+          });
         });
         if (!menu) return res.status(502).json({ error: 'Could not load the menu' });
         await sendCachedJson(req, res, menu);

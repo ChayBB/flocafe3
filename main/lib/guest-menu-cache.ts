@@ -7,6 +7,7 @@ const CATALOG_WRITE_PATHS = [
   '/api/categories',
   '/api/products',
   '/api/addon-groups',
+  '/api/menu-translations',
   '/api/menu-csv',
   '/api/tax-packs',
   '/api/db',
