@@ -52,11 +52,12 @@ const shipped = [
   { input: { name: 'Epson TM-U220B' }, id: 'escpos-impact-76' },
   { input: { profile_id: 'generic-escpos-58' }, id: 'generic-escpos-58' },
   { input: { profile_id: 'generic-escpos-80' }, id: 'generic-escpos-80' },
+  { input: { name: 'BIXOLON SRP-330' }, id: 'bixolon-srp-330' },
 ];
 for (const { input, id } of shipped) {
   assertEqualOrThrow(resolvePrinterProfile(input).id, id, `shipped profile wins: ${id}`);
 }
-assertEqualOrThrow(getSupportedPrinterProfiles().length, 5, 'five shipped profiles remain');
+assertEqualOrThrow(getSupportedPrinterProfiles().length, 6, 'six shipped profiles remain');
 assertOrThrow(isValidPrinterProfileId('escpos-impact-76'), 'shipped ids stay valid');
 assertEqualOrThrow(isValidPrinterProfileId('escpos-db-tm-t88v'), false, 'DB ids are not settable');
 

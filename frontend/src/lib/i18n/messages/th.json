@@ -3531,6 +3531,7 @@
     "printerProfileAuto": "ตรวจหาอัตโนมัติจากชื่อเครื่องพิมพ์",
     "printerProfileImpact76": "หัวเข็ม / อิมแพ็ค 76 มม. (Epson TM-U220, Bixolon SRP-275)",
     "printerProfileEpsonTm": "Epson TM ซีรีส์ (ความร้อน 80 มม.)",
+    "printerProfileBixolonSrp330": "Bixolon SRP-330 (ความร้อน 80 มม., 180 dpi)",
     "printerProfileXprinter": "Xprinter ความร้อน 80 มม.",
     "printerProfileGeneric80": "เครื่องพิมพ์ความร้อน ESC/POS ทั่วไป 80 มม.",
     "printerProfileGeneric58": "เครื่องพิมพ์ความร้อน ESC/POS ทั่วไป 58 มม.",

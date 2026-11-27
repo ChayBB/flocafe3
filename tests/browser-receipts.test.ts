@@ -441,17 +441,22 @@ async function run() {
     strictAssert.ok(
       calibratedHtml.includes(
         '.payment-qr { width: 40mm; height: 40mm; max-width: 100%; image-rendering: pixelated; }',
-      ) && calibratedHtml.includes('.total-row { font-size: 22.9px; font-weight: 700; }'),
+      ) &&
+        calibratedHtml.includes(
+          '.total-row, .totals-table .total-row td { font-size: 22.9px; font-weight: 700; }',
+        ),
       'the QR prints square and pixel-sharp, and the grand total scales 15/10.5 with the body',
     );
     strictAssert.ok(
       calibratedHtml.includes('.items-table { table-layout: fixed; }') &&
-        calibratedHtml.includes('td:nth-child(1) { width: 64%;') &&
-        calibratedHtml.includes('td:nth-child(2) { width: 14%; text-align: center !important; }') &&
+        calibratedHtml.includes('td:nth-child(1) { width: 60%;') &&
         calibratedHtml.includes(
-          'td:nth-child(3) { width: 22%; text-align: end; white-space: nowrap; }',
+          'td:nth-child(2) { width: 16%; text-align: center !important; white-space: nowrap; }',
+        ) &&
+        calibratedHtml.includes(
+          'td:nth-child(3) { width: 24%; text-align: end; white-space: nowrap; }',
         ),
-      'items print in fixed 64/14/22 columns with a centred quantity and unwrapped amount',
+      'items print in fixed 60/16/24 columns with a centred one-line quantity and unwrapped amount',
     );
     strictAssert.ok(
       !qrHtml.includes('<p class="payment-qr-account">'),
@@ -2040,6 +2045,31 @@ async function run() {
         `preset=${preset} scrollWidth=${metrics.scrollWidth} clientWidth=${metrics.clientWidth}`,
       );
     }
+    await page.setContent(
+      generateBillHtml(testIranBill, baseIranTenant, { language: 'th', paperSize: 'thermal80' }),
+      { waitUntil: 'load' },
+    );
+    const thai80 = await page.evaluate(() => {
+      const qtyHeader = document.querySelector('.items-table th:nth-child(2)') as HTMLElement;
+      const cell = document.querySelector('.items-table td') as HTMLElement;
+      const meta = document.querySelector('.bill-details td') as HTMLElement;
+      const total = document.querySelector('.totals-table .total-row td') as HTMLElement;
+      const lineHeight = Number.parseFloat(getComputedStyle(qtyHeader).lineHeight);
+      return {
+        qtyHeaderLines: Math.round(qtyHeader.getBoundingClientRect().height / lineHeight),
+        cellWeight: getComputedStyle(cell).fontWeight,
+        metaWeight: getComputedStyle(meta).fontWeight,
+        totalWeight: total ? getComputedStyle(total).fontWeight : '',
+      };
+    });
+    assert(
+      'Chromium 80mm Thai bill keeps the quantity header on one line, details and items at normal weight, and the grand total bold',
+      thai80.qtyHeaderLines <= 1 &&
+        thai80.cellWeight === '400' &&
+        thai80.metaWeight === '400' &&
+        thai80.totalWeight === '700',
+      JSON.stringify(thai80),
+    );
   } catch (err: any) {
     if (process.env.REQUIRE_VISUAL_EVIDENCE === '1') throw err;
     console.warn(`   Could not capture Playwright screenshot: ${err?.message || err}`);

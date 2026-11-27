@@ -113,8 +113,11 @@ export function isReceiptLogoOffsetMm(value: unknown): value is number {
   );
 }
 
-export function receiptLogoOffsetDots(offsetMm: unknown): number {
-  return Math.round(normalizeReceiptLogoOffsetMm(offsetMm) * RECEIPT_LOGO_DOTS_PER_MM);
+export function receiptLogoOffsetDots(
+  offsetMm: unknown,
+  dotsPerMm: number = RECEIPT_LOGO_DOTS_PER_MM,
+): number {
+  return Math.round(normalizeReceiptLogoOffsetMm(offsetMm) * dotsPerMm);
 }
 
 export interface BillPrintCalibration {
@@ -251,6 +254,8 @@ export function isReceiptLogoDimensionMm(value: unknown): value is number {
 export interface ReceiptLogoBoxMm {
   readonly widthMm?: unknown;
   readonly heightMm?: unknown;
+  /** Printer head resolution; absent means 8 dots/mm (203 dpi). */
+  readonly dotsPerMm?: number;
 }
 
 /**
@@ -263,12 +268,9 @@ export function receiptLogoBoxDots(
   targetWidthDots: number,
   box: ReceiptLogoBoxMm,
 ): { width: number; height: number } | null {
-  const widthDots = Math.round(
-    normalizeReceiptLogoDimensionMm(box.widthMm) * RECEIPT_LOGO_DOTS_PER_MM,
-  );
-  const heightDots = Math.round(
-    normalizeReceiptLogoDimensionMm(box.heightMm) * RECEIPT_LOGO_DOTS_PER_MM,
-  );
+  const dotsPerMm = box.dotsPerMm ?? RECEIPT_LOGO_DOTS_PER_MM;
+  const widthDots = Math.round(normalizeReceiptLogoDimensionMm(box.widthMm) * dotsPerMm);
+  const heightDots = Math.round(normalizeReceiptLogoDimensionMm(box.heightMm) * dotsPerMm);
   if (widthDots === 0 && heightDots === 0) return null;
   if (widthDots > 0 && heightDots > 0) {
     return { width: Math.min(widthDots, targetWidthDots), height: heightDots };

@@ -3531,6 +3531,7 @@
     "printerProfileAuto": "Auto-detect from printer name",
     "printerProfileImpact76": "76mm Impact / Dot-Matrix (Epson TM-U220, Bixolon SRP-275)",
     "printerProfileEpsonTm": "Epson TM Series (80mm Thermal)",
+    "printerProfileBixolonSrp330": "Bixolon SRP-330 (80mm Thermal, 180 dpi)",
     "printerProfileXprinter": "Xprinter 80mm Thermal",
     "printerProfileGeneric80": "Generic 80mm ESC/POS Thermal",
     "printerProfileGeneric58": "Generic 58mm ESC/POS Thermal",

@@ -699,6 +699,8 @@ export interface ThermalPrintArea {
   fontPx: number;
   lineHeight: number;
   qrSizeMm: number;
+  /** Weight of the bill details, items, and subtotals; extra-large text keeps them heavier. */
+  bodyWeight: number;
 }
 
 /** The calibrated receipt area on the driver's printable page, with its type and QR sizes. */
@@ -725,15 +727,16 @@ export function resolveThermalPrintArea(
     fontPx: Math.round(fontPt * CSS_PX_PER_PT * 10) / 10,
     lineHeight: setting('lineHeight') || DEFAULT_LINE_HEIGHT,
     qrSizeMm: Math.min(widthMm, setting('qrSizeMm') || DEFAULT_QR_SIZE_MM),
+    bodyWeight: normalizePrinterTextSize(opts.textSize) === 'extra_large' ? 700 : 400,
   };
 }
 
-/** On 80 mm paper items read name 64% (wrapping), quantity 14% centred, amount 22% unwrapped. */
+/** On 80 mm paper items read name 60% (wrapping), quantity 16% centred, amount 24% unwrapped. */
 const FIXED_ITEM_COLUMNS = `
     .items-table { table-layout: fixed; }
-    .items-table th:nth-child(1), .items-table td:nth-child(1) { width: 64%; text-align: start; overflow-wrap: anywhere; }
-    .items-table th:nth-child(2), .items-table td:nth-child(2) { width: 14%; text-align: center !important; }
-    .items-table th:nth-child(3), .items-table td:nth-child(3) { width: 22%; text-align: end; white-space: nowrap; }`;
+    .items-table th:nth-child(1), .items-table td:nth-child(1) { width: 60%; text-align: start; overflow-wrap: anywhere; }
+    .items-table th:nth-child(2), .items-table td:nth-child(2) { width: 16%; text-align: center !important; white-space: nowrap; }
+    .items-table th:nth-child(3), .items-table td:nth-child(3) { width: 24%; text-align: end; white-space: nowrap; }`;
 
 export function thermalPrintAreaStyles(area: ThermalPrintArea): string {
   const font = `${area.fontPx}px`;
@@ -748,8 +751,9 @@ export function thermalPrintAreaStyles(area: ThermalPrintArea): string {
     .order-number-banner { font-size: 1.1em; font-weight: 800; text-align: center; margin: 4px 0; }
 ${area.pageMm >= 72 ? FIXED_ITEM_COLUMNS : ''}
     .items-table td { font-size: ${font}; }
+    .bill-details, .bill-details strong, .items-table th, .items-table td, .items-table .text-muted, .totals-table td, .tax-table th, .tax-table td, .payments-table th, .payments-table td { font-size: ${font}; font-weight: ${area.bodyWeight}; }
     .items-table tr, .totals-table tr, .payments-table, .payment-qr, .payment-qr-caption, .payment-qr-account { break-inside: avoid; }
-    .total-row { font-size: ${Math.round(area.fontPx * GRAND_TOTAL_SCALE * 10) / 10}px; font-weight: 700; }
+    .total-row, .totals-table .total-row td { font-size: ${Math.round(area.fontPx * GRAND_TOTAL_SCALE * 10) / 10}px; font-weight: 700; }
     .reprint-banner, .online-order-banner { font-size: 1.3em; }
     .items-table th, .items-table td, .tax-table th, .tax-table td, .totals-table td, .payments-table th, .payments-table td { padding: 2px 2px; }
     .bill-details, .items-table, .totals-table, .tax-table, .payments-table { margin-bottom: 6px; }

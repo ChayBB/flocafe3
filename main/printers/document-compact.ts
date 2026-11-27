@@ -262,9 +262,13 @@ export function renderBillDocumentToCompactLines(
       widthDots,
       maxBandHeight,
       receiptLogoPrintScale(header?.logoSize),
-      receiptLogoOffsetDots(header?.logoOffsetMm),
+      receiptLogoOffsetDots(header?.logoOffsetMm, logoCapabilities?.raster?.dotsPerMm),
       receiptLogoScaleIsFractional(header?.logoSize),
-      { widthMm: header?.logoWidthMm, heightMm: header?.logoHeightMm },
+      {
+        widthMm: header?.logoWidthMm,
+        heightMm: header?.logoHeightMm,
+        dotsPerMm: logoCapabilities?.raster?.dotsPerMm,
+      },
     );
     if (bands.length > 0) {
       const rawBytes = concatBytes(bands.map((band) => encodeGsV0Band(band, maxBandHeight)));

@@ -147,6 +147,7 @@ export interface TemplateCard {
 const SHIPPED_PROFILE_IDS = new Set([
   'escpos-impact-76',
   'epson-tm-series',
+  'bixolon-srp-330',
   'xprinter-xp-v320m-v330m',
   'generic-escpos-80',
   'generic-escpos-58',
@@ -898,7 +899,9 @@ export function PrintersSettingsTab({
                                   (nextProfileId === 'epson-tm-series' ||
                                     nextProfileId === 'xprinter-xp-v320m-v330m')
                                 ? 'cols-48'
-                                : !paperWidthTouched && nextProfileId === 'generic-escpos-80'
+                                : !paperWidthTouched &&
+                                    (nextProfileId === 'generic-escpos-80' ||
+                                      nextProfileId === 'bixolon-srp-330')
                                   ? 'cols-42'
                                   : p.paper_width,
                       }));
@@ -915,6 +918,7 @@ export function PrintersSettingsTab({
                       )}
                     <option value="escpos-impact-76">{t('printerProfileImpact76')}</option>
                     <option value="epson-tm-series">{t('printerProfileEpsonTm')}</option>
+                    <option value="bixolon-srp-330">{t('printerProfileBixolonSrp330')}</option>
                     <option value="xprinter-xp-v320m-v330m">{t('printerProfileXprinter')}</option>
                     <option value="generic-escpos-80">{t('printerProfileGeneric80')}</option>
                     <option value="generic-escpos-58">{t('printerProfileGeneric58')}</option>

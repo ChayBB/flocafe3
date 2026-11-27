@@ -24,6 +24,7 @@ import {
   renderUnsupportedRasterLines,
 } from '../main/printers/raster-renderer';
 import { paintRasterRequest, type RasterCanvas } from '../shared/print/raster-canvas';
+import { receiptLogoBoxDots } from '../shared/print/image-raster';
 import { measureEscPos } from './helpers/receipt-column-measure';
 import {
   applyTextSizeToLine,
@@ -1431,4 +1432,26 @@ test('bill calibration sets the printed width and shifts it without overrunning 
   assert.equal(shifted.columns, 46);
   assert.equal(shifted.capabilities.sideMarginDots, 16);
   assert.equal(shifted.capabilities.sideMarginRightDots, 0);
+});
+
+test('the SRP-330 profile prints at 180 dpi: 512 head dots and mm converted at 180/25.4', () => {
+  const printer = { profile_id: 'bixolon-srp-330', paper_width: 'cols-42', connection_type: 'usb' };
+  const base = { widthMm: 0, offsetMm: 0, fontSizePt: 0, qrSizeMm: 0, lineHeight: 0 };
+  const uncalibrated = resolveBillPrinterContext(printer, undefined, base);
+  assert.equal(uncalibrated.capabilities.raster.widthDots, 512);
+  assert.equal(uncalibrated.columns, 42);
+  assert.equal(uncalibrated.capabilities.sideMarginDots, undefined);
+
+  const calibrated = resolveBillPrinterContext(printer, undefined, {
+    ...base,
+    widthMm: 70,
+    offsetMm: 1,
+  });
+  assert.equal(calibrated.capabilities.raster.widthDots, 496);
+  assert.equal(calibrated.capabilities.sideMarginDots, 15);
+  assert.equal(calibrated.capabilities.sideMarginRightDots, 1);
+  assert.equal(
+    receiptLogoBoxDots(384, 360, 512, { widthMm: 38, dotsPerMm: 180 / 25.4 })?.width,
+    269,
+  );
 });

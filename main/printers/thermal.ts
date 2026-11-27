@@ -1118,7 +1118,7 @@ export async function insertBillPaymentQr(
     {
       centerDots: leftDots + printableDots / 2,
       ...(calibration.qrSizeMm > 0
-        ? { maxSideDots: Math.round(calibration.qrSizeMm * DOTS_PER_MM) }
+        ? { maxSideDots: Math.round(calibration.qrSizeMm * dotsPerMm(capabilities)) }
         : {}),
     },
   );
@@ -2359,7 +2359,11 @@ export function resolvePrinterContext(
 const BILL_SIDE_MARGIN_DOTS = 36;
 const BILL_MARGIN_MIN_HEAD_DOTS = 576;
 const FONT_A_DOTS = 12;
-const DOTS_PER_MM = 8;
+const DEFAULT_DOTS_PER_MM = 8;
+
+function dotsPerMm(capabilities: ThermalPrinterCapabilities): number {
+  return capabilities.raster?.dotsPerMm ?? DEFAULT_DOTS_PER_MM;
+}
 
 /**
  * The printer context for a bill: the layout narrows to leave {@link BILL_SIDE_MARGIN_DOTS} on each
@@ -2379,7 +2383,7 @@ export function resolveBillPrinterContext(
   const baseColumns = getColumnsForPrinter(printer, context.profile);
   const printableDots =
     calibration.widthMm > 0
-      ? Math.min(headDots, Math.round(calibration.widthMm * DOTS_PER_MM))
+      ? Math.min(headDots, Math.round(calibration.widthMm * dotsPerMm(context.capabilities)))
       : Math.min(
           baseColumns * FONT_A_DOTS,
           headDots - (headDots < BILL_MARGIN_MIN_HEAD_DOTS ? 0 : 2 * BILL_SIDE_MARGIN_DOTS),
@@ -2388,7 +2392,7 @@ export function resolveBillPrinterContext(
   const slackDots = headDots - printableDots;
   const leftDots = Math.min(
     slackDots,
-    Math.max(0, Math.floor(slackDots / 2 + calibration.offsetMm * DOTS_PER_MM)),
+    Math.max(0, Math.floor(slackDots / 2 + calibration.offsetMm * dotsPerMm(context.capabilities))),
   );
   const textSize = normalizePrinterTextSize(printer?.text_size);
   return {

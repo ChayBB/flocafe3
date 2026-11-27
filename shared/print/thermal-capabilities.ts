@@ -20,6 +20,8 @@ export interface ThermalRasterCapabilities {
   readonly widthDots: number;
   /** Maximum rows in one GS v 0 command. */
   readonly maxBandHeight: number;
+  /** Head resolution in dots per millimetre; absent means 8 (203 dpi). */
+  readonly dotsPerMm?: number;
   readonly modes: readonly ThermalRasterMode[];
   readonly font?: { readonly family: string; readonly dataUrl: string };
 }
