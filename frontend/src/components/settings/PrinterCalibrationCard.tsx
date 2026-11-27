@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, Link2, Link2Off, Printer } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import {
+  BILL_PRINT_CALIBRATION_SPECS,
   parseReceiptLogoData,
   RECEIPT_LOGO_OFFSET_LIMIT_MM,
   RECEIPT_LOGO_OFFSET_STEP_MM,
@@ -14,13 +15,14 @@ import {
   RECEIPT_LOGO_DIMENSION_STEP_MM,
   receiptLogoBoxDots,
   receiptLogoPrintedWidthDots,
+  type BillPrintCalibration,
   type ReceiptLogoSize,
 } from '@print/image-raster';
 import { getThermalPreviewDataUrl } from '@/lib/printer/logo-processor';
-import { usePosSettingsStore } from '@/store/pos-settings';
+import { usePosSettingsStore, type PaperSize } from '@/store/pos-settings';
+import { resolveThermalPrintArea } from '@/lib/printer/web-print';
 
 const COLUMN_OPTIONS = [32, 40, 42, 48] as const;
-const OFFSET_LIMIT_MM = 5;
 const DOTS_PER_MM = 8;
 
 type Props = {
@@ -38,7 +40,74 @@ type Props = {
   logoWidthMm: number;
   logoHeightMm: number;
   onLogoDimensionsChange: (widthMm: number, heightMm: number) => void;
+  calibration: BillPrintCalibration;
+  calibrationEditable: boolean;
+  onCalibrationChange: (patch: Partial<BillPrintCalibration>) => void;
+  paperSize: PaperSize;
+  onPaperSizeChange: (paperSize: PaperSize) => void;
 };
+
+const PT_PER_CSS_PX = 72 / 96;
+
+function SliderTile({
+  id,
+  label,
+  value,
+  display,
+  min,
+  max,
+  step,
+  disabled,
+  onChange,
+  onReset,
+  resetLabel,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  display: string;
+  min: number;
+  max: number;
+  step: number;
+  disabled: boolean;
+  onChange: (value: number) => void;
+  onReset?: () => void;
+  resetLabel?: string;
+}) {
+  return (
+    <div className="rounded-lg border border-border p-3">
+      <div className="flex items-start justify-between gap-2">
+        <label htmlFor={id} className="text-xs text-muted-foreground">
+          {label}
+        </label>
+        {onReset && !disabled && (
+          <button
+            type="button"
+            onClick={onReset}
+            className="rounded-full px-2 text-[11px] text-muted-foreground hover:bg-muted"
+          >
+            {resetLabel}
+          </button>
+        )}
+      </div>
+      <div className="mb-2 mt-0.5 text-2xl font-semibold text-foreground" dir="ltr">
+        {display}
+      </div>
+      <input
+        id={id}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={Math.min(max, Math.max(min, value))}
+        disabled={disabled}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full accent-brand disabled:opacity-50"
+        dir="ltr"
+      />
+    </div>
+  );
+}
 
 export function paperMmForProfile(profileId: string): number {
   if (profileId === 'generic-escpos-58') return 58;
@@ -144,16 +213,23 @@ export function PrinterCalibrationCard({
   logoWidthMm: typedLogoWidthMm,
   logoHeightMm: typedLogoHeightMm,
   onLogoDimensionsChange,
+  calibration,
+  calibrationEditable,
+  onCalibrationChange,
+  paperSize,
+  onPaperSizeChange,
 }: Props) {
   const t = useTranslations('settings');
-  const paperMm = paperMmForProfile(profileId);
+  const paperMm = paperSize === 'thermal58' ? 58 : paperMmForProfile(profileId);
   const printMaxMm = paperMm - 8;
   const printMinMm = printMaxMm - 12;
   const [open, setOpen] = useState(false);
-  const [offsetMm, setOffsetMm] = useState(0);
-  const [printWidthMm, setPrintWidthMm] = useState(printMaxMm - 2);
-  const clampedPrintWidth = Math.min(Math.max(printWidthMm, printMinMm), printMaxMm);
   const columns = columnsFromPaperWidth(paperWidth);
+  const area = resolveThermalPrintArea(paperSize, { calibration });
+  const clampedPrintWidth = Math.min(Math.max(area.widthMm, printMinMm), printMaxMm);
+  const offsetMm = calibration.offsetMm;
+  const fontSizePt = Math.round(area.fontPx * PT_PER_CSS_PX * 2) / 2;
+  const specs = BILL_PRINT_CALIBRATION_SPECS;
 
   const areaLeftPct = (((paperMm - clampedPrintWidth) / 2 + offsetMm) / paperMm) * 100;
   const areaWidthPct = (clampedPrintWidth / paperMm) * 100;
@@ -229,9 +305,6 @@ export function PrinterCalibrationCard({
           )}
         </span>
         <span className="flex shrink-0 items-center gap-2">
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-            {t('printerCalibrationPreviewBadge')}
-          </span>
           <ChevronDown
             size={18}
             className={`text-foreground transition-transform ${open ? 'rotate-180' : ''}`}
@@ -242,11 +315,116 @@ export function PrinterCalibrationCard({
 
       {open && (
         <div id="printer-calibration-body" className="space-y-4 p-4 text-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">{t('printerCalibrationPaperWidth')}</span>
-            <span className="font-semibold text-foreground" dir="ltr">
-              {paperMm} mm
-            </span>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-foreground">{t('printerCalibrationPaperWidth')}</span>
+            <div
+              className="flex gap-1 rounded-full bg-muted/60 p-0.5"
+              role="radiogroup"
+              aria-label={t('printerCalibrationPaperWidth')}
+            >
+              {(['thermal58', 'thermal80'] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={paperSize === option}
+                  disabled={!calibrationEditable}
+                  onClick={() => onPaperSizeChange(option)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium ${
+                    paperSize === option
+                      ? 'bg-card text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:bg-muted'
+                  }`}
+                  dir="ltr"
+                >
+                  {option === 'thermal58' ? '58 mm' : '80 mm'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <SliderTile
+              id="printer-calibration-print-width"
+              label={t('printerCalibrationPrintWidth')}
+              value={clampedPrintWidth}
+              display={`${clampedPrintWidth} mm`}
+              min={printMinMm}
+              max={printMaxMm}
+              step={specs.widthMm.step}
+              disabled={!calibrationEditable}
+              onChange={(widthMm) => onCalibrationChange({ widthMm })}
+            />
+            <SliderTile
+              id="printer-calibration-font-size"
+              label={t('printerCalibrationFontSize')}
+              value={fontSizePt}
+              display={`${fontSizePt} pt`}
+              min={specs.fontSizePt.min}
+              max={specs.fontSizePt.max}
+              step={specs.fontSizePt.step}
+              disabled={!calibrationEditable}
+              onChange={(value) => onCalibrationChange({ fontSizePt: value })}
+              onReset={
+                calibration.fontSizePt > 0
+                  ? () => onCalibrationChange({ fontSizePt: 0 })
+                  : undefined
+              }
+              resetLabel={t('printerCalibrationAuto')}
+            />
+            <SliderTile
+              id="printer-calibration-logo-size"
+              label={t('logoSize')}
+              value={printedLogo?.widthMm ?? 0}
+              display={printedLogo ? `${formatMm(printedLogo.widthMm)} mm` : '-'}
+              min={RECEIPT_LOGO_DIMENSION_MIN_MM}
+              max={logoMaxWidthMm}
+              step={RECEIPT_LOGO_DIMENSION_STEP_MM}
+              disabled={!logoEditable || !printedLogo}
+              onChange={(widthMm) =>
+                onLogoDimensionsChange(
+                  widthMm,
+                  aspectLocked || !printedLogo
+                    ? 0
+                    : normalizeReceiptLogoDimensionMm(
+                        (printedLogo.heightMm * widthMm) / printedLogo.widthMm,
+                      ),
+                )
+              }
+            />
+            <SliderTile
+              id="printer-calibration-qr-size"
+              label={t('printerCalibrationQrSize')}
+              value={area.qrSizeMm}
+              display={`${area.qrSizeMm} mm`}
+              min={specs.qrSizeMm.min}
+              max={Math.min(specs.qrSizeMm.max, clampedPrintWidth)}
+              step={specs.qrSizeMm.step}
+              disabled={!calibrationEditable}
+              onChange={(qrSizeMm) => onCalibrationChange({ qrSizeMm })}
+            />
+            <SliderTile
+              id="printer-calibration-offset"
+              label={t('printerCalibrationOffset')}
+              value={offsetMm}
+              display={`${offsetMm} mm`}
+              min={specs.offsetMm.min}
+              max={specs.offsetMm.max}
+              step={specs.offsetMm.step}
+              disabled={!calibrationEditable}
+              onChange={(value) => onCalibrationChange({ offsetMm: value })}
+            />
+            <SliderTile
+              id="printer-calibration-line-spacing"
+              label={t('printerCalibrationLineSpacing')}
+              value={area.lineHeight}
+              display={area.lineHeight.toFixed(1)}
+              min={specs.lineHeight.min}
+              max={specs.lineHeight.max}
+              step={specs.lineHeight.step}
+              disabled={!calibrationEditable}
+              onChange={(lineHeight) => onCalibrationChange({ lineHeight })}
+            />
           </div>
 
           <div>
@@ -350,59 +528,6 @@ export function PrinterCalibrationCard({
             </div>
           </div>
 
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <label htmlFor="printer-calibration-offset" className="text-foreground">
-                {t('printerCalibrationOffset')}
-              </label>
-              <span className="font-semibold text-foreground" dir="ltr">
-                {offsetMm.toFixed(1)} mm
-              </span>
-            </div>
-            <input
-              id="printer-calibration-offset"
-              type="range"
-              min={-OFFSET_LIMIT_MM}
-              max={OFFSET_LIMIT_MM}
-              step={0.5}
-              value={offsetMm}
-              onChange={(e) => setOffsetMm(Number(e.target.value))}
-              className="w-full accent-brand"
-              dir="ltr"
-            />
-            <div className="flex justify-between text-[11px] text-muted-foreground" dir="ltr">
-              <span>{t('printerCalibrationOffsetLeft', { mm: -OFFSET_LIMIT_MM })}</span>
-              <span>0</span>
-              <span>{t('printerCalibrationOffsetRight', { mm: OFFSET_LIMIT_MM })}</span>
-            </div>
-          </div>
-
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <label htmlFor="printer-calibration-print-width" className="text-foreground">
-                {t('printerCalibrationPrintWidth')}
-              </label>
-              <span className="font-semibold text-foreground" dir="ltr">
-                {clampedPrintWidth} mm
-              </span>
-            </div>
-            <input
-              id="printer-calibration-print-width"
-              type="range"
-              min={printMinMm}
-              max={printMaxMm}
-              step={1}
-              value={clampedPrintWidth}
-              onChange={(e) => setPrintWidthMm(Number(e.target.value))}
-              className="w-full accent-brand"
-              dir="ltr"
-            />
-            <div className="flex justify-between text-[11px] text-muted-foreground" dir="ltr">
-              <span>{printMinMm} mm</span>
-              <span>{printMaxMm} mm</span>
-            </div>
-          </div>
-
           <div className="flex items-center justify-between gap-3">
             <span className="text-foreground">{t('printerCalibrationColumns')}</span>
             <div
@@ -461,15 +586,28 @@ export function PrinterCalibrationCard({
                     <ColumnLine text={'1234567890'.repeat(5).slice(0, columns)} columns={columns} />
                     <ColumnLine text={'X'.repeat(columns)} columns={columns} />
                   </div>
-                  <div className="flex justify-between px-1 pt-1.5 text-[11px]">
-                    <span>Item A</span>
-                    <span>150.00</span>
+                  <div
+                    className="border-b-2 border-dashed border-neutral-400 px-1 py-1.5"
+                    style={{ fontSize: `${area.fontPx}px`, lineHeight: area.lineHeight }}
+                  >
+                    <div className="flex justify-between">
+                      <span>Item A</span>
+                      <span>150.00</span>
+                    </div>
+                    <div className="flex justify-between font-bold">
+                      <span>TOTAL</span>
+                      <span>150.00</span>
+                    </div>
                   </div>
-                  <div className="flex justify-between border-b-2 border-dashed border-neutral-400 px-1 py-1.5 text-[11px]">
-                    <span>TOTAL</span>
-                    <span>150.00</span>
+                  <div className="flex justify-center py-2">
+                    <div
+                      className="grid place-items-center border-2 border-neutral-800 text-[10px] font-semibold"
+                      style={{ width: `${area.qrSizeMm}mm`, height: `${area.qrSizeMm}mm` }}
+                      data-testid="printer-calibration-qr"
+                    >
+                      QR
+                    </div>
                   </div>
-                  <div className="h-3" />
                 </div>
               </div>
               <div className="mt-2 flex items-center" dir="ltr" aria-hidden>

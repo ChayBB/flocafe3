@@ -37,7 +37,7 @@ import { type KotPrintLayout, usePrinterStore } from '@/hooks/usePrinter';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import type { PrinterTextSize } from '@print/text-size';
-import type { ReceiptLogoSize } from '@print/image-raster';
+import type { BillPrintCalibration, ReceiptLogoSize } from '@print/image-raster';
 
 const SELECTABLE_LANGUAGES: Language[] = (Object.keys(LANGUAGES) as Language[]).filter(
   (lang) => LANGUAGES[lang].selectable,
@@ -109,6 +109,7 @@ export type PrintingForm = {
   billLogoOffsetMm: number;
   billLogoWidthMm: number;
   billLogoHeightMm: number;
+  billPrintCalibration: BillPrintCalibration;
   billShowName: boolean;
   billShowAddress: boolean;
   billShowPhone: boolean;
@@ -1053,6 +1054,21 @@ export function PrintersSettingsTab({
                     billLogoWidthMm,
                     billLogoHeightMm,
                   }));
+                }}
+                calibration={printingForm.billPrintCalibration}
+                calibrationEditable={canEditPrintingOptions}
+                onCalibrationChange={(patch) => {
+                  if (!canEditPrintingOptions) return;
+                  markHydrationTouched('billPrintCalibration');
+                  setPrintingForm((previous) => ({
+                    ...previous,
+                    billPrintCalibration: { ...previous.billPrintCalibration, ...patch },
+                  }));
+                }}
+                paperSize={printingForm.printerPaperSize}
+                onPaperSizeChange={(printerPaperSize) => {
+                  markHydrationTouched('printerPaperSize');
+                  setPrintingForm((previous) => ({ ...previous, printerPaperSize }));
                 }}
               />
 

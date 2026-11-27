@@ -105,6 +105,13 @@ import {
 import type { RasterSemanticLineGroup, RasterTextLayout } from '../../shared/print/raster';
 import type { PrintDocument } from '../../shared/print/document';
 import {
+  BILL_PRINT_CALIBRATION_FIELDS,
+  BILL_PRINT_CALIBRATION_SPECS,
+  billPrintCalibrationFromSettings,
+  DEFAULT_BILL_PRINT_CALIBRATION,
+  type BillPrintCalibration,
+} from '../../shared/print/image-raster';
+import {
   layoutColumnsForTextSize,
   normalizePrinterTextSize,
   physicalColumnsForTextSize,
@@ -1096,12 +1103,24 @@ export async function insertBillPaymentQr(
   const amount = Number(Number(total).toFixed(2));
   const billQr = amount > 0 ? resolveBillPaymentQr() : null;
   if (!billQr) return data;
-  const { profile, columns, capabilities } = resolveBillPrinterContext(printer);
+  const calibration = readBillPrintCalibration();
+  const { profile, columns, capabilities } = resolveBillPrinterContext(
+    printer,
+    undefined,
+    calibration,
+  );
+  const printableDots = capabilities.raster?.widthDots ?? (columns <= 32 ? 384 : 576);
+  const leftDots = capabilities.sideMarginDots ?? 0;
   const qr = buildQrRasterBytes(
     buildPromptPayPayload(billQr.target, amount),
-    (capabilities.raster?.widthDots ?? (columns <= 32 ? 384 : 576)) +
-      2 * (capabilities.sideMarginDots ?? 0),
+    printableDots + leftDots + (capabilities.sideMarginRightDots ?? leftDots),
     capabilities.raster?.maxBandHeight ?? 200,
+    {
+      centerDots: leftDots + printableDots / 2,
+      ...(calibration.qrSizeMm > 0
+        ? { maxSideDots: Math.round(calibration.qrSizeMm * DOTS_PER_MM) }
+        : {}),
+    },
   );
   const qrLine = `{RAW_BYTES:${Buffer.from(qr).toString('base64')}}`;
   const caption = `{CENTER}{BOLD}{DOUBLE_HEIGHT}{DOUBLE_WIDTH}${paymentQrCaption(language)}{/DOUBLE_WIDTH}{/DOUBLE_HEIGHT}{/BOLD}{/CENTER}`;
@@ -1207,7 +1226,7 @@ export async function printReceipt(
         : pulseSetting === 'true' && shouldPulseForPayment(bill);
     const withQr = await insertBillPaymentQr(
       data,
-      Number(bill?.total),
+      billAmountDue(bill),
       printer,
       normalizePrintLanguage(language),
     );
@@ -1233,6 +1252,15 @@ export async function printReceipt(
     console.error('[Printer] Print error:', error);
     return { ok: false, detail: error?.message };
   }
+}
+
+const SETTLED_BILL_STATUSES = new Set(['paid', 'refunded', 'partially_refunded']);
+
+/** What the guest still owes on a bill; a settled bill prints no collect-payment QR. */
+export function billAmountDue(bill: any): number {
+  if (SETTLED_BILL_STATUSES.has(String(bill?.payment_status ?? ''))) return 0;
+  const due = Number(bill?.total || 0) - Number(bill?.paid_amount || 0);
+  return Number.isFinite(due) ? Math.max(0, Number(due.toFixed(2))) : 0;
 }
 
 /** Determine whether paid bill contains a payment method configured to open cash drawer. */
@@ -2331,6 +2359,7 @@ export function resolvePrinterContext(
 const BILL_SIDE_MARGIN_DOTS = 36;
 const BILL_MARGIN_MIN_HEAD_DOTS = 576;
 const FONT_A_DOTS = 12;
+const DOTS_PER_MM = 8;
 
 /**
  * The printer context for a bill: the layout narrows to leave {@link BILL_SIDE_MARGIN_DOTS} on each
@@ -2339,15 +2368,28 @@ const FONT_A_DOTS = 12;
 export function resolveBillPrinterContext(
   printer: any,
   arabicShapingOverride?: boolean,
+  calibration: BillPrintCalibration = readBillPrintCalibration(),
 ): PrinterContext {
   const context = resolvePrinterContext(printer, arabicShapingOverride);
   const headDots =
     context.capabilities.raster.widthDots ||
     dotsForPaperWidth(String(printer?.paper_width || context.profile.defaultPaperWidth || ''));
-  if (!headDots || headDots < BILL_MARGIN_MIN_HEAD_DOTS) return context;
+  const calibrated = calibration.widthMm > 0 || calibration.offsetMm !== 0;
+  if (!headDots || (!calibrated && headDots < BILL_MARGIN_MIN_HEAD_DOTS)) return context;
   const baseColumns = getColumnsForPrinter(printer, context.profile);
-  const printableDots = Math.min(baseColumns * FONT_A_DOTS, headDots - 2 * BILL_SIDE_MARGIN_DOTS);
+  const printableDots =
+    calibration.widthMm > 0
+      ? Math.min(headDots, Math.round(calibration.widthMm * DOTS_PER_MM))
+      : Math.min(
+          baseColumns * FONT_A_DOTS,
+          headDots - (headDots < BILL_MARGIN_MIN_HEAD_DOTS ? 0 : 2 * BILL_SIDE_MARGIN_DOTS),
+        );
   if (printableDots <= 0) return context;
+  const slackDots = headDots - printableDots;
+  const leftDots = Math.min(
+    slackDots,
+    Math.max(0, Math.floor(slackDots / 2 + calibration.offsetMm * DOTS_PER_MM)),
+  );
   const textSize = normalizePrinterTextSize(printer?.text_size);
   return {
     profile: context.profile,
@@ -2355,9 +2397,26 @@ export function resolveBillPrinterContext(
     capabilities: {
       ...context.capabilities,
       raster: { ...context.capabilities.raster, widthDots: printableDots },
-      sideMarginDots: Math.floor((headDots - printableDots) / 2),
+      sideMarginDots: leftDots,
+      ...(slackDots - leftDots !== leftDots ? { sideMarginRightDots: slackDots - leftDots } : {}),
     },
   };
+}
+
+/** The saved bill calibration; a missing database (unit tests, previews) means defaults. */
+function readBillPrintCalibration(): BillPrintCalibration {
+  try {
+    return billPrintCalibrationFromSettings(
+      Object.fromEntries(
+        BILL_PRINT_CALIBRATION_FIELDS.map((field) => {
+          const setting = BILL_PRINT_CALIBRATION_SPECS[field].setting;
+          return [setting, getSettingValue(setting)];
+        }),
+      ),
+    );
+  } catch {
+    return DEFAULT_BILL_PRINT_CALIBRATION;
+  }
 }
 
 /** The operating system's printer to send to: the chosen device, else the label for older printers. */

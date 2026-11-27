@@ -117,6 +117,111 @@ export function receiptLogoOffsetDots(offsetMm: unknown): number {
   return Math.round(normalizeReceiptLogoOffsetMm(offsetMm) * RECEIPT_LOGO_DOTS_PER_MM);
 }
 
+export interface BillPrintCalibration {
+  /** Printed width in mm; 0 uses the paper's default printable width. */
+  widthMm: number;
+  /** Horizontal shift of the whole bill in mm; negative moves left. */
+  offsetMm: number;
+  /** Body text size in points; 0 sizes text from the printer's column count. */
+  fontSizePt: number;
+  /** Printed PromptPay QR side in mm; 0 keeps the default size. */
+  qrSizeMm: number;
+  /** Line height as a multiple of the font size; 0 keeps the default. */
+  lineHeight: number;
+}
+
+interface BillPrintSettingSpec {
+  readonly setting: string;
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  /** 0 means "automatic" and lies outside the range. */
+  readonly zeroIsDefault: boolean;
+}
+
+export const BILL_PRINT_CALIBRATION_SPECS: Record<
+  keyof BillPrintCalibration,
+  BillPrintSettingSpec
+> = {
+  widthMm: { setting: 'bill_print_width_mm', min: 40, max: 72, step: 1, zeroIsDefault: true },
+  offsetMm: { setting: 'bill_print_offset_mm', min: -5, max: 5, step: 0.5, zeroIsDefault: false },
+  fontSizePt: { setting: 'bill_font_size_pt', min: 7, max: 16, step: 0.5, zeroIsDefault: true },
+  qrSizeMm: { setting: 'bill_qr_size_mm', min: 20, max: 60, step: 1, zeroIsDefault: true },
+  lineHeight: { setting: 'bill_line_height', min: 1, max: 2, step: 0.1, zeroIsDefault: true },
+};
+
+export const BILL_PRINT_CALIBRATION_FIELDS = Object.keys(
+  BILL_PRINT_CALIBRATION_SPECS,
+) as (keyof BillPrintCalibration)[];
+
+export const DEFAULT_BILL_PRINT_CALIBRATION: BillPrintCalibration = {
+  widthMm: 0,
+  offsetMm: 0,
+  fontSizePt: 0,
+  qrSizeMm: 0,
+  lineHeight: 0,
+};
+
+function roundToStep(value: number, step: number): number {
+  return Number((Math.round(value / step) * step).toFixed(2)) || 0;
+}
+
+/** Clamps a stored or typed value onto the field's range and step; invalid input means default. */
+export function normalizeBillPrintSetting(
+  field: keyof BillPrintCalibration,
+  value: unknown,
+): number {
+  const spec = BILL_PRINT_CALIBRATION_SPECS[field];
+  const parsed = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  if (typeof parsed !== 'number' || !Number.isFinite(parsed)) return 0;
+  if (spec.zeroIsDefault && parsed <= 0) return 0;
+  return roundToStep(Math.min(spec.max, Math.max(spec.min, parsed)), spec.step);
+}
+
+export function isBillPrintSettingValue(
+  field: keyof BillPrintCalibration,
+  value: unknown,
+): boolean {
+  const spec = BILL_PRINT_CALIBRATION_SPECS[field];
+  if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+  if (value === 0) return true;
+  return (
+    value >= spec.min &&
+    value <= spec.max &&
+    Math.abs(value / spec.step - Math.round(value / spec.step)) < 1e-6
+  );
+}
+
+export function billPrintSettingError(field: keyof BillPrintCalibration): string {
+  const spec = BILL_PRINT_CALIBRATION_SPECS[field];
+  return `${spec.setting} must be ${spec.zeroIsDefault ? '0 or ' : ''}a multiple of ${spec.step} between ${spec.min} and ${spec.max}`;
+}
+
+/** Reads every calibration field from a settings map keyed by setting name. */
+export function billPrintCalibrationFromSettings(
+  source: Record<string, unknown> | null | undefined,
+): BillPrintCalibration {
+  const result = { ...DEFAULT_BILL_PRINT_CALIBRATION };
+  for (const field of BILL_PRINT_CALIBRATION_FIELDS) {
+    result[field] = normalizeBillPrintSetting(
+      field,
+      source?.[BILL_PRINT_CALIBRATION_SPECS[field].setting],
+    );
+  }
+  return result;
+}
+
+export function billPrintCalibrationToSettings(
+  calibration: BillPrintCalibration,
+): Record<string, number> {
+  return Object.fromEntries(
+    BILL_PRINT_CALIBRATION_FIELDS.map((field) => [
+      BILL_PRINT_CALIBRATION_SPECS[field].setting,
+      normalizeBillPrintSetting(field, calibration[field]),
+    ]),
+  );
+}
+
 export const RECEIPT_LOGO_DIMENSION_MIN_MM = 5;
 export const RECEIPT_LOGO_DIMENSION_MAX_MM = 100;
 export const RECEIPT_LOGO_DIMENSION_STEP_MM = 0.5;

@@ -52,6 +52,8 @@ export interface ThermalPrinterCapabilities {
    * lines are indented, since printers apply the GS L margin to text but not always to images.
    */
   readonly sideMarginDots?: number;
+  /** Blank paper on the right when the print is shifted off centre; defaults to `sideMarginDots`. */
+  readonly sideMarginRightDots?: number;
 }
 
 export const GENERIC_THERMAL_CAPABILITIES: ThermalPrinterCapabilities = {

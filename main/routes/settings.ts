@@ -103,6 +103,13 @@ import {
 import { listMerchantPrintTemplates } from '../services/merchant-print-templates';
 import { isSyntacticallyValidCurrencyCode } from '../../shared/print/currency';
 import {
+  BILL_PRINT_CALIBRATION_FIELDS,
+  BILL_PRINT_CALIBRATION_SPECS,
+  billPrintCalibrationFromSettings,
+  billPrintCalibrationToSettings,
+  billPrintSettingError,
+  isBillPrintSettingValue,
+  normalizeBillPrintSetting,
   DEFAULT_RECEIPT_LOGO_SIZE,
   isReceiptLogoDimensionMm,
   isReceiptLogoOffsetMm,
@@ -227,6 +234,11 @@ const OPTIONAL_SETTING_DEFAULTS: Record<string, string> = {
   bill_logo_offset_mm: '0',
   bill_logo_width_mm: '0',
   bill_logo_height_mm: '0',
+  bill_print_width_mm: '0',
+  bill_print_offset_mm: '0',
+  bill_font_size_pt: '0',
+  bill_qr_size_mm: '0',
+  bill_line_height: '0',
   bill_show_large_order_number: 'true',
   receipt_logo: '',
   receipt_logo_raster: '',
@@ -360,6 +372,7 @@ function businessShape(s: Record<string, string>) {
     bill_logo_offset_mm: normalizeReceiptLogoOffsetMm(s.bill_logo_offset_mm),
     bill_logo_width_mm: normalizeReceiptLogoDimensionMm(s.bill_logo_width_mm),
     bill_logo_height_mm: normalizeReceiptLogoDimensionMm(s.bill_logo_height_mm),
+    ...billPrintCalibrationToSettings(billPrintCalibrationFromSettings(s)),
     receipt_logo: s.receipt_logo || '',
     receipt_logo_raster: s.receipt_logo_raster || '',
     bill_footer_message: s.bill_footer_message || '',
@@ -2417,6 +2430,7 @@ const PRINTING_BATCH_KEYS = new Set<string>([
   'bill_logo_offset_mm',
   'bill_logo_width_mm',
   'bill_logo_height_mm',
+  ...BILL_PRINT_CALIBRATION_FIELDS.map((field) => BILL_PRINT_CALIBRATION_SPECS[field].setting),
 ]);
 
 function parseCashDrawerPulseMethods(raw: string | undefined): string[] {
@@ -2455,6 +2469,7 @@ function printingShape(s: Record<string, string>) {
     bill_logo_offset_mm: normalizeReceiptLogoOffsetMm(s.bill_logo_offset_mm),
     bill_logo_width_mm: normalizeReceiptLogoDimensionMm(s.bill_logo_width_mm),
     bill_logo_height_mm: normalizeReceiptLogoDimensionMm(s.bill_logo_height_mm),
+    ...billPrintCalibrationToSettings(billPrintCalibrationFromSettings(s)),
     bill_show_name: s.bill_show_name !== 'false',
     bill_show_address: s.bill_show_address !== 'false',
     bill_show_phone: s.bill_show_phone !== 'false',
@@ -2542,6 +2557,12 @@ router.put(
         });
       }
 
+      for (const field of BILL_PRINT_CALIBRATION_FIELDS) {
+        const value = values[BILL_PRINT_CALIBRATION_SPECS[field].setting];
+        if (value !== undefined && !isBillPrintSettingValue(field, value)) {
+          return res.status(400).json({ error: billPrintSettingError(field) });
+        }
+      }
       const billLanguagePolicy = validateLanguagePolicySetting(
         BILL_LANGUAGE_POLICY_KEY,
         values[BILL_LANGUAGE_POLICY_KEY],
@@ -2624,6 +2645,12 @@ router.put(
         entries.bill_logo_offset_mm = String(
           normalizeReceiptLogoOffsetMm(values.bill_logo_offset_mm),
         );
+      }
+      for (const field of BILL_PRINT_CALIBRATION_FIELDS) {
+        const setting = BILL_PRINT_CALIBRATION_SPECS[field].setting;
+        if (isBillPrintSettingValue(field, values[setting])) {
+          entries[setting] = String(normalizeBillPrintSetting(field, values[setting]));
+        }
       }
       if (hasCashDrawerEnabled) {
         entries.cash_drawer_pulse_enabled = values.cash_drawer_pulse_enabled ? 'true' : 'false';

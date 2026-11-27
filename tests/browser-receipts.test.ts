@@ -392,6 +392,67 @@ async function run() {
       ) && /\.payment-qr-account \{[^}]*font-size: 1\.4em;[^}]*font-weight: 700;/.test(namedQrHtml),
       'a named QR reads caption, then the larger bold holder name, then the QR',
     );
+    const calibrated = webPrint.resolveThermalPrintArea('thermal80', {
+      calibration: { widthMm: 70, offsetMm: 1 },
+    });
+    strictAssert.deepEqual(
+      { widthMm: calibrated.widthMm, leftMm: calibrated.leftMm, pageMm: calibrated.pageMm },
+      { widthMm: 70, leftMm: 2, pageMm: 72 },
+      'the calibrated width is centred on the 72mm printable page and shifted by the offset',
+    );
+    const defaults = webPrint.resolveThermalPrintArea('thermal80', {});
+    strictAssert.deepEqual(
+      {
+        widthMm: defaults.widthMm,
+        leftMm: defaults.leftMm,
+        fontPx: defaults.fontPx,
+        lineHeight: defaults.lineHeight,
+        qrSizeMm: defaults.qrSizeMm,
+      },
+      { widthMm: 72, leftMm: 0, fontPx: 14, lineHeight: 1.3, qrSizeMm: 42 },
+      'the 80mm default fills the 72mm page at 10.5pt, line height 1.3, with a 42mm QR',
+    );
+    const calibratedHtml = generateBillHtml(testIranBill, baseIranTenant, {
+      language: 'th',
+      paperSize: 'thermal80',
+      printCalibration: {
+        widthMm: 70,
+        offsetMm: 1,
+        fontSizePt: 12,
+        qrSizeMm: 40,
+        lineHeight: 1.5,
+      },
+      showLargeOrderNumber: true,
+      paymentQrDataUrl: 'data:image/png;base64,QUJD',
+    });
+    strictAssert.ok(
+      calibratedHtml.includes('@page { size: 72mm auto; margin: 0; }') &&
+        calibratedHtml.includes(
+          'body { width: 70mm; max-width: 70mm; margin: 0 0 0 2mm; font-size: 16px; line-height: 1.5; }',
+        ),
+      'the browser bill page matches the driver page and the body takes the calibration',
+    );
+    strictAssert.ok(
+      calibratedHtml.includes(
+        '.order-number-banner { font-size: 1.1em; font-weight: 800; text-align: center; margin: 4px 0; }',
+      ) && !/class="order-number-banner"[^>]*border:/.test(calibratedHtml),
+      'the order number prints bold at body-like size without a border',
+    );
+    strictAssert.ok(
+      calibratedHtml.includes(
+        '.payment-qr { width: 40mm; height: 40mm; max-width: 100%; image-rendering: pixelated; }',
+      ) && calibratedHtml.includes('.total-row { font-size: 22.9px; font-weight: 700; }'),
+      'the QR prints square and pixel-sharp, and the grand total scales 15/10.5 with the body',
+    );
+    strictAssert.ok(
+      calibratedHtml.includes('.items-table { table-layout: fixed; }') &&
+        calibratedHtml.includes('td:nth-child(1) { width: 64%;') &&
+        calibratedHtml.includes('td:nth-child(2) { width: 14%; text-align: center !important; }') &&
+        calibratedHtml.includes(
+          'td:nth-child(3) { width: 22%; text-align: end; white-space: nowrap; }',
+        ),
+      'items print in fixed 64/14/22 columns with a centred quantity and unwrapped amount',
+    );
     strictAssert.ok(
       !qrHtml.includes('<p class="payment-qr-account">'),
       'no account holder line without a name',
@@ -1891,18 +1952,21 @@ async function run() {
             billClientWidth: bill ? bill.clientWidth : 0,
           };
         });
+        const area = webPrint.resolveThermalPrintArea('thermal58', { textSize: 'extra_large' });
+        const px = (value: string, expected: number) =>
+          Math.abs(Number.parseFloat(value) - expected) < 0.2;
         assert(
-          'Chromium computed styles for 58mm extra_large receipt enforce 17px/700 items, 21px/700 h1, pure rgb(0, 0, 0) colors, and zero horizontal overflow',
-          computed.tdFontSize === '17px' &&
+          'Chromium computed styles for 58mm extra_large receipt size items from the calibration default, h1 at 1.3x, total at 15/10.5, weight 700, pure rgb(0, 0, 0) colors, and zero horizontal overflow',
+          px(computed.tdFontSize, area.fontPx) &&
             computed.tdFontWeight === '700' &&
             computed.tdColor === 'rgb(0, 0, 0)' &&
             computed.tdBorderBottomColor === 'rgb(0, 0, 0)' &&
-            computed.h1FontSize === '21px' &&
+            px(computed.h1FontSize, area.fontPx * 1.3) &&
             computed.h1FontWeight === '700' &&
             computed.h1Color === 'rgb(0, 0, 0)' &&
             computed.bannerColor === 'rgb(0, 0, 0)' &&
             computed.bannerBorderColor === 'rgb(0, 0, 0)' &&
-            computed.totalFontSize === '19px' &&
+            px(computed.totalFontSize, area.fontPx * (15 / 10.5)) &&
             computed.totalColor === 'rgb(0, 0, 0)' &&
             computed.billClientWidth > 0 &&
             computed.billScrollWidth <= computed.billClientWidth,

@@ -168,7 +168,7 @@ router.get('/qr-code', requirePermission('payments.take'), async (req: Request, 
   const payload = buildPromptPayPayload(resolved.target, Number(amount.toFixed(2)));
   const dataUrl = await QRCode.toDataURL(payload, {
     errorCorrectionLevel: 'M',
-    margin: 1,
+    margin: 4,
     width: 320,
   });
   res.json({

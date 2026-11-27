@@ -16,6 +16,8 @@ import {
 import { columnsForReceiptPaperSize } from '@print/width';
 import { normalizePrinterTextSize, type PrinterTextSize } from '@print/text-size';
 import {
+  normalizeBillPrintSetting,
+  type BillPrintCalibration,
   normalizeReceiptLogoDimensionMm,
   normalizeReceiptLogoOffsetMm,
   normalizeReceiptLogoSize,
@@ -152,6 +154,8 @@ export interface WebPrintOptions {
   paymentQrAccountName?: string;
   /** Fetches the payment QR after the print window opens; resolving undefined prints no QR. */
   loadPaymentQr?: () => Promise<PaymentQrImage | undefined>;
+  /** Printer calibration: print area, position, font size, QR size, and line spacing. */
+  printCalibration?: Partial<BillPrintCalibration>;
 }
 
 export interface PaymentQrImage {
@@ -446,7 +450,11 @@ export function generateBillHtml(
 
   const invoiceNumberLabel = L.billNumber;
   const netPaidLabel = netPaidLabelFor(L.netPaid);
-  const styles = getPaperStyles(paperSize, opts.textSize);
+  const printArea = resolveThermalPrintArea(paperSize, {
+    calibration: opts.printCalibration,
+    textSize: opts.textSize,
+  });
+  const styles = getPaperStyles(paperSize, opts.textSize) + thermalPrintAreaStyles(printArea);
 
   const items = itemsBlock?.rows ?? [];
   const itemisedCharges = receiptChargeLines(totals?.chargesBreakdown);
@@ -488,7 +496,7 @@ export function generateBillHtml(
     </div>
 
     <!-- Bill Details -->
-    ${largeOrderNumber ? `<div class="order-number-banner" dir="ltr" style="direction: ltr; unicode-bidi: isolate; font-size: 1.5em; font-weight: 800; text-align: center; border: 2px solid #000; padding: 4px 8px; margin: 6px 0;">#${escapeHtml(largeOrderNumber)}</div>` : ''}
+    ${largeOrderNumber ? `<div class="order-number-banner" dir="ltr" style="direction: ltr; unicode-bidi: isolate;">#${escapeHtml(largeOrderNumber)}</div>` : ''}
     <div class="bill-details">
       <table>
         <tr><td colspan="2"><strong>${escapeHtml(invoiceNumberLabel)}</strong> ${meta ? directionalValue(meta.invoiceNumber, base) : ''}</td></tr>
@@ -662,6 +670,93 @@ function paymentLineLabel(label: { conceptId?: string; primary: string }): strin
   return label.conceptId !== undefined
     ? label.primary
     : label.primary.charAt(0).toUpperCase() + label.primary.slice(1);
+}
+
+const CSS_PX_PER_PT = 96 / 72;
+const DEFAULT_BODY_FONT_PT = 10.5;
+const GRAND_TOTAL_SCALE = 15 / 10.5;
+const DEFAULT_LINE_HEIGHT = 1.3;
+const DEFAULT_QR_SIZE_MM = 42;
+const TEXT_SIZE_SCALE: Record<PrinterTextSize, number> = {
+  normal: 1,
+  large: 1.15,
+  extra_large: 1.3,
+};
+
+/**
+ * Width of the page the receipt driver reports: thermal drivers expose the printable width
+ * (72 mm on 80 mm paper, 48 mm on 58 mm), not the paper width.
+ */
+function printablePageMm(size: PaperSize): number {
+  return size === 'thermal80' ? 72 : 48;
+}
+
+export interface ThermalPrintArea {
+  pageMm: number;
+  widthMm: number;
+  leftMm: number;
+  fontPx: number;
+  lineHeight: number;
+  qrSizeMm: number;
+}
+
+/** The calibrated receipt area on the driver's printable page, with its type and QR sizes. */
+export function resolveThermalPrintArea(
+  size: PaperSize,
+  opts: {
+    calibration?: Partial<BillPrintCalibration>;
+    textSize?: PrinterTextSize;
+  },
+): ThermalPrintArea {
+  const setting = (field: keyof BillPrintCalibration) =>
+    normalizeBillPrintSetting(field, opts.calibration?.[field]);
+  const pageMm = printablePageMm(size);
+  const widthMm = Math.min(pageMm, setting('widthMm') || pageMm);
+  const slackMm = pageMm - widthMm;
+  const leftMm = Math.min(slackMm, Math.max(0, slackMm / 2 + setting('offsetMm')));
+  const fontPt =
+    setting('fontSizePt') ||
+    DEFAULT_BODY_FONT_PT * TEXT_SIZE_SCALE[normalizePrinterTextSize(opts.textSize)];
+  return {
+    pageMm,
+    widthMm,
+    leftMm,
+    fontPx: Math.round(fontPt * CSS_PX_PER_PT * 10) / 10,
+    lineHeight: setting('lineHeight') || DEFAULT_LINE_HEIGHT,
+    qrSizeMm: Math.min(widthMm, setting('qrSizeMm') || DEFAULT_QR_SIZE_MM),
+  };
+}
+
+/** On 80 mm paper items read name 64% (wrapping), quantity 14% centred, amount 22% unwrapped. */
+const FIXED_ITEM_COLUMNS = `
+    .items-table { table-layout: fixed; }
+    .items-table th:nth-child(1), .items-table td:nth-child(1) { width: 64%; text-align: start; overflow-wrap: anywhere; }
+    .items-table th:nth-child(2), .items-table td:nth-child(2) { width: 14%; text-align: center !important; }
+    .items-table th:nth-child(3), .items-table td:nth-child(3) { width: 22%; text-align: end; white-space: nowrap; }`;
+
+export function thermalPrintAreaStyles(area: ThermalPrintArea): string {
+  const font = `${area.fontPx}px`;
+  return `
+    @page { size: ${area.pageMm}mm auto; margin: 0; }
+    html { margin: 0; padding: 0; }
+    body { width: ${area.widthMm}mm; max-width: ${area.widthMm}mm; margin: 0 0 0 ${area.leftMm}mm; font-size: ${font}; line-height: ${area.lineHeight}; }
+    .bill-container { padding: 1mm 0; width: 100%; max-width: 100%; font-size: ${font}; overflow-wrap: anywhere; }
+    .header { margin-bottom: 6px; padding-bottom: 4px; }
+    .receipt-logo { max-width: 100%; }
+    .header h1 { font-size: 1.3em; }
+    .order-number-banner { font-size: 1.1em; font-weight: 800; text-align: center; margin: 4px 0; }
+${area.pageMm >= 72 ? FIXED_ITEM_COLUMNS : ''}
+    .items-table td { font-size: ${font}; }
+    .items-table tr, .totals-table tr, .payments-table, .payment-qr, .payment-qr-caption, .payment-qr-account { break-inside: avoid; }
+    .total-row { font-size: ${Math.round(area.fontPx * GRAND_TOTAL_SCALE * 10) / 10}px; font-weight: 700; }
+    .reprint-banner, .online-order-banner { font-size: 1.3em; }
+    .items-table th, .items-table td, .tax-table th, .tax-table td, .totals-table td, .payments-table th, .payments-table td { padding: 2px 2px; }
+    .bill-details, .items-table, .totals-table, .tax-table, .payments-table { margin-bottom: 6px; }
+    .footer { margin-top: 8px; padding-top: 6px; }
+    .payment-qr-caption { font-size: 1.3em; }
+    .payment-qr-account { font-size: 1.1em; overflow-wrap: anywhere; }
+    .payment-qr { width: ${area.qrSizeMm}mm; height: ${area.qrSizeMm}mm; max-width: 100%; image-rendering: pixelated; }
+  `;
 }
 
 export function getPaperStyles(size: PaperSize, textSize?: PrinterTextSize): string {

@@ -1342,12 +1342,8 @@ console.log('\n▶ Large bold Order Number banner on customer receipts');
   const classicEnabled = renderBillDocumentToClassicLines(enabledDoc, renderOpts);
   const classicDisabled = renderBillDocumentToClassicLines(disabledDoc, renderOpts);
   assert(
-    classicEnabled.some((line) =>
-      line.includes(
-        '{CENTER}{BOLD}{FONT_B}{DOUBLE_HEIGHT}#0012{/DOUBLE_HEIGHT}{/FONT_B}{/BOLD}{/CENTER}',
-      ),
-    ),
-    'classic thermal receipt emits centered bold tall Font B #0012 banner when enabled',
+    classicEnabled.some((line) => line.includes('{CENTER}{BOLD}#0012{/BOLD}{/CENTER}')),
+    'classic thermal receipt emits a centered bold body-size #0012 line when enabled',
   );
   assert(
     !classicEnabled.some((line) => line.includes('ORDER #')),
@@ -1358,7 +1354,7 @@ console.log('\n▶ Large bold Order Number banner on customer receipts');
     'classic thermal receipt keeps INV-PARITY-001 invoice line alongside #0012 banner',
   );
   assert(
-    !classicDisabled.some((line) => line.includes('#0012{/DOUBLE_HEIGHT}')),
+    !classicDisabled.some((line) => line.includes('#0012{/BOLD}')),
     'classic thermal receipt omits # banner when showLargeOrderNumber is false',
   );
 
@@ -1368,30 +1364,23 @@ console.log('\n▶ Large bold Order Number banner on customer receipts');
     locale: 'de-DE',
   });
   assert(
-    classicGermanEnabled.some((line) =>
-      line.includes(
-        '{CENTER}{BOLD}{FONT_B}{DOUBLE_HEIGHT}#0012{/DOUBLE_HEIGHT}{/FONT_B}{/BOLD}{/CENTER}',
-      ),
-    ) && !classicGermanEnabled.some((line) => line.includes('ORDER #')),
+    classicGermanEnabled.some((line) => line.includes('{CENTER}{BOLD}#0012{/BOLD}{/CENTER}')) &&
+      !classicGermanEnabled.some((line) => line.includes('ORDER #')),
     'classic German thermal receipt emits language-neutral #0012 banner without English ORDER #',
   );
 
   const compactEnabled = renderBillDocumentToCompactLines(enabledDoc, renderOpts);
   const compactDisabled = renderBillDocumentToCompactLines(disabledDoc, renderOpts);
   assert(
-    compactEnabled.some((line) =>
-      line.includes(
-        '{CENTER}{BOLD}{FONT_B}{DOUBLE_HEIGHT}#0012{/DOUBLE_HEIGHT}{/FONT_B}{/BOLD}{/CENTER}',
-      ),
-    ),
-    'compact thermal receipt emits centered bold tall Font B #0012 banner when enabled',
+    compactEnabled.some((line) => line.includes('{CENTER}{BOLD}#0012{/BOLD}{/CENTER}')),
+    'compact thermal receipt emits a centered bold body-size #0012 line when enabled',
   );
   assert(
     !compactEnabled.some((line) => line.includes('ORDER #')),
     'compact thermal receipt uses language-neutral # banner without hardcoded English ORDER #',
   );
   assert(
-    !compactDisabled.some((line) => line.includes('#0012{/DOUBLE_HEIGHT}')),
+    !compactDisabled.some((line) => line.includes('#0012{/BOLD}')),
     'compact thermal receipt omits # banner when showLargeOrderNumber is false',
   );
   ok('backend document-classic and document-compact render/omit bold # banner');

@@ -30,6 +30,8 @@ import type {
 } from '@print/types';
 import {
   isReceiptLogoSize,
+  billPrintCalibrationFromSettings,
+  billPrintCalibrationToSettings,
   normalizeReceiptLogoDimensionMm,
   normalizeReceiptLogoOffsetMm,
   normalizeReceiptLogoSize,
@@ -1837,6 +1839,7 @@ export default function SettingsPage() {
     billLogoOffsetMm: posSettings.billLogoOffsetMm,
     billLogoWidthMm: posSettings.billLogoWidthMm,
     billLogoHeightMm: posSettings.billLogoHeightMm,
+    billPrintCalibration: posSettings.billPrintCalibration,
     billShowName: posSettings.billShowName,
     billShowAddress: posSettings.billShowAddress,
     billShowPhone: posSettings.billShowPhone,
@@ -1944,6 +1947,7 @@ export default function SettingsPage() {
         bill_logo_offset_mm: formSnapshot.billLogoOffsetMm,
         bill_logo_width_mm: formSnapshot.billLogoWidthMm,
         bill_logo_height_mm: formSnapshot.billLogoHeightMm,
+        ...billPrintCalibrationToSettings(formSnapshot.billPrintCalibration),
         bill_show_name: formSnapshot.billShowName,
         bill_show_address: formSnapshot.billShowAddress,
         bill_show_phone: formSnapshot.billShowPhone,
@@ -1980,6 +1984,7 @@ export default function SettingsPage() {
         formSnapshot.billLogoWidthMm,
         formSnapshot.billLogoHeightMm,
       );
+      posSettings.setBillPrintCalibration(formSnapshot.billPrintCalibration);
       posSettings.setBillShowName(formSnapshot.billShowName);
       posSettings.setBillShowAddress(formSnapshot.billShowAddress);
       posSettings.setBillShowPhone(formSnapshot.billShowPhone);
@@ -2336,6 +2341,7 @@ export default function SettingsPage() {
         billLogoOffsetMm: normalizeReceiptLogoOffsetMm(d.bill_logo_offset_mm),
         billLogoWidthMm: normalizeReceiptLogoDimensionMm(d.bill_logo_width_mm),
         billLogoHeightMm: normalizeReceiptLogoDimensionMm(d.bill_logo_height_mm),
+        billPrintCalibration: billPrintCalibrationFromSettings(d),
         billShowName: d.bill_show_name !== false,
         billShowAddress: d.bill_show_address !== false,
         billShowPhone: d.bill_show_phone !== false,
@@ -2694,6 +2700,7 @@ export default function SettingsPage() {
           billLogoOffsetMm: normalizeReceiptLogoOffsetMm(d.bill_logo_offset_mm),
           billLogoWidthMm: normalizeReceiptLogoDimensionMm(d.bill_logo_width_mm),
           billLogoHeightMm: normalizeReceiptLogoDimensionMm(d.bill_logo_height_mm),
+          billPrintCalibration: billPrintCalibrationFromSettings(d),
           billShowName: d.bill_show_name !== false,
           billShowAddress: d.bill_show_address !== false,
           billShowPhone: d.bill_show_phone !== false,
@@ -2923,6 +2930,11 @@ export default function SettingsPage() {
         posSettings.setBillLogoDimensionsMm(billLogoWidthMm, billLogoHeightMm);
         printingPatch.billLogoWidthMm = billLogoWidthMm;
         printingPatch.billLogoHeightMm = billLogoHeightMm;
+      }
+      if (printingPayload.bill_print_width_mm !== undefined) {
+        const billPrintCalibration = billPrintCalibrationFromSettings(printingPayload);
+        posSettings.setBillPrintCalibration(billPrintCalibration);
+        printingPatch.billPrintCalibration = billPrintCalibration;
       }
       if (typeof printingPayload.cash_drawer_pulse_enabled === 'boolean') {
         printingPatch.cashDrawerPulseEnabled = printingPayload.cash_drawer_pulse_enabled;

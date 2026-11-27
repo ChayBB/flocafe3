@@ -150,9 +150,14 @@ export function validateRasterBand(
 }
 
 /** Widens a band with `margin` white dots on each side. */
-export function padRasterBand(band: RasterBand, margin: number): RasterBand {
-  if (margin <= 0) return band;
-  const widthDots = band.widthDots + 2 * margin;
+export function padRasterBand(
+  band: RasterBand,
+  margin: number,
+  rightMargin: number = margin,
+): RasterBand {
+  if (margin <= 0 && rightMargin <= 0) return band;
+  margin = Math.max(0, margin);
+  const widthDots = band.widthDots + margin + Math.max(0, rightMargin);
   const pixels = new Uint8Array(widthDots * band.heightDots);
   for (let y = 0; y < band.heightDots; y += 1)
     pixels.set(
@@ -233,7 +238,11 @@ export function encodeRasterUnits(
       }
       parts.push(
         encodeGsV0Band(
-          padRasterBand(band, capabilities.sideMarginDots ?? 0),
+          padRasterBand(
+            band,
+            capabilities.sideMarginDots ?? 0,
+            capabilities.sideMarginRightDots ?? capabilities.sideMarginDots ?? 0,
+          ),
           capabilities.raster.maxBandHeight,
         ),
       );

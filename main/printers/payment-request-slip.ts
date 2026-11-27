@@ -6,7 +6,7 @@ import { encodeGsV0Band, type RasterBand } from '../../shared/print/raster';
 import { displayCellWidth } from '../../shared/print/width';
 import { buildEscPos, truncateShapedLine, wrapText, type PrintWarning } from './formatting-helpers';
 
-const QR_QUIET_MODULES = 2;
+const QR_QUIET_MODULES = 4;
 const QR_MODULE_DOTS = 7;
 
 export interface PaymentRequestSlipItem {
@@ -170,13 +170,17 @@ export function buildQrRasterBytes(
   payload: string,
   widthDots: number,
   maxBandHeight: number,
+  placement: { maxSideDots?: number; centerDots?: number } = {},
 ): Uint8Array {
   const qr = QRCode.create(payload, { errorCorrectionLevel: 'M' });
   const size = qr.modules.size;
   const total = size + QR_QUIET_MODULES * 2;
-  const scale = Math.max(1, Math.min(QR_MODULE_DOTS, Math.floor(widthDots / total)));
+  const fitDots = Math.min(widthDots, placement.maxSideDots ?? widthDots);
+  const moduleCap = placement.maxSideDots ? Number.POSITIVE_INFINITY : QR_MODULE_DOTS;
+  const scale = Math.max(1, Math.min(moduleCap, Math.floor(fitDots / total)));
   const side = total * scale;
-  const left = Math.max(0, Math.floor((widthDots - side) / 2));
+  const center = placement.centerDots ?? widthDots / 2;
+  const left = Math.max(0, Math.min(widthDots - side, Math.floor(center - side / 2)));
   const parts: Uint8Array[] = [];
   for (let rowStart = 0; rowStart < side; rowStart += maxBandHeight) {
     const height = Math.min(maxBandHeight, side - rowStart);

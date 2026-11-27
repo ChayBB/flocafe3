@@ -155,3 +155,22 @@ test('payment request slip puts the account holder name between "scan to pay" an
     'without a name the page keeps the caption under the QR',
   );
 });
+
+test('a calibrated QR side and centre place the bitmap inside the shifted print area', () => {
+  const side = (bytes: Uint8Array) => {
+    const width = (bytes[4] + bytes[5] * 256) * 8;
+    const height = bytes[6] + bytes[7] * 256;
+    let min = width;
+    let max = -1;
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++)
+        if (bytes[8 + y * (width / 8) + Math.floor(x / 8)] & (0x80 >> (x % 8))) {
+          min = Math.min(min, x);
+          max = Math.max(max, x);
+        }
+    return { min, max };
+  };
+  const fitted = side(buildQrRasterBytes(payload, 576, 200, { maxSideDots: 336, centerDots: 300 }));
+  assert.ok(fitted.max - fitted.min + 1 <= 336, 'the QR stays within its calibrated side');
+  assert.ok(Math.abs((fitted.min + fitted.max) / 2 - 300) <= 8, 'the QR centres on the print area');
+});

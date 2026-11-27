@@ -585,7 +585,8 @@ export function renderBillDocumentToClassicLines(
           // The logo spans the whole paper and centres itself, so it skips the side margin.
           const widthDots =
             (logoCapabilities?.raster?.widthDots ?? (cols <= 32 ? 384 : 576)) +
-            2 * (logoCapabilities?.sideMarginDots ?? 0);
+            (logoCapabilities?.sideMarginDots ?? 0) +
+            (logoCapabilities?.sideMarginRightDots ?? logoCapabilities?.sideMarginDots ?? 0);
           const maxBandHeight = logoCapabilities?.raster?.maxBandHeight ?? 200;
           const bands = getLogoRasterBands(
             block.logoRaster,
@@ -711,12 +712,9 @@ export function renderBillDocumentToClassicLines(
         pushPlain(dash, dash);
         const cleanOrderNumber = block.orderNumber?.text.trim().replace(/^#/, '') ?? '';
         if (block.showLargeOrderNumber === true && cleanOrderNumber.length > 0) {
-          // The bill's order number prints bold in tall Font B; the kitchen ticket keeps the large one.
+          // The bill's order number prints bold at body size; the kitchen ticket keeps the large one.
           const orderBannerText = `#${cleanOrderNumber}`;
-          pushPlain(
-            `{CENTER}{BOLD}{FONT_B}{DOUBLE_HEIGHT}${normalize(orderBannerText)}{/DOUBLE_HEIGHT}{/FONT_B}{/BOLD}{/CENTER}`,
-            orderBannerText,
-          );
+          pushPlain(`{CENTER}{BOLD}${normalize(orderBannerText)}{/BOLD}{/CENTER}`, orderBannerText);
         }
         const defaultTitle =
           block.title.conceptId === 'print.taxInvoiceTitle'

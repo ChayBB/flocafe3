@@ -64,7 +64,18 @@ import { formatPhoneLocal } from '@/lib/phone';
 const DOCUMENT_PRINTER_MARKER = 'Document printer';
 const DOCUMENT_PRINTER_TOAST = 'The selected printer saves documents — printing via system print';
 
-/** PromptPay QR for a bill total; a shop without a PromptPay account prints no QR. */
+const SETTLED_BILL_STATUSES = new Set(['paid', 'refunded', 'partially_refunded']);
+
+/** What the guest still owes on a bill; a settled bill prints no collect-payment QR. */
+export function billAmountDue(
+  bill: Partial<Pick<Bill, 'total' | 'paid_amount' | 'payment_status'>>,
+): number {
+  if (bill.payment_status && SETTLED_BILL_STATUSES.has(bill.payment_status)) return 0;
+  const due = Number(bill.total || 0) - Number(bill.paid_amount || 0);
+  return Number.isFinite(due) ? Math.max(0, Number(due.toFixed(2))) : 0;
+}
+
+/** PromptPay QR for the amount still due; a shop without a PromptPay account prints no QR. */
 async function loadBillPaymentQr(total: number): Promise<PaymentQrImage | undefined> {
   if (!(Number(total) > 0)) return undefined;
   const { data } = await api.get('/payment-methods/qr-code', { params: { amount: total } });
@@ -354,6 +365,7 @@ export const usePrinterStore = create<PrinterState>()(
             billLogoOffsetMm,
             billLogoWidthMm,
             billLogoHeightMm,
+            billPrintCalibration,
             billShowName,
             billShowAddress,
             billShowPhone,
@@ -427,6 +439,7 @@ export const usePrinterStore = create<PrinterState>()(
                 receiptLogoOffsetMm: billLogoOffsetMm,
                 receiptLogoWidthMm: billLogoWidthMm,
                 receiptLogoHeightMm: billLogoHeightMm,
+                printCalibration: billPrintCalibration,
                 showTaxBreakdown: billShowTaxBreakdown,
                 showCustomerName: billShowCustomerName,
                 showCustomerPhone: billShowCustomerPhone,
@@ -436,7 +449,7 @@ export const usePrinterStore = create<PrinterState>()(
                 useUnicode: printerUseUnicode,
                 isReprint,
                 trimDecimals: printerTrimDecimals,
-                loadPaymentQr: () => loadBillPaymentQr(bill.total),
+                loadPaymentQr: () => loadBillPaymentQr(billAmountDue(bill)),
               },
               reservedWindow,
             );
@@ -713,6 +726,7 @@ export const usePrinterStore = create<PrinterState>()(
             billLogoOffsetMm,
             billLogoWidthMm,
             billLogoHeightMm,
+            billPrintCalibration,
             billShowName,
             billShowAddress,
             billShowPhone,
@@ -770,6 +784,7 @@ export const usePrinterStore = create<PrinterState>()(
               receiptLogoOffsetMm: billLogoOffsetMm,
               receiptLogoWidthMm: billLogoWidthMm,
               receiptLogoHeightMm: billLogoHeightMm,
+              printCalibration: billPrintCalibration,
               showTaxBreakdown: billShowTaxBreakdown,
               showCustomerName: billShowCustomerName,
               showCustomerPhone: billShowCustomerPhone,
@@ -778,7 +793,7 @@ export const usePrinterStore = create<PrinterState>()(
               showLargeOrderNumber: opts?.showLargeOrderNumber ?? billShowLargeOrderNumber,
               useUnicode: printerUseUnicode,
               trimDecimals: printerTrimDecimals,
-              loadPaymentQr: () => loadBillPaymentQr(bill.total),
+              loadPaymentQr: () => loadBillPaymentQr(billAmountDue(bill)),
             });
             return browserWarnings;
           }

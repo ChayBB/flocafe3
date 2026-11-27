@@ -15,6 +15,7 @@ import {
   itemRows,
   pluginReceiptLines,
   renderPluginReceipt,
+  resolveBillPrinterContext,
   resolvePrinterContext,
   selectTemplateRenderProfile,
 } from '../main/printers/thermal';
@@ -1411,4 +1412,23 @@ test('bill number and date share one row, the date on the right', async () => {
     'Bill # INV-1',
     ' '.repeat(9) + 'Date 11 Nov 2026, 10:35',
   ]);
+});
+
+test('bill calibration sets the printed width and shifts it without overrunning the head', () => {
+  const printer = { profile_id: 'epson-tm-series', paper_width: 'cols-48', connection_type: 'usb' };
+  const base = { widthMm: 0, offsetMm: 0, fontSizePt: 0, qrSizeMm: 0, lineHeight: 0 };
+  const uncalibrated = resolveBillPrinterContext(printer, undefined, base);
+  assert.equal(uncalibrated.capabilities.raster.widthDots, 504);
+  assert.equal(uncalibrated.capabilities.sideMarginDots, 36);
+  assert.equal(uncalibrated.capabilities.sideMarginRightDots, undefined);
+
+  const shifted = resolveBillPrinterContext(printer, undefined, {
+    ...base,
+    widthMm: 70,
+    offsetMm: 2,
+  });
+  assert.equal(shifted.capabilities.raster.widthDots, 560);
+  assert.equal(shifted.columns, 46);
+  assert.equal(shifted.capabilities.sideMarginDots, 16);
+  assert.equal(shifted.capabilities.sideMarginRightDots, 0);
 });

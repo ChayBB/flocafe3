@@ -5,6 +5,12 @@ import { defaultPrintLanguagePolicy } from '@print/policy';
 import type { KotLanguagePolicy, ReceiptLanguagePolicy } from '@print/types';
 import {
   DEFAULT_RECEIPT_LOGO_SIZE,
+  billPrintCalibrationFromSettings,
+  BILL_PRINT_CALIBRATION_FIELDS,
+  BILL_PRINT_CALIBRATION_SPECS,
+  DEFAULT_BILL_PRINT_CALIBRATION,
+  normalizeBillPrintSetting,
+  type BillPrintCalibration,
   normalizeReceiptLogoDimensionMm,
   normalizeReceiptLogoOffsetMm,
   normalizeReceiptLogoSize,
@@ -55,6 +61,7 @@ export interface PosSettingsState {
   billLogoOffsetMm: number;
   billLogoWidthMm: number;
   billLogoHeightMm: number;
+  billPrintCalibration: BillPrintCalibration;
   billShowName: boolean;
   billShowAddress: boolean;
   billShowPhone: boolean;
@@ -106,6 +113,7 @@ export interface PosSettingsState {
   setBillShowLogo: (v: boolean) => void;
   setBillLogoSize: (v: ReceiptLogoSize) => void;
   setBillLogoOffsetMm: (v: number) => void;
+  setBillPrintCalibration: (patch: Partial<BillPrintCalibration>) => void;
   setBillLogoDimensionsMm: (widthMm: number, heightMm: number) => void;
   setBillShowName: (v: boolean) => void;
   setBillShowAddress: (v: boolean) => void;
@@ -139,6 +147,11 @@ export interface ReceiptSettingsHydrationData {
   billLogoOffsetMm?: number | string | null;
   bill_logo_width_mm?: number | string | null;
   bill_logo_height_mm?: number | string | null;
+  bill_print_width_mm?: number | string | null;
+  bill_print_offset_mm?: number | string | null;
+  bill_font_size_pt?: number | string | null;
+  bill_qr_size_mm?: number | string | null;
+  bill_line_height?: number | string | null;
   bill_show_name?: boolean | string | null;
   billShowName?: boolean | string | null;
   bill_show_address?: boolean | string | null;
@@ -210,6 +223,7 @@ export const usePosSettingsStore = create<PosSettingsState>()(
       billLogoOffsetMm: 0,
       billLogoWidthMm: 0,
       billLogoHeightMm: 0,
+      billPrintCalibration: DEFAULT_BILL_PRINT_CALIBRATION,
       billShowName: true,
       billShowAddress: true,
       billShowPhone: true,
@@ -258,6 +272,17 @@ export const usePosSettingsStore = create<PosSettingsState>()(
       setBillShowLogo: (v) => set({ billShowLogo: v }),
       setBillLogoSize: (v) => set({ billLogoSize: normalizeReceiptLogoSize(v) }),
       setBillLogoOffsetMm: (v) => set({ billLogoOffsetMm: normalizeReceiptLogoOffsetMm(v) }),
+      setBillPrintCalibration: (patch) =>
+        set((state) => ({
+          billPrintCalibration: billPrintCalibrationFromSettings(
+            Object.fromEntries(
+              BILL_PRINT_CALIBRATION_FIELDS.map((field) => [
+                BILL_PRINT_CALIBRATION_SPECS[field].setting,
+                patch[field] ?? state.billPrintCalibration[field],
+              ]),
+            ),
+          ),
+        })),
       setBillLogoDimensionsMm: (widthMm, heightMm) =>
         set({
           billLogoWidthMm: normalizeReceiptLogoDimensionMm(widthMm),
@@ -285,7 +310,7 @@ export const usePosSettingsStore = create<PosSettingsState>()(
       setBillLanguagePolicy: (billLanguagePolicy) => set({ billLanguagePolicy }),
       setKotLanguagePolicy: (kotLanguagePolicy) => set({ kotLanguagePolicy }),
       hydrateReceiptSettings: (d) =>
-        set(() => {
+        set((state) => {
           const updates: Partial<PosSettingsState> = {};
           const showLogo = d.bill_show_logo ?? d.billShowLogo;
           if (showLogo !== undefined && showLogo !== null) {
@@ -304,6 +329,24 @@ export const usePosSettingsStore = create<PosSettingsState>()(
           }
           if (d.bill_logo_height_mm !== undefined && d.bill_logo_height_mm !== null) {
             updates.billLogoHeightMm = normalizeReceiptLogoDimensionMm(d.bill_logo_height_mm);
+          }
+          const storedCalibration = d as Record<string, unknown>;
+          if (
+            BILL_PRINT_CALIBRATION_FIELDS.some(
+              (field) => storedCalibration[BILL_PRINT_CALIBRATION_SPECS[field].setting] != null,
+            )
+          ) {
+            updates.billPrintCalibration = Object.fromEntries(
+              BILL_PRINT_CALIBRATION_FIELDS.map((field) => {
+                const raw = storedCalibration[BILL_PRINT_CALIBRATION_SPECS[field].setting];
+                return [
+                  field,
+                  raw == null
+                    ? state.billPrintCalibration[field]
+                    : normalizeBillPrintSetting(field, raw),
+                ];
+              }),
+            ) as unknown as BillPrintCalibration;
           }
           const showName = d.bill_show_name ?? d.billShowName;
           if (showName !== undefined && showName !== null) {

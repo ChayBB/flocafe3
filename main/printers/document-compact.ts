@@ -299,9 +299,7 @@ export function renderBillDocumentToCompactLines(
     const cleanOrderNumber = meta.orderNumber?.text.trim().replace(/^#/, '') ?? '';
     if (meta.showLargeOrderNumber === true && cleanOrderNumber.length > 0) {
       const orderBannerText = `#${cleanOrderNumber}`;
-      lines.push(
-        `{CENTER}{BOLD}{FONT_B}{DOUBLE_HEIGHT}${normalize(orderBannerText)}{/DOUBLE_HEIGHT}{/FONT_B}{/BOLD}{/CENTER}`,
-      );
+      lines.push(`{CENTER}{BOLD}${normalize(orderBannerText)}{/BOLD}{/CENTER}`);
       metaSourceLines.push(orderBannerText);
     }
     const billText = labelOf(meta.billNumberLabel) + ': ' + meta.invoiceNumber.text;
