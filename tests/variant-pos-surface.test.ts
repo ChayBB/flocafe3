@@ -516,6 +516,23 @@ function receiptItem(variantSelection: unknown) {
   ] as const) {
     assert.equal(formatItemHeading('Cappuccino', input), expected, `browser heading: ${label}`);
   }
+
+  const listed = 'ข้าวผัดเครื่องแกง หมู/กุ้ง/ไก่/หมึก';
+  assert.equal(
+    formatItemHeading(listed, JSON.stringify({ name: 'กุ้ง' })),
+    'ข้าวผัดเครื่องแกงกุ้ง',
+    'a variant the name lists replaces the whole choice list',
+  );
+  assert.equal(
+    formatItemHeading(listed, null),
+    listed,
+    'a listed-choice name with no variant is unchanged',
+  );
+  assert.equal(
+    formatItemHeading('ผัดเผ็ดหมูป่า สะตอ/ถั่วฝักยาว', { name: 'จานเล็ก' }),
+    'ผัดเผ็ดหมูป่า สะตอ/ถั่วฝักยาว (จานเล็ก)',
+    'a size variant the name does not list still follows in brackets',
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -548,6 +565,21 @@ function receiptItem(variantSelection: unknown) {
     'Cappuccino',
     'a delivery slip item with no variant prints exactly the product name',
   );
+  const listedSlip = buildDeliverySlipPrintData(
+    { order_number: 'D2' },
+    [
+      {
+        product_name: 'ข้าวต้ม หมู/กุ้ง/ไก่',
+        quantity: 1,
+        status: 'pending',
+        addons: [],
+        special_instructions: '',
+        variant_selection: JSON.stringify({ name: 'ไก่' }),
+      },
+    ],
+    {},
+  ).items[0].productName;
+  assert.equal(listedSlip, 'ข้าวต้มไก่', 'a delivery slip shows only the chosen listed variant');
 }
 
 // ---------------------------------------------------------------------------

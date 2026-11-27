@@ -23,6 +23,7 @@ import {
   SquarePen,
 } from 'lucide-react';
 import type { Table, Customer, Order, OrderItem } from '@/lib/types';
+import { formatItemHeading } from '@/lib/printer/item-heading';
 import FloorplanEditor from '@/components/tables/FloorplanEditor';
 import TableStaffAssignment from '@/components/tables/TableStaffAssignment';
 import FloorEditDialog from '@/components/tables/FloorEditDialog';
@@ -1247,7 +1248,10 @@ export default function TablesPage() {
                                                   className={`w-1.5 h-1.5 rounded-full ${sc.dot} flex-shrink-0`}
                                                 />
                                                 <span className="flex-1 truncate text-foreground">
-                                                  {item.product_name}
+                                                  {formatItemHeading(
+                                                    item.product_name,
+                                                    item.variant_selection,
+                                                  )}
                                                 </span>
                                                 <span className="text-muted-foreground">
                                                   ×{item.quantity}

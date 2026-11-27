@@ -1,11 +1,4 @@
-/**
- * Item heading for a sold product variant, mirroring the rule in the backend
- * helper `formatVariantItemHeading` (main/printers/formatting-helpers.ts).
- * The two must stay in step: a printed or displayed line always names the
- * variant that was sold, and a product with no variant prints exactly its own
- * name. This is a browser-side mirror rather than a shared cross-boundary
- * module, so the desktop and browser print paths each stay self-contained.
- */
+import { variantItemName } from '../../../../shared/item-line';
 
 export interface ItemVariantSnapshot {
   name?: string | null;
@@ -27,10 +20,7 @@ export function parseVariantSelection(value: unknown): ItemVariantSnapshot | nul
   return candidate as ItemVariantSnapshot;
 }
 
+/** Item heading naming only the variant sold; shares variantItemName with the backend printers. */
 export function formatItemHeading(productName: string, variantSelection: unknown): string {
-  const variant = parseVariantSelection(variantSelection);
-  const variantName = String(variant?.name ?? '').trim();
-  if (!variantName) return productName;
-  const sku = String(variant?.sku ?? '').trim();
-  return `${productName} (${variantName})${sku ? ` [${sku}]` : ''}`;
+  return variantItemName(productName, parseVariantSelection(variantSelection));
 }

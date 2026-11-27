@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { Ltr } from '@/components/layout/Ltr';
 import EditOrderItemModal from '@/components/orders/EditOrderItemModal';
+import { formatItemHeading } from '@/lib/printer/item-heading';
 import api from '@/lib/api';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
 import { tenantCan } from '@/lib/permissions';
@@ -406,10 +407,7 @@ export default function ScheduledOrdersDrawer({
             <div key={item.id} className="flex items-center justify-between gap-2 text-xs">
               <div className="min-w-0 flex-1">
                 <span className="font-medium text-foreground">
-                  {item.quantity}x{' '}
-                  {item.variant_selection?.name
-                    ? `${item.product_name} (${item.variant_selection.name})`
-                    : item.product_name}
+                  {item.quantity}x {formatItemHeading(item.product_name, item.variant_selection)}
                 </span>
                 {item.addons && item.addons.length > 0 && (
                   <span className="ms-1 text-muted-foreground">

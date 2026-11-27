@@ -115,6 +115,17 @@ export function ticketItemLine(
   return itemLine(productName, variant, addons, specialInstructions, { joined: addons ?? [] });
 }
 
+/**
+ * An item's name with its sold variant: a variant the name lists replaces the list
+ * ("ข้าวต้ม หมู/กุ้ง" + "กุ้ง" → "ข้าวต้มกุ้ง"); any other follows in brackets; no variant keeps the name.
+ */
+export function variantItemName(
+  productName: string,
+  variant: { name?: unknown; sku?: unknown } | null | undefined,
+): string {
+  return itemLine(productName, variant, [], null).name;
+}
+
 export interface PrintedItemLine {
   name: string;
   instructions: string;

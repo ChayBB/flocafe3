@@ -31,6 +31,7 @@ import {
 } from '../../shared/print/raster';
 import { isGeneratedPrintLanguage } from '../print/print-labels.generated';
 import { isExcludedFromBillReceipt } from '../../shared/order-item-status';
+import { variantItemName } from '../../shared/item-line';
 import type { PrinterCutMode } from './profiles';
 
 export type { PrintWarning };
@@ -381,16 +382,12 @@ export function parseVariantSelection(value: unknown): ItemVariantSelection | nu
   return candidate as ItemVariantSelection;
 }
 
-/** Item heading that always names the variant sold. An item without a variant
- * prints exactly its product name, so existing receipts are unchanged. */
+/** Item heading that names only the variant sold; see variantItemName. */
 export function formatVariantItemHeading(
   productName: string,
   variant: ItemVariantSelection | null,
 ): string {
-  const variantName = String(variant?.name ?? '').trim();
-  if (!variantName) return productName;
-  const sku = String(variant?.sku ?? '').trim();
-  return `${productName} (${variantName})${sku ? ` [${sku}]` : ''}`;
+  return variantItemName(productName, variant);
 }
 
 function getSafeLatnLocale(locale: string | undefined): string {

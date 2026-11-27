@@ -1,6 +1,8 @@
 import type Database from 'better-sqlite3';
 
 import { GUEST_USER_ID } from '../../shared/guest-user';
+import { variantItemName } from '../../shared/item-line';
+import { parseVariantSelection } from '../printers/formatting-helpers';
 
 export { GUEST_USER_ID };
 
@@ -324,7 +326,7 @@ export function guestTableOrder(
   const rows = db
     .prepare(
       `SELECT oi.id, oi.product_id, oi.product_name, oi.quantity, oi.status, oi.total,
-              oi.created_at, oi.tax_type, oi.unit_price, oi.weight,
+              oi.created_at, oi.tax_type, oi.unit_price, oi.weight, oi.variant_selection,
               CASE WHEN oi.weight_pending = 0 AND oi.status <> 'cancelled' THEN (
                 SELECT id FROM order_audit_log
                 WHERE order_id = oi.order_id AND order_item_id = oi.id
@@ -340,6 +342,7 @@ export function guestTableOrder(
     unit_price: number;
     weight: number | null;
     price_entry_id: number | null;
+    variant_selection: unknown;
   })[];
   const actors = itemActors(db, order);
   const actorIds = [...new Set([...actors.byItem.values(), actors.fallback])].filter(
@@ -356,17 +359,20 @@ export function guestTableOrder(
         ).map((user) => [user.id, user.name])
       : [],
   );
-  const items = rows.map(({ tax_type: _taxType, unit_price, weight, price_entry_id, ...item }) => {
-    const actor = actors.byItem.get(item.id) ?? actors.fallback;
-    return {
-      ...item,
-      ...(price_entry_id !== null && {
-        saved_price: { entry_id: price_entry_id, unit_price, weight },
-      }),
-      ordered_by: actor && actor !== GUEST_USER_ID ? (names.get(actor) ?? null) : null,
-      ordered_by_guest: actor === GUEST_USER_ID,
-    };
-  });
+  const items = rows.map(
+    ({ tax_type: _taxType, unit_price, weight, price_entry_id, variant_selection, ...item }) => {
+      const actor = actors.byItem.get(item.id) ?? actors.fallback;
+      return {
+        ...item,
+        product_name: variantItemName(item.product_name, parseVariantSelection(variant_selection)),
+        ...(price_entry_id !== null && {
+          saved_price: { entry_id: price_entry_id, unit_price, weight },
+        }),
+        ordered_by: actor && actor !== GUEST_USER_ID ? (names.get(actor) ?? null) : null,
+        ordered_by_guest: actor === GUEST_USER_ID,
+      };
+    },
+  );
   const billed = rows.filter((item) => item.status !== 'cancelled');
   return {
     order_number: order.order_number,
