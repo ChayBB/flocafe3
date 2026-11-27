@@ -845,7 +845,8 @@ export function getPaperStyles(size: PaperSize, textSize?: PrinterTextSize): str
         .header h1 { font-size: ${headingFontSize}; font-weight: 700; color: #000; }
         .text-muted, .text-italic { color: #000; font-weight: ${bodyWeight}; }
         .items-table th, .tax-table th, .payments-table th { background: transparent; color: #000; border-bottom: 1px solid #000; font-weight: 700; }
-        .items-table td { color: #000; border-bottom: 1px dashed #000; font-size: ${bodyFontSize}; font-weight: ${bodyWeight}; }
+        .items-table td { color: #000; border-bottom: none; font-size: ${bodyFontSize}; font-weight: ${bodyWeight}; }
+        .items-table tbody tr:last-child { border-bottom: 1px solid #000; }
         .total-row { color: #000; border-top: 2px solid #000; font-size: ${totalFontSize}; font-weight: 700; }
         .footer { color: #000; border-top: 1px solid #000; }
         .powered-by { color: #000; font-size: ${poweredByFontSize}; font-weight: 600; }
@@ -853,7 +854,7 @@ export function getPaperStyles(size: PaperSize, textSize?: PrinterTextSize): str
         .items-table th, .items-table td, .tax-table td, .totals-table td, .payments-table td { padding: 2px 4px; }
         .bill-container { overflow-wrap: anywhere; word-break: break-word; }
         .items-table thead, .items-table tbody { display: block; width: 100%; }
-        .items-table thead tr, .items-table tbody tr { display: flex; flex-wrap: wrap; width: 100%; border-bottom: 1px dashed #000; }
+        .items-table thead tr, .items-table tbody tr { display: flex; flex-wrap: wrap; width: 100%; }
         .items-table thead tr { border-bottom: 1px solid #000; }
         .items-table th, .items-table td { border-bottom: none; overflow-wrap: anywhere; word-break: break-word; }
         .items-table th:first-child, .items-table td:first-child { flex: 1 1 100%; width: 100%; max-width: 100%; }
@@ -905,7 +906,8 @@ export function getPaperStyles(size: PaperSize, textSize?: PrinterTextSize): str
         .header h1 { font-size: ${headingFontSize}; font-weight: 700; color: #000; }
         .text-muted, .text-italic { color: #000; font-weight: ${bodyWeight}; }
         .items-table th, .tax-table th, .payments-table th { background: transparent; color: #000; border-bottom: 1px solid #000; font-weight: 700; }
-        .items-table td { color: #000; border-bottom: 1px dashed #000; font-size: ${bodyFontSize}; font-weight: ${bodyWeight}; }
+        .items-table td { color: #000; border-bottom: none; font-size: ${bodyFontSize}; font-weight: ${bodyWeight}; }
+        .items-table tbody tr:last-child td { border-bottom: 1px solid #000; }
         .total-row { color: #000; border-top: 2px solid #000; font-size: ${totalFontSize}; font-weight: 700; }
         .footer { color: #000; border-top: 1px solid #000; }
         .powered-by { color: #000; font-size: ${poweredByFontSize}; font-weight: 600; }

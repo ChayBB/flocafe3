@@ -502,8 +502,8 @@ async function run() {
     assert('split payments keep each method beside net paid', splitHtml.includes('(บัตร)</td>'));
     assert('special instructions stay off the bill', !html.includes('کم شیرین'));
     assert(
-      'thermal item rows use a dashed divider and their column headings use a solid divider',
-      html.includes('.items-table td { color: #000; border-bottom: 1px dashed #000;') &&
+      'thermal item rows print no divider and their column headings use a solid divider',
+      html.includes('.items-table td { color: #000; border-bottom: none;') &&
         html.includes(
           '.items-table th, .tax-table th, .payments-table th { background: transparent; color: #000; border-bottom: 1px solid #000;',
         ),
@@ -1180,13 +1180,13 @@ async function run() {
       assert(
         `${paperSize} scales body/item font size across normal (${expectedNormalFont}), large (${expectedLargeFont}), and extra_large (${expectedXlFont})`,
         normalHtml.includes(
-          `.items-table td { color: #000; border-bottom: 1px dashed #000; font-size: ${expectedNormalFont}; font-weight: 600; }`,
+          `.items-table td { color: #000; border-bottom: none; font-size: ${expectedNormalFont}; font-weight: 600; }`,
         ) &&
           largeHtml.includes(
-            `.items-table td { color: #000; border-bottom: 1px dashed #000; font-size: ${expectedLargeFont}; font-weight: 600; }`,
+            `.items-table td { color: #000; border-bottom: none; font-size: ${expectedLargeFont}; font-weight: 600; }`,
           ) &&
           xlHtml.includes(
-            `.items-table td { color: #000; border-bottom: 1px dashed #000; font-size: ${expectedXlFont}; font-weight: 700; }`,
+            `.items-table td { color: #000; border-bottom: none; font-size: ${expectedXlFont}; font-weight: 700; }`,
           ),
       );
     }

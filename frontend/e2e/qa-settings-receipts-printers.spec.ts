@@ -657,7 +657,7 @@ test.describe('@ci-tier2 Settings > Printers', () => {
 
       expect(capturedHtml).toContain('@page { size: 58mm auto; margin: 0; }');
       expect(capturedHtml).toContain(
-        '.items-table td { color: #000; border-bottom: 1px dashed #000; font-size: 17px; font-weight: 700; }',
+        '.items-table td { color: #000; border-bottom: none; font-size: 17px; font-weight: 700; }',
       );
       expect(capturedHtml).not.toMatch(/#(?:c00|ccc|eee|333|555|666|888)/i);
 

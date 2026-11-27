@@ -522,9 +522,9 @@ async function main() {
     );
     assertOrThrow(
       html58.includes(
-        '.items-table td { color: #000; border-bottom: 1px dashed #000; font-size: 13px; font-weight: 600; }',
+        '.items-table td { color: #000; border-bottom: none; font-size: 13px; font-weight: 600; }',
       ),
-      'thermal58 sets .items-table td to 13px, font-weight 600, and 1px dashed #000',
+      'thermal58 sets .items-table td to 13px, font-weight 600, and no row divider',
     );
     assertOrThrow(
       html58.includes(
@@ -550,9 +550,9 @@ async function main() {
     );
     assertOrThrow(
       html80.includes(
-        '.items-table td { color: #000; border-bottom: 1px dashed #000; font-size: 14px; font-weight: 600; }',
+        '.items-table td { color: #000; border-bottom: none; font-size: 14px; font-weight: 600; }',
       ),
-      'thermal80 sets .items-table td to 14px, font-weight 600, and 1px dashed #000',
+      'thermal80 sets .items-table td to 14px, font-weight 600, and no row divider',
     );
     assertOrThrow(
       html80.includes('.header h1 { font-size: 18px; font-weight: 700; color: #000; }'),
