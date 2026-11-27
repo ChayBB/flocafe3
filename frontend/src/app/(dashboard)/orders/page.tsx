@@ -92,6 +92,12 @@ import { PriceOverrideModal } from '@/components/orders/PriceOverrideModal';
 import { useOrdersLayoutPreference } from '@/hooks/useOrdersLayout';
 import { useManagerApprovers } from '@/hooks/useManagerApprovers';
 import { ApproverSelect } from '@/components/ApproverSelect';
+import {
+  TableTransferDialog,
+  type TransferMode,
+  type TransferTable,
+} from '@/components/server-app/TableTransferDialog';
+import { toastApiError } from '@/lib/api-error';
 
 type OrdersKey = keyof AppConfig['Messages']['orders'];
 
@@ -197,6 +203,7 @@ export default function OrdersPage() {
   const tCommon = useTranslations('common');
   const tNav = useTranslations('nav');
   const tWhatsappSend = useTranslations('whatsapp.send');
+  const tServerApp = useTranslations('serverApp');
 
   // sendBillViaFlo (shared with PaymentModal) takes a translator callback;
   // bridge the typed `whatsapp.send` namespace to that contract.
@@ -265,6 +272,10 @@ export default function OrdersPage() {
   const [cancelModal, setCancelModal] = useState<CancelModal | null>(null);
   const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(null);
   const [convertingOrderId, setConvertingOrderId] = useState<number | null>(null);
+  const [tableTransfer, setTableTransfer] = useState<{ order: Order; mode: TransferMode } | null>(
+    null,
+  );
+  const [transferringTable, setTransferringTable] = useState(false);
 
   // Void (in-progress item) modal state
   const [voidItemModal, setVoidItemModal] = useState<VoidItemModal | null>(null);
@@ -1721,6 +1732,57 @@ export default function OrdersPage() {
     }
   };
 
+  const refreshTables = () => {
+    api
+      .get('/tables')
+      .then((res) => setTables(res.data.tables || []))
+      .catch(() => {});
+  };
+
+  const openTableTransfer = (order: Order, mode: TransferMode) => {
+    setTableTransfer({ order, mode });
+    refreshTables();
+  };
+
+  const handleTableTransfer = async (target: TransferTable) => {
+    if (!tableTransfer?.order.table_id || transferringTable) return;
+    const { order, mode } = tableTransfer;
+    setTransferringTable(true);
+    try {
+      if (mode === 'move') {
+        await api.post(`/tables/${order.table_id}/move-order`, {
+          target_table_id: target.id,
+          order_id: String(order.id),
+        });
+      } else {
+        await api.post(`/orders/${order.id}/merge-table`, { target_table_id: target.id });
+      }
+      toast.success(
+        mode === 'move'
+          ? tServerApp('tableMoved', { name: target.name })
+          : tServerApp('tablesMerged', { name: target.name }),
+      );
+      setTableTransfer(null);
+      fetchOrders(undefined, { refreshLoadedPages: true });
+      refreshTables();
+    } catch (error: unknown) {
+      const code = (error as { response?: { data?: { code?: string } } })?.response?.data?.code;
+      if (code === 'source_billed') toast.error(tServerApp('mergeBlockedBilled'));
+      else if (code === 'source_discount') toast.error(tServerApp('mergeBlockedDiscount'));
+      else if (code === 'target_paying') toast.error(tServerApp('mergeBlockedPaying'));
+      else if (code === 'target_empty')
+        toast.error(tServerApp('tableHasNoOrder', { name: target.name }));
+      else
+        toastApiError(
+          error,
+          mode === 'move' ? tServerApp('moveTableFailed') : tServerApp('mergeTableFailed'),
+          (key: string) => key,
+        );
+    } finally {
+      setTransferringTable(false);
+    }
+  };
+
   const openAddItemsModal = (order: Order | null) => {
     if (order && isOrderItemEditLocked(order)) {
       toast.error(tPos('scheduledEditLockedPaid'));
@@ -2271,6 +2333,9 @@ export default function OrdersPage() {
                   : undefined
               }
               onConvertToTakeaway={handleConvertToTakeaway}
+              onTransferTable={
+                tenantCan(currentTenant, 'tables.orders.move') ? openTableTransfer : undefined
+              }
               onCancelOrder={(ord) =>
                 setCancelModal({
                   order: ord,
@@ -2340,6 +2405,9 @@ export default function OrdersPage() {
               onAddItems={openAddItemsModal}
               onRefund={(ord, bills) => setRefundModal({ order: ord, bills })}
               onConvertToTakeaway={handleConvertToTakeaway}
+              onTransferTable={
+                tenantCan(currentTenant, 'tables.orders.move') ? openTableTransfer : undefined
+              }
               onCancelOrder={(ord) =>
                 setCancelModal({
                   order: ord,
@@ -2437,6 +2505,27 @@ export default function OrdersPage() {
           onCorrected={() => {
             setCorrectPaymentModal(null);
             fetchOrders(undefined, { refreshLoadedPages: true });
+          }}
+        />
+      )}
+
+      {tableTransfer?.order.table_id && (
+        <TableTransferDialog
+          mode={tableTransfer.mode}
+          fromName={tableTransfer.order.table?.name ?? ''}
+          fromId={tableTransfer.order.table_id}
+          busy={transferringTable}
+          tables={tables
+            .filter((table) => table.is_active !== false && (table.is_active as unknown) !== 0)
+            .map((table) => ({
+              id: table.id,
+              name: table.name,
+              occupied: Boolean(table.activeOrder || table.current_order),
+              reserved: table.status === 'reserved' || table.status === 'held',
+            }))}
+          onConfirm={(target) => void handleTableTransfer(target)}
+          onClose={() => {
+            if (!transferringTable) setTableTransfer(null);
           }}
         />
       )}

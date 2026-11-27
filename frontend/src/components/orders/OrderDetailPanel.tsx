@@ -52,6 +52,8 @@ import {
   UserCog,
   Tag,
   CheckCircle2,
+  ArrowLeftRight,
+  Merge,
 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import type { Order, OrderItem, Bill, Customer } from '@/lib/types';
@@ -130,6 +132,7 @@ export interface OrderDetailPanelProps {
   onRefund: (order: Order, bills: Bill[]) => void;
   onCorrectPaymentMethod?: (order: Order, bills: Bill[]) => void;
   onConvertToTakeaway: (order: Order) => void;
+  onTransferTable?: (order: Order, mode: 'move' | 'merge') => void;
   onCancelOrder: (order: Order) => void;
   onPrint: (billId: number) => void;
   onPrintOrder?: (order: Order) => void;
@@ -191,6 +194,7 @@ function OrderDetailContent({
   onRefund,
   onCorrectPaymentMethod,
   onConvertToTakeaway,
+  onTransferTable,
   onCancelOrder,
   onPrint,
   onPrintOrder,
@@ -209,6 +213,7 @@ function OrderDetailContent({
   onItemEditResolved,
 }: OrderDetailPanelProps & { order: Order }) {
   const tOrders = useTranslations('orders');
+  const tServerApp = useTranslations('serverApp');
   const tTables = useTranslations('tables');
   const tCommon = useTranslations('common');
   const tPos = useTranslations('pos');
@@ -416,6 +421,21 @@ function OrderDetailContent({
                       : tOrders('convertToTakeaway')}
                   </DropdownMenuItem>
                 )}
+                {onTransferTable &&
+                  order.type === 'dine_in' &&
+                  order.table_id &&
+                  !['completed', 'cancelled'].includes(order.status) && (
+                    <>
+                      <DropdownMenuItem onClick={() => onTransferTable(order, 'move')}>
+                        <ArrowLeftRight size={14} className="me-2" />
+                        {tServerApp('moveTable')}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => onTransferTable(order, 'merge')}>
+                        <Merge size={14} className="me-2" />
+                        {tServerApp('mergeTable')}
+                      </DropdownMenuItem>
+                    </>
+                  )}
                 {!customerEditLocked && (
                   <DropdownMenuItem onClick={() => onLinkCustomer(order.id)}>
                     <User size={14} className="me-2" />
