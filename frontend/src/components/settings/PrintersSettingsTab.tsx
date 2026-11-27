@@ -24,7 +24,12 @@ import { Toggle } from '@/components/settings/Toggle';
 import { SettingsTabShell } from '@/components/settings/SettingsTabShell';
 import { LanPrinterDiscovery } from '@/components/settings/LanPrinterDiscovery';
 import { PrinterStatusBadge } from '@/components/settings/PrinterStatusBadge';
-import { PrinterCalibrationCard } from '@/components/settings/PrinterCalibrationCard';
+import {
+  PT_PER_CSS_PX,
+  PrinterCalibrationCard,
+  SliderTile,
+} from '@/components/settings/PrinterCalibrationCard';
+import { resolveThermalPrintArea } from '@/lib/printer/web-print';
 import { printFailureHint } from '@/lib/printer/print-failure-help';
 import { extractPrintErrorToastOptions } from '@/lib/printer/warnings';
 import { LANGUAGES, type Language } from '@/lib/i18n';
@@ -37,7 +42,11 @@ import { type KotPrintLayout, usePrinterStore } from '@/hooks/usePrinter';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import type { PrinterTextSize } from '@print/text-size';
-import type { BillPrintCalibration, ReceiptLogoSize } from '@print/image-raster';
+import {
+  BILL_PRINT_CALIBRATION_SPECS,
+  type BillPrintCalibration,
+  type ReceiptLogoSize,
+} from '@print/image-raster';
 
 const SELECTABLE_LANGUAGES: Language[] = (Object.keys(LANGUAGES) as Language[]).filter(
   (lang) => LANGUAGES[lang].selectable,
@@ -218,6 +227,24 @@ export function PrintersSettingsTab({
   const tAll = useTranslations();
   const { refreshHardwarePrinter, setPrintMethod } = usePrinterStore();
   const canEditPrintingOptions = canManagePrinters && printingHydrated && !printingHydrationFailed;
+  const updateBillPrintCalibration = (patch: Partial<BillPrintCalibration>) => {
+    if (!canEditPrintingOptions) return;
+    markHydrationTouched('billPrintCalibration');
+    setPrintingForm((previous) => ({
+      ...previous,
+      billPrintCalibration: { ...previous.billPrintCalibration, ...patch },
+    }));
+  };
+  const footerFontSizePt = printingForm.billPrintCalibration.footerFontSizePt;
+  const footerFontShownPt =
+    footerFontSizePt ||
+    Math.round(
+      resolveThermalPrintArea(printingForm.printerPaperSize, {
+        calibration: printingForm.billPrintCalibration,
+      }).fontPx *
+        PT_PER_CSS_PX *
+        2,
+    ) / 2;
 
   const [printerForm, setPrinterForm] = useState<PrinterForm>(emptyPrinterForm);
   const [paperWidthTouched, setPaperWidthTouched] = useState(false);
@@ -1061,14 +1088,7 @@ export function PrintersSettingsTab({
                 }}
                 calibration={printingForm.billPrintCalibration}
                 calibrationEditable={canEditPrintingOptions}
-                onCalibrationChange={(patch) => {
-                  if (!canEditPrintingOptions) return;
-                  markHydrationTouched('billPrintCalibration');
-                  setPrintingForm((previous) => ({
-                    ...previous,
-                    billPrintCalibration: { ...previous.billPrintCalibration, ...patch },
-                  }));
-                }}
+                onCalibrationChange={updateBillPrintCalibration}
                 paperSize={printingForm.printerPaperSize}
                 onPaperSizeChange={(printerPaperSize) => {
                   markHydrationTouched('printerPaperSize');
@@ -1602,6 +1622,62 @@ export function PrintersSettingsTab({
                   className="w-full px-3 py-2 text-sm border border-border rounded-lg outline-none focus:ring-2 focus:ring-brand resize-none disabled:bg-muted disabled:cursor-not-allowed"
                 />
                 <p className="text-xs text-muted-foreground mt-1">{t('footerMessageHint')}</p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <SliderTile
+                    id="footer-font-size"
+                    label={t('footerFontSize')}
+                    value={footerFontShownPt}
+                    display={`${footerFontShownPt} pt`}
+                    min={BILL_PRINT_CALIBRATION_SPECS.footerFontSizePt.min}
+                    max={BILL_PRINT_CALIBRATION_SPECS.footerFontSizePt.max}
+                    step={BILL_PRINT_CALIBRATION_SPECS.footerFontSizePt.step}
+                    disabled={!canEditPrintingOptions}
+                    onChange={(value) => updateBillPrintCalibration({ footerFontSizePt: value })}
+                    onReset={
+                      footerFontSizePt > 0
+                        ? () => updateBillPrintCalibration({ footerFontSizePt: 0 })
+                        : undefined
+                    }
+                    resetLabel={t('footerFontSizeReset')}
+                  />
+                  <div className="rounded-lg border border-border p-3">
+                    <span id="footer-align-label" className="text-xs text-muted-foreground">
+                      {t('footerAlign')}
+                    </span>
+                    <div
+                      role="radiogroup"
+                      aria-labelledby="footer-align-label"
+                      className="mt-2 grid grid-cols-3 gap-1"
+                    >
+                      {(
+                        [
+                          [-1, 'footerAlignLeft'],
+                          [0, 'footerAlignCenter'],
+                          [1, 'footerAlignRight'],
+                        ] as const
+                      ).map(([value, label]) => {
+                        const selected = printingForm.billPrintCalibration.footerAlign === value;
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            disabled={!canEditPrintingOptions}
+                            onClick={() => updateBillPrintCalibration({ footerAlign: value })}
+                            className={`rounded-md border px-2 py-1.5 text-sm disabled:opacity-50 ${
+                              selected
+                                ? 'border-brand bg-brand text-white'
+                                : 'border-border text-foreground hover:bg-muted'
+                            }`}
+                          >
+                            {t(label)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>

@@ -608,7 +608,7 @@ export function generateBillHtml(
 
     <!-- Footer -->
     <div class="footer">
-      ${messages?.footerNote ? `<p>${escapeHtml(messages.footerNote.text)}</p>` : `<p>${escapeHtml(L.thankYou)}</p>`}
+      <p class="footer-note">${escapeHtml(messages?.footerNote ? messages.footerNote.text : L.thankYou)}</p>
       ${hasTax ? `<p>${escapeHtml(L.taxIncluded)}</p>` : ''}
       ${paymentQrBlock(opts.paymentQrDataUrl, L.scanToPay, opts.paymentQrAccountName)}
     </div>
@@ -700,6 +700,9 @@ export interface ThermalPrintArea {
   fontPx: number;
   lineHeight: number;
   qrSizeMm: number;
+  /** Footer message size in px; 0 keeps the body size. */
+  footerFontPx: number;
+  footerAlign: 'left' | 'center' | 'right';
   /** Weight of the bill details, items, and subtotals; extra-large text keeps them heavier. */
   bodyWeight: number;
 }
@@ -728,6 +731,8 @@ export function resolveThermalPrintArea(
     fontPx: Math.round(fontPt * CSS_PX_PER_PT * 10) / 10,
     lineHeight: setting('lineHeight') || DEFAULT_LINE_HEIGHT,
     qrSizeMm: Math.min(widthMm, setting('qrSizeMm') || DEFAULT_QR_SIZE_MM),
+    footerFontPx: Math.round(setting('footerFontSizePt') * CSS_PX_PER_PT * 10) / 10,
+    footerAlign: FOOTER_ALIGN[setting('footerAlign')] ?? 'center',
     bodyWeight: normalizePrinterTextSize(opts.textSize) === 'extra_large' ? 700 : 400,
   };
 }
@@ -738,6 +743,12 @@ const FIXED_ITEM_COLUMNS = `
     .items-table th:nth-child(1), .items-table td:nth-child(1) { width: 60%; text-align: start; overflow-wrap: anywhere; }
     .items-table th:nth-child(2), .items-table td:nth-child(2) { width: 16%; text-align: center !important; white-space: nowrap; }
     .items-table th:nth-child(3), .items-table td:nth-child(3) { width: 24%; text-align: end; white-space: nowrap; }`;
+
+const FOOTER_ALIGN: Record<number, ThermalPrintArea['footerAlign']> = {
+  [-1]: 'left',
+  0: 'center',
+  1: 'right',
+};
 
 export function thermalPrintAreaStyles(area: ThermalPrintArea): string {
   const font = `${area.fontPx}px`;
@@ -759,6 +770,7 @@ ${area.pageMm >= 72 ? FIXED_ITEM_COLUMNS : ''}
     .items-table th, .items-table td, .tax-table th, .tax-table td, .totals-table td, .payments-table th, .payments-table td { padding: 2px 2px; }
     .bill-details, .items-table, .totals-table, .tax-table, .payments-table { margin-bottom: 6px; }
     .footer { margin-top: 8px; padding-top: 6px; }
+    .footer-note { text-align: ${area.footerAlign};${area.footerFontPx > 0 ? ` font-size: ${area.footerFontPx}px;` : ''} }
     .payment-qr-caption { font-size: 1.3em; }
     .payment-qr-account { font-size: 1.1em; overflow-wrap: anywhere; }
     .payment-qr { width: ${area.qrSizeMm}mm; height: ${area.qrSizeMm}mm; max-width: 100%; image-rendering: pixelated; }
@@ -772,6 +784,7 @@ export function getPaperStyles(size: PaperSize, textSize?: PrinterTextSize): str
     @font-face { font-family: 'Sarabun'; src: url('/fonts/Sarabun-SemiBold.ttf') format('truetype'); font-weight: 600; }
     @font-face { font-family: 'Sarabun'; src: url('/fonts/Sarabun-Bold.ttf') format('truetype'); font-weight: 700; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    .footer-note { white-space: pre-line; }
     body { font-family: 'Sarabun', -apple-system, 'Segoe UI', Tahoma, 'Noto Naskh Arabic', 'Noto Sans Bengali', 'Vrinda', 'Bangla Sangam MN', 'Noto Sans Devanagari', 'Nirmala UI', 'Kohinoor Devanagari', 'Devanagari Sangam MN', 'Noto Sans Gurmukhi', 'Raavi', 'Kohinoor Gurmukhi', 'Gurmukhi Sangam MN', 'Noto Sans Telugu', 'Kohinoor Telugu', 'Telugu Sangam MN', 'Noto Sans Tamil', 'Latha', 'Tamil Sangam MN', 'Noto Sans Thai', 'Leelawadee UI', Thonburi, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Hiragino Sans', 'Yu Gothic', 'Meiryo', 'Noto Sans CJK JP', 'Noto Sans JP', 'Helvetica Neue', Arial, sans-serif; font-size: 13px; font-weight: 600; line-height: 1.4; color: #000; }
     body:lang(zh-TW) { font-family: -apple-system, 'Segoe UI', Tahoma, 'Noto Naskh Arabic', 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', 'Noto Sans TC', 'Helvetica Neue', Arial, sans-serif; }
     .bill-container { max-width: 100%; margin: 0 auto; color: #000; }

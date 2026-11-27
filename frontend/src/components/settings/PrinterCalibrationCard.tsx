@@ -47,9 +47,9 @@ type Props = {
   onPaperSizeChange: (paperSize: PaperSize) => void;
 };
 
-const PT_PER_CSS_PX = 72 / 96;
+export const PT_PER_CSS_PX = 72 / 96;
 
-function SliderTile({
+export function SliderTile({
   id,
   label,
   value,

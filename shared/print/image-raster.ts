@@ -131,6 +131,10 @@ export interface BillPrintCalibration {
   qrSizeMm: number;
   /** Line height as a multiple of the font size; 0 keeps the default. */
   lineHeight: number;
+  /** Footer message size in points; 0 keeps the body size. */
+  footerFontSizePt: number;
+  /** Footer message alignment: -1 left, 0 centre, 1 right. */
+  footerAlign: number;
 }
 
 interface BillPrintSettingSpec {
@@ -151,6 +155,14 @@ export const BILL_PRINT_CALIBRATION_SPECS: Record<
   fontSizePt: { setting: 'bill_font_size_pt', min: 7, max: 16, step: 0.5, zeroIsDefault: true },
   qrSizeMm: { setting: 'bill_qr_size_mm', min: 20, max: 60, step: 1, zeroIsDefault: true },
   lineHeight: { setting: 'bill_line_height', min: 1, max: 2, step: 0.1, zeroIsDefault: true },
+  footerFontSizePt: {
+    setting: 'bill_footer_font_size_pt',
+    min: 7,
+    max: 20,
+    step: 0.5,
+    zeroIsDefault: true,
+  },
+  footerAlign: { setting: 'bill_footer_align', min: -1, max: 1, step: 1, zeroIsDefault: false },
 };
 
 export const BILL_PRINT_CALIBRATION_FIELDS = Object.keys(
@@ -163,6 +175,8 @@ export const DEFAULT_BILL_PRINT_CALIBRATION: BillPrintCalibration = {
   fontSizePt: 0,
   qrSizeMm: 0,
   lineHeight: 0,
+  footerFontSizePt: 0,
+  footerAlign: 0,
 };
 
 function roundToStep(value: number, step: number): number {

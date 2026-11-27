@@ -513,6 +513,19 @@ async function run() {
       html.includes("src: url('/fonts/Sarabun-Regular.ttf')") &&
         html.includes("body { font-family: 'Sarabun', "),
     );
+    {
+      const footerHtml = generateBillHtml(testIranBill, baseIranTenant, {
+        paperSize: 'thermal80',
+        printCalibration: { footerFontSizePt: 12, footerAlign: -1 },
+        footerNote: 'line one\nline two',
+      });
+      assert(
+        'footer note keeps line breaks and uses the calibrated size and alignment',
+        footerHtml.includes('.footer-note { white-space: pre-line; }') &&
+          footerHtml.includes('.footer-note { text-align: left; font-size: 16px; }') &&
+          footerHtml.includes('<p class="footer-note">line one\nline two</p>'),
+      );
+    }
     assert('Footer shows Thai thank you text', html.includes('ขอบคุณที่มาใช้บริการ!'));
     assert('Footer shows Thai tax notice', html.includes('รวมภาษีแล้วในกรณีที่มีภาษี'));
     assert('Print button shows Thai "พิมพ์บิล"', html.includes('พิมพ์บิล</button>'));
@@ -670,7 +683,7 @@ async function run() {
     assert(
       'unknown browser print language falls back to English labels',
       unknownHtml.includes('<strong>Grand Total</strong>') &&
-        unknownHtml.includes('<p>Thank you for your visit!</p>') &&
+        unknownHtml.includes('<p class="footer-note">Thank you for your visit!</p>') &&
         !unknownHtml.includes('receipt.grandTotal'),
     );
   }

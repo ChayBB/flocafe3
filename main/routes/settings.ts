@@ -239,6 +239,8 @@ const OPTIONAL_SETTING_DEFAULTS: Record<string, string> = {
   bill_font_size_pt: '0',
   bill_qr_size_mm: '0',
   bill_line_height: '0',
+  bill_footer_font_size_pt: '0',
+  bill_footer_align: '0',
   bill_show_large_order_number: 'true',
   receipt_logo: '',
   receipt_logo_raster: '',
