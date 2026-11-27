@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Ltr } from '@/components/layout/Ltr';
 import { Toggle } from '@/components/settings/Toggle';
 import { formatTableRanges } from '@/lib/table-ranges';
+import { withoutAbsentStaff } from '@/lib/table-staff';
 import type { StaffTablesDialogTable } from './StaffTablesDialog';
 import StaffTablesEditDialog from './StaffTablesEditDialog';
 import TableRezone, { resolveSkippedTables } from './TableRezone';
@@ -149,6 +150,7 @@ export default function TableStaffAssignment() {
     (tablesValid || roster.table_count_default === 0);
 
   const staffCount = present.size;
+  const staffedTables = withoutAbsentStaff(roster.tables, present);
   const servedTables = tablesValid ? parsedTables : 0;
   const base = staffCount > 0 ? Math.floor(servedTables / staffCount) : 0;
   const extra = staffCount > 0 ? servedTables % staffCount : 0;
@@ -440,7 +442,7 @@ export default function TableStaffAssignment() {
                       </button>
                     )}
                   </div>
-                  {(member.tables.length > 0 || member.backup_tables.length > 0) && (
+                  {isPresent && (member.tables.length > 0 || member.backup_tables.length > 0) && (
                     <div className="mt-2 space-y-1 border-t border-border/60 pt-2 text-xs">
                       {member.tables.length > 0 && (
                         <p data-testid={`staff-roster-tables-${member.id}`}>
@@ -639,7 +641,7 @@ export default function TableStaffAssignment() {
             </p>
           </div>
           <TableRezone
-            tables={roster.tables}
+            tables={staffedTables}
             skip={skipDraft}
             defaultStaff={present.size}
             staffNames={new Map(roster.staff.map((member) => [member.id, member.name]))}
@@ -830,7 +832,7 @@ export default function TableStaffAssignment() {
           }}
         />
         <TableZoneBoard
-          tables={roster.tables}
+          tables={staffedTables}
           staffNames={new Map(roster.staff.map((member) => [member.id, member.name]))}
         />
       </div>
