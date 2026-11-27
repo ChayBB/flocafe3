@@ -3050,6 +3050,8 @@
     "title": "Settings",
     "trimDecimals": "Trim decimals",
     "trimDecimalsHint": "Hide trailing .00 on printed receipts. Values with cents still print decimals.",
+    "showCurrencySymbol": "Currency symbol on bills",
+    "showCurrencySymbolHint": "Print the currency symbol (such as ฿) before bill amounts.",
     "unicode": "Unicode",
     "unknownPlatform": "Unknown device",
     "unsavedChanges": "You have unsaved changes",

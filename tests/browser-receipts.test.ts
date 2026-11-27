@@ -526,6 +526,23 @@ async function run() {
           footerHtml.includes('<p class="footer-note">line one\nline two</p>'),
       );
     }
+    {
+      const thTenant = {
+        ...baseIranTenant,
+        country: 'TH',
+        currency: 'THB',
+        currency_display: undefined,
+      };
+      const plainHtml = generateBillHtml(testIranBill, thTenant as any, {
+        printCalibration: { hideCurrencySymbol: 1 },
+        trimDecimals: true,
+      });
+      const symbolHtml = generateBillHtml(testIranBill, thTenant as any, { trimDecimals: true });
+      assert(
+        'hiding the currency symbol prints bill amounts without ฿',
+        !plainHtml.includes('฿') && symbolHtml.includes('฿'),
+      );
+    }
     assert('Footer shows Thai thank you text', html.includes('ขอบคุณที่มาใช้บริการ!'));
     assert('Footer shows Thai tax notice', html.includes('รวมภาษีแล้วในกรณีที่มีภาษี'));
     assert('Print button shows Thai "พิมพ์บิล"', html.includes('พิมพ์บิล</button>'));

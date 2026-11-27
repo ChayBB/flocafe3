@@ -460,7 +460,10 @@ export function generateBillHtml(
   const items = itemsBlock?.rows ?? [];
   const itemisedCharges = receiptChargeLines(totals?.chargesBreakdown);
   const itemisedChargeIds = new Set(itemisedCharges.map((charge) => charge.id));
-  const fmtAmount = (value: number) => formatAmount(value, tenant, trimDecimals);
+  const hideCurrencySymbol =
+    normalizeBillPrintSetting('hideCurrencySymbol', opts.printCalibration?.hideCurrencySymbol) > 0;
+  const fmtAmount = (value: number) =>
+    formatAmount(value, tenant, trimDecimals, hideCurrencySymbol);
   const fmtQuantity = (value: number) =>
     formatNumberForTenant(Number(value) || 0, tenant.country, { digits: tenant.number_digits });
 
@@ -938,7 +941,12 @@ export function getPaperStyles(size: PaperSize, textSize?: PrinterTextSize): str
 }
 
 /** Format amount per tenant currency display, digit mode, and trimDecimals prefs. */
-function formatAmount(value: number, tenant: ReceiptTenant, trimDecimals = false): string {
+function formatAmount(
+  value: number,
+  tenant: ReceiptTenant,
+  trimDecimals = false,
+  hideCurrencySymbol = false,
+): string {
   const numeric = Number.isFinite(Number(value)) ? Number(value) : 0;
   const prefs = { currencyDisplay: tenant.currency_display, digits: tenant.number_digits };
   const fractionDigits = getCurrencyFractionDigits(tenant.currency);
@@ -947,6 +955,19 @@ function formatAmount(value: number, tenant: ReceiptTenant, trimDecimals = false
   const isToman =
     (tenant.currency === 'IRR' || (!tenant.currency && tenant.country === 'IR')) &&
     (tenant.currency_display === 'toman' || tenant.currency_display === 'toman_short');
+
+  if (hideCurrencySymbol && !isToman) {
+    const digits = trimDecimals && !hasDecimals ? 0 : fractionDigits;
+    try {
+      return new Intl.NumberFormat(getCountryByCode(tenant.country)?.locale ?? 'en-US', {
+        ...(tenant.number_digits === 'latin' ? { numberingSystem: 'latn' } : {}),
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+      }).format(numeric);
+    } catch {
+      return numeric.toFixed(digits);
+    }
+  }
 
   // trimDecimals hides trailing .00 only when there is no fractional part.
   if (trimDecimals && !hasDecimals && !isToman) {

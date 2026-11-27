@@ -135,6 +135,8 @@ export interface BillPrintCalibration {
   footerFontSizePt: number;
   /** Footer message alignment: -1 left, 0 centre, 1 right. */
   footerAlign: number;
+  /** 1 prints amounts without the currency symbol; 0 keeps it. */
+  hideCurrencySymbol: number;
 }
 
 interface BillPrintSettingSpec {
@@ -163,6 +165,13 @@ export const BILL_PRINT_CALIBRATION_SPECS: Record<
     zeroIsDefault: true,
   },
   footerAlign: { setting: 'bill_footer_align', min: -1, max: 1, step: 1, zeroIsDefault: false },
+  hideCurrencySymbol: {
+    setting: 'bill_hide_currency_symbol',
+    min: 1,
+    max: 1,
+    step: 1,
+    zeroIsDefault: true,
+  },
 };
 
 export const BILL_PRINT_CALIBRATION_FIELDS = Object.keys(
@@ -177,6 +186,7 @@ export const DEFAULT_BILL_PRINT_CALIBRATION: BillPrintCalibration = {
   lineHeight: 0,
   footerFontSizePt: 0,
   footerAlign: 0,
+  hideCurrencySymbol: 0,
 };
 
 function roundToStep(value: number, step: number): number {

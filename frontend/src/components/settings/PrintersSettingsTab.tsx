@@ -1382,6 +1382,18 @@ export function PrintersSettingsTab({
                 }}
               />
             </div>
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-foreground">{t('showCurrencySymbol')}</p>
+                <p className="text-sm text-muted-foreground">{t('showCurrencySymbolHint')}</p>
+              </div>
+              <Toggle
+                value={printingForm.billPrintCalibration.hideCurrencySymbol === 0}
+                label={t('showCurrencySymbol')}
+                disabled={!canEditPrintingOptions}
+                onChange={(v) => updateBillPrintCalibration({ hideCurrencySymbol: v ? 0 : 1 })}
+              />
+            </div>
             <div
               data-setting-section="receipt-languages"
               className="pt-4 border-t border-border rounded-lg"
