@@ -29,6 +29,7 @@ import {
   PrinterCalibrationCard,
   SliderTile,
 } from '@/components/settings/PrinterCalibrationCard';
+import { PrinterPaperCalibrationSection } from '@/components/settings/PrinterPaperCalibrationSection';
 import { resolveThermalPrintArea } from '@/lib/printer/web-print';
 import { printFailureHint } from '@/lib/printer/print-failure-help';
 import { extractPrintErrorToastOptions } from '@/lib/printer/warnings';
@@ -1126,6 +1127,22 @@ export function PrintersSettingsTab({
                   markHydrationTouched('billHeaderLayout');
                   setPrintingForm((previous) => ({ ...previous, billHeaderLayout }));
                 }}
+              />
+
+              <PrinterPaperCalibrationSection
+                printerId={editingPrinterId}
+                printerName={printerForm.name}
+                connectionType={printerForm.connection_type}
+                columns={Number.parseInt(printerForm.paper_width.replace(/^cols-/, ''), 10) || 42}
+                legacyOffsetMm={printingForm.billPrintCalibration.offsetMm}
+                editable={canEditPrintingOptions}
+                printMethod={printingForm.printMethod}
+                paperSize={printingForm.printerPaperSize}
+                onPaperSizeChange={(printerPaperSize) => {
+                  markHydrationTouched('printerPaperSize');
+                  setPrintingForm((previous) => ({ ...previous, printerPaperSize }));
+                }}
+                onSavePaperSize={onSavePrinting}
               />
 
               <div className="mt-4 flex gap-2">

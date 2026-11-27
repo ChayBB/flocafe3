@@ -1,13 +1,20 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlignCenter,
+  ArrowUpDown,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Eye,
+  FileText,
+  Info,
+  Loader2,
+  PanelBottom,
   Printer,
   RotateCcw,
+  Ruler,
   Save,
   Scissors,
 } from 'lucide-react';
@@ -38,6 +45,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { SliderTile } from '@/components/settings/PrinterCalibrationCard';
+import { NumericStepper } from '@/components/settings/NumericStepper';
+import type { PaperSize } from '@/store/pos-settings';
 
 export type PrinterHeadInfo = {
   headDots: number;
@@ -53,6 +62,7 @@ export type PrinterHeadInfo = {
 
 type Props = {
   printerId: string | null;
+  printerName: string;
   connectionType: string;
   columns: number;
   /** The store-wide bill offset this printer uses until it has its own calibration. */
@@ -60,6 +70,10 @@ type Props = {
   editable: boolean;
   /** Bills sent through the browser dialog leave feed and cut to the printer driver. */
   printMethod?: 'escpos' | 'browser';
+  paperSize: PaperSize;
+  onPaperSizeChange: (paperSize: PaperSize) => void;
+  /** Persists the paper size, which is a store-wide printing setting. */
+  onSavePaperSize?: () => Promise<void> | void;
 };
 
 const NUMERIC_TILES = [
@@ -69,8 +83,18 @@ const NUMERIC_TILES = [
   ['offsetMm', 'paperCalibrationOffset'],
 ] as const;
 
-/** Feeds shorter than this before a cut risk cutting into the last lines or the payment QR. */
+/** A full cut (GS V 0) cuts where the paper stands, so a short feed can cut the last lines. */
 const SHORT_CUT_FEED_MM = 10;
+const SPACING_STEP_MM = 1;
+const PREVIEW_ITEM_COUNTS = [1, 3, 5, 10, 20] as const;
+
+export const RECOMMENDED_FEED_CUT: Partial<PrinterPaperCalibration> = {
+  bottomMarginMm: 0,
+  cutFeedMode: 'custom',
+  cutFeedMm: 5,
+  feedAfterCutMm: 0,
+  autoCut: true,
+};
 
 export function paperMmForHead(headDots: number): number {
   return headDots <= 384 ? 58 : 80;
@@ -90,21 +114,29 @@ export function paperPreviewGeometry(head: PrinterHeadInfo, layout: PaperLayout)
   };
 }
 
+type FeedCutRoute = 'escpos' | 'driver' | 'webusb';
+
 export function PrinterPaperCalibrationSection({
   printerId,
+  printerName,
   connectionType,
   columns,
   legacyOffsetMm,
   editable,
   printMethod,
+  paperSize,
+  onPaperSizeChange,
+  onSavePaperSize,
 }: Props) {
   const t = useTranslations('settings');
   const [head, setHead] = useState<PrinterHeadInfo | null>(null);
   const [values, setValues] = useState<PrinterPaperCalibration>(DEFAULT_PRINTER_PAPER_CALIBRATION);
   const [saved, setSaved] = useState<PrinterPaperCalibration | null>(null);
+  const [savedPaperSize, setSavedPaperSize] = useState<PaperSize>(paperSize);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<'save' | 'test' | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [itemCount, setItemCount] = useState<number>(1);
 
   useEffect(() => {
     if (!printerId) return;
@@ -140,13 +172,31 @@ export function PrinterPaperCalibrationSection({
     () => (head ? resolvePaperLayout(head.headDots, head.dotsPerMm, values) : null),
     [head, values],
   );
-  const dirty = saved !== null && JSON.stringify(values) !== JSON.stringify(saved);
+  const paperDirty = paperSize !== savedPaperSize;
+  const valuesDirty = saved !== null && JSON.stringify(values) !== JSON.stringify(saved);
+  const dirty = valuesDirty || paperDirty;
   const maxColumns = layout ? maxColumnsForDots(layout.contentDots) : null;
   const disabled = !editable || !printerId || !loaded;
+  const route: FeedCutRoute =
+    connectionType === 'webusb' ? 'webusb' : printMethod === 'browser' ? 'driver' : 'escpos';
+  const controlled = route !== 'escpos';
+  const feedOff = disabled || controlled;
+  const cutOff = feedOff || !values.autoCut;
+  const profileCut = head?.cutMode ?? 'full';
+  const shownCut: Exclude<PaperCutMode, 'profile'> =
+    values.cutMode === 'profile' ? profileCut : values.cutMode;
+  const customFeed = values.cutFeedMode === 'custom';
+  const shortFeed =
+    !controlled &&
+    customFeed &&
+    values.autoCut &&
+    shownCut === 'full' &&
+    values.bottomMarginMm + values.cutFeedMm < SHORT_CUT_FEED_MM;
+  const paperMm = paperSize === 'thermal58' ? 58 : 80;
 
   if (!printerId) {
     return (
-      <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
+      <p className="mt-4 rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
         {t('paperCalibrationSaveFirst')}
       </p>
     );
@@ -164,6 +214,10 @@ export function PrinterPaperCalibrationSection({
       rightMarginMm: margin,
     });
   };
+  const resetRecommended = () => {
+    set(RECOMMENDED_FEED_CUT);
+    toast(t('paperRecommendedApplied'));
+  };
 
   const errorText = (err: unknown, fallback: string) => {
     const apiError = axios.isAxiosError(err) ? err.response?.data?.error : null;
@@ -173,13 +227,19 @@ export function PrinterPaperCalibrationSection({
   const save = async () => {
     setBusy('save');
     try {
-      const path = `/printer-calibration/${encodeURIComponent(printerId)}`;
-      if (isDefaultPaperCalibration(values) && legacyOffsetMm === 0) {
-        await api.delete(path);
-        setSaved(normalizePrinterPaperCalibration(DEFAULT_PRINTER_PAPER_CALIBRATION));
-      } else {
-        const res = await api.put(path, values);
-        setSaved(normalizePrinterPaperCalibration(res.data?.calibration ?? values));
+      if (valuesDirty) {
+        const path = `/printer-calibration/${encodeURIComponent(printerId)}`;
+        if (isDefaultPaperCalibration(values) && legacyOffsetMm === 0) {
+          await api.delete(path);
+          setSaved(normalizePrinterPaperCalibration(DEFAULT_PRINTER_PAPER_CALIBRATION));
+        } else {
+          const res = await api.put(path, values);
+          setSaved(normalizePrinterPaperCalibration(res.data?.calibration ?? values));
+        }
+      }
+      if (paperDirty && onSavePaperSize) {
+        await onSavePaperSize();
+        setSavedPaperSize(paperSize);
       }
       toast.success(t('paperCalibrationSaved'));
     } catch (err) {
@@ -205,157 +265,379 @@ export function PrinterPaperCalibrationSection({
     }
   };
 
+  const panelClass = 'min-w-0 rounded-xl border border-border bg-card px-4 py-4 shadow-sm';
+  const subtitle = head
+    ? t('paperSettingsSubtitle', { profile: head.profileLabel })
+    : t('paperCalibrationHint');
+
   return (
-    <div
-      className="space-y-2 rounded-md border border-border p-2.5"
+    <section
+      className="mt-4 min-w-0 rounded-2xl border border-border bg-background"
       data-testid="paper-calibration"
+      aria-labelledby="paper-settings-title"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <span className="flex flex-col">
-          <span className="text-[13px] font-semibold text-foreground">
-            {t('paperCalibrationTitle')}
-          </span>
-          <span className="text-[11px] text-muted-foreground" dir="auto">
-            {head
-              ? t('paperCalibrationHead', {
-                  profile: head.profileLabel,
-                  dpi: head.dpi,
-                  dots: head.headDots,
-                  mm: Number((head.headDots / head.dotsPerMm).toFixed(1)),
-                })
-              : t('paperCalibrationHint')}
-          </span>
-        </span>
+      <header className="flex flex-wrap items-start justify-between gap-2 px-4 pb-2 pt-4">
+        <div className="min-w-0">
+          <h3
+            id="paper-settings-title"
+            className="text-lg font-bold leading-tight text-foreground"
+            dir="auto"
+          >
+            {t('paperSettingsTitle', { name: printerName || t('paperSettingsUnnamed') })}
+          </h3>
+          <p className="mt-0.5 text-xs text-muted-foreground" dir="auto">
+            {subtitle}
+          </p>
+        </div>
         {dirty && loaded && (
           <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
             {t('paperCalibrationNotSaved')}
           </span>
         )}
-      </div>
+      </header>
 
-      <div className="grid gap-x-6 sm:grid-cols-2">
-        {NUMERIC_TILES.map(([field, labelKey]) => (
-          <SliderTile
-            key={field}
-            id={`paper-calibration-${field}`}
-            label={t(labelKey)}
-            value={values[field]}
-            unit="mm"
-            precision={1}
-            min={PAPER_CALIBRATION_SPECS[field].min}
-            max={PAPER_CALIBRATION_SPECS[field].max}
-            step={PAPER_CALIBRATION_STEP_MM}
-            disabled={disabled}
-            onChange={(value) => set({ [field]: value })}
-          />
-        ))}
-      </div>
+      <div className="grid gap-4 px-4 pb-4 lg:grid-cols-[11fr_9fr]">
+        <div className={panelClass} data-testid="paper-feed-cut" data-route={route}>
+          <SettingRow icon={<Printer size={20} />} label={t('printerCalibrationPaperWidth')}>
+            <div className="relative">
+              <select
+                aria-label={t('printerCalibrationPaperWidth')}
+                value={paperSize}
+                disabled={!editable}
+                onChange={(event) => onPaperSizeChange(event.target.value as PaperSize)}
+                className="h-10 appearance-none rounded-full bg-muted px-4 pe-8 text-sm font-medium text-foreground outline-none focus:ring-2 focus:ring-brand disabled:opacity-60"
+                data-testid="paper-width-select"
+                dir="ltr"
+              >
+                <option value="thermal58">58 mm</option>
+                <option value="thermal80">80 mm</option>
+              </select>
+              <ChevronDown
+                size={16}
+                className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+            </div>
+          </SettingRow>
 
-      <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
-        <span className="text-[13px] text-foreground">{t('paperCalibrationAlign')}</span>
-        <div
-          className="flex gap-0.5 rounded-md bg-muted/60 p-0.5"
-          role="radiogroup"
-          aria-label={t('paperCalibrationAlign')}
-        >
-          {PAPER_CONTENT_ALIGNMENTS.map((align: PaperContentAlign) => (
-            <button
-              key={align}
-              type="button"
-              role="radio"
-              aria-checked={values.align === align}
-              disabled={disabled}
-              onClick={() => set({ align })}
-              className={`h-7 rounded px-2.5 text-xs font-medium ${
-                values.align === align
-                  ? 'bg-card text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:bg-muted'
-              }`}
+          <div className="my-3 border-t border-border" />
+
+          <div className="flex items-center gap-3 pb-1">
+            <span className="text-muted-foreground">
+              <Ruler size={20} />
+            </span>
+            <span className="text-sm font-semibold text-foreground">{t('paperSpacingTitle')}</span>
+          </div>
+          {controlled && (
+            <p
+              className="mb-1 ms-8 text-[11px] text-muted-foreground"
+              data-testid="paper-feed-cut-controlled"
             >
-              {t(
-                align === 'left'
-                  ? 'paperCalibrationAlignLeft'
-                  : align === 'right'
-                    ? 'paperCalibrationAlignRight'
-                    : 'paperCalibrationAlignCenter',
-              )}
+              {t(route === 'driver' ? 'paperFeedCutDriver' : 'paperFeedCutWebUsb')}
+            </p>
+          )}
+          <div className="space-y-2 ps-1">
+            <SettingRow
+              icon={<PanelBottom size={18} />}
+              label={t('paperBottomMarginLabel')}
+              labelFor="paper-calibration-bottomMarginMm"
+            >
+              <NumericStepper
+                id="paper-calibration-bottomMarginMm"
+                label={t('paperBottomMarginLabel')}
+                value={values.bottomMarginMm}
+                min={PAPER_CALIBRATION_SPECS.bottomMarginMm.min}
+                max={PAPER_CALIBRATION_SPECS.bottomMarginMm.max}
+                step={SPACING_STEP_MM}
+                precision={values.bottomMarginMm % 1 ? 1 : 0}
+                size="lg"
+                disabled={disabled}
+                onChange={(bottomMarginMm) => set({ bottomMarginMm })}
+              />
+            </SettingRow>
+            <SettingRow
+              icon={<Scissors size={18} />}
+              label={t('paperFeedBeforeCutLabel')}
+              labelFor="paper-calibration-cutFeedMm"
+              note={customFeed ? undefined : t('paperFeedUsesPrinter')}
+              highlight={customFeed && !cutOff}
+            >
+              <NumericStepper
+                id="paper-calibration-cutFeedMm"
+                label={t('paperFeedBeforeCutLabel')}
+                value={values.cutFeedMm}
+                min={PAPER_CALIBRATION_SPECS.cutFeedMm.min}
+                max={PAPER_CALIBRATION_SPECS.cutFeedMm.max}
+                step={SPACING_STEP_MM}
+                precision={values.cutFeedMm % 1 ? 1 : 0}
+                size="lg"
+                disabled={cutOff}
+                onChange={(cutFeedMm) => set({ cutFeedMm, cutFeedMode: 'custom' })}
+              />
+            </SettingRow>
+            <SettingRow
+              icon={<FileText size={18} />}
+              label={t('paperFeedAfterCutLabel')}
+              labelFor="paper-calibration-feedAfterCutMm"
+            >
+              <NumericStepper
+                id="paper-calibration-feedAfterCutMm"
+                label={t('paperFeedAfterCutLabel')}
+                value={values.feedAfterCutMm}
+                min={PAPER_CALIBRATION_SPECS.feedAfterCutMm.min}
+                max={PAPER_CALIBRATION_SPECS.feedAfterCutMm.max}
+                step={SPACING_STEP_MM}
+                precision={values.feedAfterCutMm % 1 ? 1 : 0}
+                size="lg"
+                disabled={cutOff}
+                onChange={(feedAfterCutMm) => set({ feedAfterCutMm })}
+              />
+            </SettingRow>
+          </div>
+
+          <div className="my-3 border-t border-border" />
+
+          <SettingRow icon={<Scissors size={20} />} label={t('paperAutoCut')}>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={values.autoCut}
+              aria-label={t('paperAutoCut')}
+              disabled={feedOff}
+              onClick={() => set({ autoCut: !values.autoCut })}
+              className={`relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                values.autoCut ? 'bg-brand' : 'bg-muted-foreground/30'
+              }`}
+              data-testid="paper-auto-cut"
+            >
+              <span
+                className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${
+                  values.autoCut ? 'start-7' : 'start-1'
+                }`}
+              />
             </button>
-          ))}
+          </SettingRow>
+
+          {shortFeed && (
+            <p
+              className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+              data-testid="paper-feed-short"
+            >
+              {t('paperFeedShortWarning', { mm: SHORT_CUT_FEED_MM })}
+            </p>
+          )}
+
+          <details className="mt-3 rounded-lg border border-border" data-testid="paper-advanced">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[13px] font-semibold text-foreground hover:bg-muted/40">
+              {t('paperAdvancedTitle')}
+              <ChevronDown size={14} className="text-muted-foreground" aria-hidden />
+            </summary>
+            <div className="space-y-2 border-t border-border p-3">
+              <p className="text-[11px] text-muted-foreground" dir="auto">
+                {head
+                  ? t('paperCalibrationHead', {
+                      profile: head.profileLabel,
+                      dpi: head.dpi,
+                      dots: head.headDots,
+                      mm: Number((head.headDots / head.dotsPerMm).toFixed(1)),
+                    })
+                  : t('paperCalibrationHint')}
+              </p>
+              <div className="grid gap-x-6 sm:grid-cols-2">
+                {NUMERIC_TILES.map(([field, labelKey]) => (
+                  <SliderTile
+                    key={field}
+                    id={`paper-calibration-${field}`}
+                    label={t(labelKey)}
+                    value={values[field]}
+                    unit="mm"
+                    precision={1}
+                    min={PAPER_CALIBRATION_SPECS[field].min}
+                    max={PAPER_CALIBRATION_SPECS[field].max}
+                    step={PAPER_CALIBRATION_STEP_MM}
+                    disabled={disabled}
+                    onChange={(value) => set({ [field]: value })}
+                  />
+                ))}
+              </div>
+
+              <AdvancedRow label={t('paperCalibrationAlign')}>
+                <Segmented
+                  label={t('paperCalibrationAlign')}
+                  value={values.align}
+                  options={PAPER_CONTENT_ALIGNMENTS.map((align: PaperContentAlign) => ({
+                    value: align,
+                    label: t(
+                      align === 'left'
+                        ? 'paperCalibrationAlignLeft'
+                        : align === 'right'
+                          ? 'paperCalibrationAlignRight'
+                          : 'paperCalibrationAlignCenter',
+                    ),
+                  }))}
+                  disabled={disabled}
+                  onChange={(align) => set({ align })}
+                  testId="paper-align"
+                />
+              </AdvancedRow>
+              <AdvancedRow label={t('paperCalibrationCutFeed')} note={t('paperFeedDefaultHint')}>
+                <Segmented
+                  label={t('paperCalibrationCutFeed')}
+                  value={values.cutFeedMode}
+                  options={[
+                    { value: 'default', label: t('paperFeedDefault') },
+                    { value: 'custom', label: t('paperFeedCustom') },
+                  ]}
+                  disabled={cutOff}
+                  onChange={(cutFeedMode) => set({ cutFeedMode })}
+                  testId="paper-cut-feed-mode"
+                />
+              </AdvancedRow>
+              <AdvancedRow
+                label={t('paperCutMode')}
+                note={values.cutMode === 'profile' ? t('paperCutProfileNote') : undefined}
+              >
+                <Segmented
+                  label={t('paperCutMode')}
+                  value={shownCut}
+                  options={[
+                    { value: 'full', label: t('paperCutFull') },
+                    { value: 'partial', label: t('paperCutPartial') },
+                  ]}
+                  disabled={cutOff}
+                  onChange={(cutMode) => set({ cutMode })}
+                  testId="paper-cut-mode"
+                />
+              </AdvancedRow>
+
+              {maxColumns !== null && columns > maxColumns && (
+                <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                  {t('paperCalibrationColumnsTooWide', { columns, max: maxColumns })}
+                </p>
+              )}
+              {layout?.clipped && (
+                <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-200">
+                  {t('paperCalibrationClipped')}
+                </p>
+              )}
+
+              {head && layout && <PaperPreview head={head} layout={layout} />}
+
+              <div className="flex flex-wrap gap-1.5">
+                <ActionButton
+                  icon={<ChevronLeft size={14} />}
+                  label={t('paperCalibrationShiftLeft')}
+                  disabled={disabled || values.offsetMm <= PAPER_CALIBRATION_SPECS.offsetMm.min}
+                  onClick={() => nudge(-PAPER_CALIBRATION_STEP_MM)}
+                />
+                <ActionButton
+                  icon={<ChevronRight size={14} />}
+                  label={t('paperCalibrationShiftRight')}
+                  disabled={disabled || values.offsetMm >= PAPER_CALIBRATION_SPECS.offsetMm.max}
+                  onClick={() => nudge(PAPER_CALIBRATION_STEP_MM)}
+                />
+                <ActionButton
+                  icon={<AlignCenter size={14} />}
+                  label={t('paperCalibrationAutoCenter')}
+                  disabled={disabled}
+                  onClick={autoCenter}
+                />
+                <ActionButton
+                  icon={<RotateCcw size={14} />}
+                  label={t('paperCalibrationReset')}
+                  disabled={disabled}
+                  onClick={() => setValues(DEFAULT_PRINTER_PAPER_CALIBRATION)}
+                />
+                <ActionButton
+                  icon={<Eye size={14} />}
+                  label={t('paperCalibrationPreview')}
+                  disabled={!head || !layout}
+                  onClick={() => setPreviewOpen(true)}
+                />
+              </div>
+              <p className="text-[11px] text-muted-foreground">{t('paperCalibrationTestHint')}</p>
+            </div>
+          </details>
+        </div>
+
+        <div className={`${panelClass} flex flex-col`} data-testid="paper-ticket-panel">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-semibold text-foreground">{t('paperPreviewTitle')}</span>
+            <div className="relative">
+              <select
+                aria-label={t('paperPreviewItemsLabel')}
+                value={itemCount}
+                onChange={(event) => setItemCount(Number(event.target.value))}
+                className="h-9 appearance-none rounded-lg border border-border bg-background px-3 pe-8 text-sm text-foreground outline-none focus:ring-2 focus:ring-brand"
+                data-testid="paper-preview-count"
+              >
+                {PREVIEW_ITEM_COUNTS.map((count) => (
+                  <option key={count} value={count}>
+                    {t('paperPreviewItemCount', { count })}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={14}
+                className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+            </div>
+          </div>
+          <OrderTicketPreview
+            paperMm={paperMm}
+            values={values}
+            cut={shownCut}
+            itemCount={itemCount}
+            stationName={printerName}
+          />
         </div>
       </div>
 
-      <PaperFeedCutGroup
-        values={values}
-        head={head}
-        disabled={disabled}
-        route={
-          connectionType === 'webusb' ? 'webusb' : printMethod === 'browser' ? 'driver' : 'escpos'
-        }
-        set={set}
-      />
-
-      {maxColumns !== null && columns > maxColumns && (
-        <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-          {t('paperCalibrationColumnsTooWide', { columns, max: maxColumns })}
+      <div
+        className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-border bg-background/95 px-4 py-3 backdrop-blur"
+        data-testid="paper-settings-footer"
+      >
+        <p className="flex min-w-0 max-w-md items-start gap-2 text-xs text-muted-foreground">
+          <Info size={16} className="mt-0.5 shrink-0" aria-hidden />
+          <span>{t('paperSettingsHint')}</span>
         </p>
-      )}
-      {layout?.clipped && (
-        <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-200">
-          {t('paperCalibrationClipped')}
-        </p>
-      )}
-
-      {head && layout && <PaperPreview head={head} layout={layout} />}
-
-      <div className="flex flex-wrap gap-1.5">
-        <ActionButton
-          icon={<ChevronLeft size={14} />}
-          label={t('paperCalibrationShiftLeft')}
-          disabled={disabled || values.offsetMm <= PAPER_CALIBRATION_SPECS.offsetMm.min}
-          onClick={() => nudge(-PAPER_CALIBRATION_STEP_MM)}
-        />
-        <ActionButton
-          icon={<ChevronRight size={14} />}
-          label={t('paperCalibrationShiftRight')}
-          disabled={disabled || values.offsetMm >= PAPER_CALIBRATION_SPECS.offsetMm.max}
-          onClick={() => nudge(PAPER_CALIBRATION_STEP_MM)}
-        />
-        <ActionButton
-          icon={<AlignCenter size={14} />}
-          label={t('paperCalibrationAutoCenter')}
-          disabled={disabled}
-          onClick={autoCenter}
-        />
-        <ActionButton
-          icon={<RotateCcw size={14} />}
-          label={t('paperCalibrationReset')}
-          disabled={disabled}
-          onClick={() => setValues(DEFAULT_PRINTER_PAPER_CALIBRATION)}
-        />
-        <ActionButton
-          icon={<Eye size={14} />}
-          label={t('paperCalibrationPreview')}
-          disabled={!head || !layout}
-          onClick={() => setPreviewOpen(true)}
-        />
-        <ActionButton
-          icon={<Printer size={14} />}
-          label={busy === 'test' ? t('paperCalibrationPrinting') : t('paperCalibrationTestPrint')}
-          disabled={disabled || busy !== null}
-          onClick={() => void testPrint()}
-        />
-        <button
-          type="button"
-          onClick={() => void save()}
-          disabled={disabled || busy !== null || !dirty}
-          className="flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
-          data-testid="paper-calibration-save"
-        >
-          <Save size={14} />
-          {busy === 'save' ? t('saving') : t('paperCalibrationSave')}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={resetRecommended}
+            disabled={disabled || busy !== null}
+            className="h-11 rounded-xl border border-border bg-card px-5 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+            data-testid="paper-reset-recommended"
+          >
+            {t('paperResetRecommended')}
+          </button>
+          <button
+            type="button"
+            onClick={() => void testPrint()}
+            disabled={disabled || busy !== null}
+            className="inline-flex h-11 items-center gap-2 rounded-xl border border-border bg-card px-5 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+            data-testid="paper-test-print"
+          >
+            {busy === 'test' ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : (
+              <Printer size={16} />
+            )}
+            {busy === 'test' ? t('paperCalibrationPrinting') : t('paperTestPrint')}
+          </button>
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={disabled || busy !== null || !dirty}
+            className="inline-flex h-11 min-w-28 items-center justify-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+            data-testid="paper-calibration-save"
+          >
+            {busy === 'save' ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+            {busy === 'save' ? t('saving') : t('paperSave')}
+          </button>
+        </div>
       </div>
-      <p className="text-[11px] text-muted-foreground">{t('paperCalibrationTestHint')}</p>
 
       {head && layout && (
         <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
@@ -368,6 +650,59 @@ export function PrinterPaperCalibrationSection({
           </DialogContent>
         </Dialog>
       )}
+    </section>
+  );
+}
+
+function SettingRow({
+  icon,
+  label,
+  labelFor,
+  note,
+  highlight = false,
+  children,
+}: {
+  icon: ReactNode;
+  label: string;
+  labelFor?: string;
+  note?: string;
+  highlight?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={`flex min-h-12 items-center justify-between gap-3 ${highlight ? '[&_input]:bg-brand/10' : ''}`}
+    >
+      <span className="flex min-w-0 items-center gap-3">
+        <span className="shrink-0 text-muted-foreground">{icon}</span>
+        <span className="min-w-0">
+          <label htmlFor={labelFor} className="block text-sm text-foreground">
+            {label}
+          </label>
+          {note && <span className="block text-[11px] text-muted-foreground">{note}</span>}
+        </span>
+      </span>
+      {children}
+    </div>
+  );
+}
+
+function AdvancedRow({
+  label,
+  note,
+  children,
+}: {
+  label: string;
+  note?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 py-0.5">
+      <span className="min-w-0">
+        <span className="block text-[13px] text-foreground">{label}</span>
+        {note && <span className="block text-[11px] text-muted-foreground">{note}</span>}
+      </span>
+      {children}
     </div>
   );
 }
@@ -569,8 +904,6 @@ function CalibrationTestPreview({
   );
 }
 
-type FeedCutRoute = 'escpos' | 'driver' | 'webusb';
-
 function Segmented<T extends string>({
   label,
   value,
@@ -614,239 +947,144 @@ function Segmented<T extends string>({
   );
 }
 
+const TICKET_PX_PER_MM = 3.6;
+const DEFAULT_FEED_PREVIEW_MM = 4;
+const SAMPLE_QUANTITIES = [1, 2, 1, 1, 3];
+
 /**
- * Bottom margin, the feed before and after the cut, and the cut itself. Only direct ESC/POS
- * printing can apply them; the browser dialog and WebUSB leave feed and cut to the printer.
+ * A kitchen order ticket at the chosen paper width, drawn at 3.6 px per mm: the bottom margin,
+ * the feed before the cut with its size marked, the cut as a dashed line, and the feed after it.
  */
-function PaperFeedCutGroup({
-  values,
-  head,
-  disabled,
-  route,
-  set,
-}: {
-  values: PrinterPaperCalibration;
-  head: PrinterHeadInfo | null;
-  disabled: boolean;
-  route: FeedCutRoute;
-  set: (patch: Partial<PrinterPaperCalibration>) => void;
-}) {
-  const t = useTranslations('settings');
-  const controlled = route !== 'escpos';
-  const off = disabled || controlled;
-  const profileCut = head?.cutMode ?? 'full';
-  const shownCut: Exclude<PaperCutMode, 'profile'> =
-    values.cutMode === 'profile' ? profileCut : values.cutMode;
-  const custom = values.cutFeedMode === 'custom';
-  const shortFeed =
-    !controlled &&
-    custom &&
-    values.autoCut &&
-    values.bottomMarginMm + values.cutFeedMm < SHORT_CUT_FEED_MM;
-  const step = PAPER_CALIBRATION_STEP_MM;
-  return (
-    <section
-      className="space-y-0.5 rounded-md bg-muted/30 px-2.5 py-2"
-      aria-label={t('paperFeedCutTitle')}
-      data-testid="paper-feed-cut"
-      data-route={route}
-    >
-      <span className="block text-[13px] font-semibold text-foreground">
-        {t('paperFeedCutTitle')}
-      </span>
-      {controlled && (
-        <p className="text-[11px] text-muted-foreground" data-testid="paper-feed-cut-controlled">
-          {t(route === 'driver' ? 'paperFeedCutDriver' : 'paperFeedCutWebUsb')}
-        </p>
-      )}
-      <div className="grid gap-x-6 sm:grid-cols-[minmax(0,1fr)_auto]">
-        <div>
-          <SliderTile
-            id="paper-calibration-bottomMarginMm"
-            label={t('paperCalibrationBottomMargin')}
-            value={values.bottomMarginMm}
-            unit="mm"
-            precision={1}
-            min={PAPER_CALIBRATION_SPECS.bottomMarginMm.min}
-            max={PAPER_CALIBRATION_SPECS.bottomMarginMm.max}
-            step={step}
-            disabled={disabled}
-            onChange={(value) => set({ bottomMarginMm: value })}
-          />
-          <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 py-0.5">
-            <span className="text-[13px] text-foreground">{t('paperCalibrationCutFeed')}</span>
-            <Segmented
-              label={t('paperCalibrationCutFeed')}
-              value={values.cutFeedMode}
-              options={[
-                { value: 'default', label: t('paperFeedDefault') },
-                { value: 'custom', label: t('paperFeedCustom') },
-              ]}
-              disabled={off}
-              onChange={(cutFeedMode) => set({ cutFeedMode })}
-              testId="paper-cut-feed-mode"
-            />
-          </div>
-          {custom ? (
-            <SliderTile
-              id="paper-calibration-cutFeedMm"
-              label={t('paperFeedCustomAmount')}
-              value={values.cutFeedMm}
-              unit="mm"
-              precision={1}
-              note={values.cutFeedMm === 0 ? t('paperFeedNone') : undefined}
-              min={PAPER_CALIBRATION_SPECS.cutFeedMm.min}
-              max={PAPER_CALIBRATION_SPECS.cutFeedMm.max}
-              step={step}
-              disabled={off}
-              onChange={(value) => set({ cutFeedMm: value })}
-            />
-          ) : (
-            <p className="pb-1 text-[11px] text-muted-foreground">{t('paperFeedDefaultHint')}</p>
-          )}
-          <SliderTile
-            id="paper-calibration-feedAfterCutMm"
-            label={t('paperFeedAfterCut')}
-            value={values.feedAfterCutMm}
-            unit="mm"
-            precision={1}
-            min={PAPER_CALIBRATION_SPECS.feedAfterCutMm.min}
-            max={PAPER_CALIBRATION_SPECS.feedAfterCutMm.max}
-            step={step}
-            disabled={off || !values.autoCut}
-            onChange={(value) => set({ feedAfterCutMm: value })}
-          />
-          <label className="flex min-h-9 items-center justify-between gap-3 py-0.5">
-            <span className="text-[13px] text-foreground">{t('paperAutoCut')}</span>
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-brand"
-              checked={values.autoCut}
-              disabled={off}
-              onChange={(event) => set({ autoCut: event.target.checked })}
-              data-testid="paper-auto-cut"
-            />
-          </label>
-          <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 py-0.5">
-            <span className="min-w-0">
-              <span className="block text-[13px] text-foreground">{t('paperCutMode')}</span>
-              {values.cutMode === 'profile' && (
-                <span className="block text-[11px] text-muted-foreground">
-                  {t('paperCutProfileNote')}
-                </span>
-              )}
-            </span>
-            <Segmented
-              label={t('paperCutMode')}
-              value={shownCut}
-              options={[
-                { value: 'full', label: t('paperCutFull') },
-                { value: 'partial', label: t('paperCutPartial') },
-              ]}
-              disabled={off || !values.autoCut}
-              onChange={(cutMode) => set({ cutMode })}
-              testId="paper-cut-mode"
-            />
-          </div>
-        </div>
-        <FeedCutPreview values={values} cut={shownCut} />
-      </div>
-      {shortFeed && (
-        <p
-          className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-          data-testid="paper-feed-short"
-        >
-          {t('paperFeedShortWarning', { mm: SHORT_CUT_FEED_MM })}
-        </p>
-      )}
-    </section>
-  );
-}
-
-const PREVIEW_PX_PER_MM = 3;
-
-/** End of one receipt and the start of the next, at 3 px per mm, with the cut as a dashed line. */
-function FeedCutPreview({
+function OrderTicketPreview({
+  paperMm,
   values,
   cut,
+  itemCount,
+  stationName,
 }: {
+  paperMm: number;
   values: PrinterPaperCalibration;
   cut: 'full' | 'partial';
+  itemCount: number;
+  stationName: string;
 }) {
   const t = useTranslations('settings');
-  const px = (mm: number) => `${mm * PREVIEW_PX_PER_MM}px`;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [printedAt] = useState(() => new Date());
+  const px = (mm: number) => `${mm * TICKET_PX_PER_MM}px`;
   const custom = values.cutFeedMode === 'custom';
+  const feedMm = custom ? values.cutFeedMm : DEFAULT_FEED_PREVIEW_MM;
+  const sampleNames = t('paperPreviewItems').split('|');
+  const items = Array.from({ length: itemCount }, (_, i) => ({
+    qty: SAMPLE_QUANTITIES[i % SAMPLE_QUANTITIES.length],
+    name: sampleNames[i % sampleNames.length],
+  }));
+  const time = printedAt.toLocaleTimeString('en-GB', { hour12: false });
+  const feedLabel = !values.autoCut
+    ? t('paperPreviewNoCut')
+    : custom
+      ? t('paperPreviewFeedBefore', { mm: values.cutFeedMm })
+      : t('paperPreviewFeedDefault');
+
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [itemCount, values]);
+
   return (
-    <div
-      className="mx-auto mt-1 w-36 self-start rounded-md bg-muted/50 p-2 sm:mt-0"
-      data-testid="paper-feed-cut-preview"
-      aria-hidden
-    >
-      <div className="border-x border-border bg-white text-[9px] leading-none text-neutral-500">
-        <div className="space-y-1 px-2 pt-2">
-          <div className="h-1 w-3/4 rounded bg-neutral-300" />
-          <div className="h-1 w-1/2 rounded bg-neutral-300" />
-          <div className="mx-auto h-5 w-5 bg-neutral-800" title="QR" />
-        </div>
+    <div className="mt-3 flex flex-1 flex-col items-center rounded-lg bg-muted/60 px-2 py-4 dark:bg-muted/30">
+      <div
+        ref={scrollRef}
+        className="max-h-[440px] w-full overflow-auto"
+        data-testid="paper-feed-cut-preview"
+      >
         <div
-          className="mt-1 bg-sky-100/80"
-          style={{ height: px(values.bottomMarginMm) }}
-          data-testid="paper-feed-cut-preview-bottom"
-          data-mm={values.bottomMarginMm}
-        />
-        <div
-          className={
-            custom
-              ? 'bg-amber-100/80'
-              : 'bg-[repeating-linear-gradient(45deg,#f5f5f5_0_3px,#e5e5e5_3px_6px)]'
-          }
-          style={{ height: custom ? px(values.cutFeedMm) : px(4) }}
-          data-testid="paper-feed-cut-preview-before"
-          data-mode={values.cutFeedMode}
-          data-mm={custom ? values.cutFeedMm : undefined}
-        />
-        <div
-          className="relative flex items-center gap-1 px-1"
-          data-testid="paper-feed-cut-preview-cut"
-          data-cut={values.autoCut ? cut : 'off'}
+          className="mx-auto text-neutral-900"
+          style={{ width: px(paperMm) }}
+          dir="ltr"
+          aria-hidden
         >
-          {values.autoCut ? (
-            <>
-              <Scissors size={10} className="shrink-0 text-red-500" />
-              <span
-                className={`h-0 flex-1 border-t-2 border-dashed ${
-                  cut === 'partial' ? 'border-red-300' : 'border-red-500'
-                }`}
-              />
-              <span className="text-red-600">
-                {cut === 'partial' ? t('paperCutPartial') : t('paperCutFull')}
-              </span>
-            </>
-          ) : (
-            <>
+          <div
+            className="rounded-t-md bg-white shadow-[0_6px_20px_rgba(0,0,0,0.12)]"
+            data-testid="paper-ticket"
+            data-paper-mm={paperMm}
+          >
+            <div className="px-[6%] pb-2 pt-4">
+              <div className="text-center text-2xl font-bold leading-tight" dir="auto">
+                {t('paperPreviewTable')}
+              </div>
+              <div className="mt-1 text-center text-[11px] text-neutral-600" dir="auto">
+                {t('paperPreviewStation', { name: stationName || '—' })}
+                <span className="mx-1.5 text-neutral-300">|</span>
+                {t('paperPreviewTime', { time })}
+              </div>
+              <div className="my-2 border-t border-dashed border-neutral-500" />
+              <div className="space-y-1" data-testid="paper-ticket-items">
+                {items.map((item, index) => (
+                  <div key={index} className="text-lg font-semibold leading-snug" dir="auto">
+                    {item.qty}x {item.name}
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 border-t border-dashed border-neutral-500" />
+            </div>
+            <div
+              className="bg-sky-100/70"
+              style={{ height: px(values.bottomMarginMm) }}
+              data-testid="paper-feed-cut-preview-bottom"
+              data-mm={values.bottomMarginMm}
+            />
+            <div
+              className={`relative ${
+                custom ? '' : 'bg-[repeating-linear-gradient(45deg,#f5f5f5_0_3px,#e5e5e5_3px_6px)]'
+              }`}
+              style={{ height: px(feedMm) }}
+              data-testid="paper-feed-cut-preview-before"
+              data-mode={values.cutFeedMode}
+              data-mm={custom ? values.cutFeedMm : undefined}
+            >
+              {custom && values.autoCut && values.cutFeedMm > 0 && (
+                <span className="absolute inset-y-0 end-2 flex w-2 flex-col items-center">
+                  <span className="h-px w-2 bg-emerald-600" />
+                  <span className="w-px flex-1 bg-emerald-600" />
+                  <span className="h-px w-2 bg-emerald-600" />
+                </span>
+              )}
+            </div>
+          </div>
+          <div
+            className="flex items-center gap-1"
+            data-testid="paper-feed-cut-preview-cut"
+            data-cut={values.autoCut ? cut : 'off'}
+          >
+            {values.autoCut ? (
+              <>
+                <Scissors size={12} className="shrink-0 text-red-500" />
+                <span
+                  className={`h-0 flex-1 border-t-2 border-dashed ${
+                    cut === 'partial' ? 'border-red-300' : 'border-red-500'
+                  }`}
+                />
+              </>
+            ) : (
               <span className="h-0 flex-1 border-t border-dotted border-neutral-400" />
-              <span>{t('paperCutOff')}</span>
-            </>
-          )}
-        </div>
-        <div
-          className="bg-emerald-100/80"
-          style={{ height: px(values.autoCut ? values.feedAfterCutMm : 0) }}
-          data-testid="paper-feed-cut-preview-after"
-          data-mm={values.autoCut ? values.feedAfterCutMm : 0}
-        />
-        <div className="px-2 pb-2 pt-1" style={{ paddingTop: px(values.topMarginMm) }}>
-          <div className="h-1 w-2/3 rounded bg-neutral-200" />
+            )}
+          </div>
+          <div
+            className="bg-white/60 dark:bg-white/40"
+            style={{ height: px(values.autoCut ? values.feedAfterCutMm : 0) }}
+            data-testid="paper-feed-cut-preview-after"
+            data-mm={values.autoCut ? values.feedAfterCutMm : 0}
+          />
         </div>
       </div>
-      <div className="mt-1 space-y-0.5 text-[10px] text-muted-foreground">
-        <div>
-          {t('paperFeedPreviewBefore', {
-            bottom: values.bottomMarginMm,
-            feed: custom ? `${values.cutFeedMm} mm` : t('paperFeedDefault'),
-          })}
-        </div>
-      </div>
+      <ArrowUpDown size={22} className="mt-3 text-emerald-600" aria-hidden />
+      <span
+        className="mt-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+        data-testid="paper-feed-label"
+      >
+        {feedLabel}
+      </span>
     </div>
   );
 }

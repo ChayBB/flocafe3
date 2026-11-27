@@ -26,6 +26,7 @@ export function NumericStepper({
   unit,
   precision,
   disabled = false,
+  size = 'sm',
   onChange,
 }: {
   id: string;
@@ -38,9 +39,12 @@ export function NumericStepper({
   /** Decimal places shown; defaults to the step's own precision. */
   precision?: number;
   disabled?: boolean;
+  /** 'lg' gives touch-sized buttons and a larger value. */
+  size?: 'sm' | 'lg';
   onChange: (value: number) => void;
 }) {
   const t = useTranslations('settings');
+  const large = size === 'lg';
   const decimals = precision ?? decimalsOf(step);
   const shown = Math.min(max, Math.max(min, value)).toFixed(decimals);
   const [draft, setDraft] = useState<string | null>(null);
@@ -74,14 +78,13 @@ export function NumericStepper({
 
   const atMin = Number(shown) <= min;
   const atMax = Number(shown) >= max;
-  const buttonClass =
-    'grid h-8 w-8 shrink-0 place-items-center text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40';
+  const buttonClass = `grid ${large ? 'h-11 w-11' : 'h-8 w-8'} shrink-0 place-items-center text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40`;
   const rangeText = `${min.toFixed(decimals)} – ${max.toFixed(decimals)}${unit ? ` ${unit}` : ''}`;
 
   return (
     <div className="flex flex-col items-end">
       <div
-        className={`flex h-8 items-center overflow-hidden rounded-md border bg-background ${
+        className={`flex ${large ? 'h-11 rounded-lg' : 'h-8 rounded-md'} items-center overflow-hidden border bg-background ${
           invalid ? 'border-red-500' : 'border-border focus-within:border-brand'
         } ${disabled ? 'opacity-60' : ''}`}
         dir="ltr"
@@ -94,7 +97,7 @@ export function NumericStepper({
           aria-label={`${label} −`}
           tabIndex={-1}
         >
-          <Minus size={14} />
+          <Minus size={large ? 18 : 14} />
         </button>
         <span className="flex h-full items-center border-x border-border">
           <input
@@ -111,7 +114,9 @@ export function NumericStepper({
             onChange={(event) => onType(event.target.value)}
             onKeyDown={onKeyDown}
             onBlur={() => setDraft(null)}
-            className="h-full w-14 bg-transparent px-1 text-end text-[13px] font-medium tabular-nums text-foreground outline-none disabled:cursor-not-allowed"
+            className={`h-full bg-transparent px-1 font-medium tabular-nums text-foreground outline-none disabled:cursor-not-allowed ${
+              large ? 'w-16 text-center text-base' : 'w-14 text-end text-[13px]'
+            }`}
           />
           {unit && <span className="pe-2 ps-0.5 text-xs text-muted-foreground">{unit}</span>}
         </span>
@@ -123,7 +128,7 @@ export function NumericStepper({
           aria-label={`${label} +`}
           tabIndex={-1}
         >
-          <Plus size={14} />
+          <Plus size={large ? 18 : 14} />
         </button>
       </div>
       {invalid && (

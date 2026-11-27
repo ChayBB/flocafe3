@@ -303,7 +303,7 @@ function hasLaterCut(data: Uint8Array): boolean {
 
 /**
  * Adds the top margin at the start of each ticket and the bottom margin once after its content,
- * then the feed and cut: a custom feed replaces the usual ESC d before the cut (0 mm feeds
+ * then the feed and cut: a custom feed replaces every ESC d directly before the cut (0 mm feeds
  * nothing), the cut can be switched off or changed between full and partial, and an optional
  * feed follows it. Image and 2D-code payloads such as the bill QR are copied untouched. Uses
  * ESC J only, so no negative or out-of-range value ever reaches the printer.
@@ -341,7 +341,7 @@ export function applyPaperFeeds(
     }
     if (data[i] === GS && data[i + 1] === 0x56 && i + 2 < data.length) {
       const length = Math.min(cutLength(data, i), data.length - i);
-      if (
+      while (
         customFeed &&
         out.length >= 3 &&
         out[out.length - 3] === ESC &&

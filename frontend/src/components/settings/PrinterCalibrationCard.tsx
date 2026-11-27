@@ -22,7 +22,6 @@ import {
 import { getThermalPreviewDataUrl } from '@/lib/printer/logo-processor';
 import { usePosSettingsStore, type PaperSize } from '@/store/pos-settings';
 import { resolveThermalPrintArea } from '@/lib/printer/web-print';
-import { PrinterPaperCalibrationSection } from '@/components/settings/PrinterPaperCalibrationSection';
 import {
   PrinterCalibrationV2,
   printCalibrationSampleBill,
@@ -693,15 +692,6 @@ export function PrinterCalibrationCard({
               />
             </div>
           </details>
-
-          <PrinterPaperCalibrationSection
-            printerId={printerId}
-            connectionType={connectionType}
-            columns={columns}
-            legacyOffsetMm={calibration.offsetMm}
-            editable={calibrationEditable}
-            printMethod={printMethod}
-          />
 
           <div
             className="sticky bottom-0 -mx-3 -mb-3 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-3 py-2"

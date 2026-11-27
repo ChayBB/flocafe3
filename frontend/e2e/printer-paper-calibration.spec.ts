@@ -1,5 +1,5 @@
 /**
- * Settings > Printers > Printer Calibration > Margins & alignment: shift and save one printer,
+ * Settings > Printers > printer print settings > Advanced settings: shift and save one printer,
  * open the print preview, and confirm a second printer keeps no calibration. Never prints.
  */
 import { test, expect, type Page } from '@playwright/test';
@@ -60,9 +60,9 @@ test.describe('@ci-tier2 Printer paper calibration', () => {
       await page.goto(`${BASE}/settings?tab=receipts-printers`);
       const row = page.locator('div.rounded-xl.p-4').filter({ hasText: nameA }).first();
       await row.getByTitle('Edit').click();
-      await page.getByRole('button', { name: /Printer Calibration/ }).click();
 
       const section = page.getByTestId('paper-calibration');
+      await section.getByTestId('paper-advanced').locator('summary').click();
       await expect(section.locator('#paper-calibration-offsetMm')).toHaveValue('0.0', {
         timeout: 15_000,
       });
@@ -100,7 +100,7 @@ test.describe('@ci-tier2 Printer paper calibration', () => {
         .first()
         .getByTitle('Edit')
         .click();
-      await page.getByRole('button', { name: /Printer Calibration/ }).click();
+      await page.getByTestId('paper-advanced').locator('summary').click();
       await expect(page.locator('#paper-calibration-offsetMm')).toHaveValue('1.0');
     } finally {
       const headers = await authHeaders(page);

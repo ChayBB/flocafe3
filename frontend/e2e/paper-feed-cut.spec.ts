@@ -1,7 +1,7 @@
 /**
- * Settings > Printers > Printer Calibration > Paper feed and cut: switch the feed before the cut
- * between default and an explicit 0 mm, set the feed after the cut, turn auto cut off, and save
- * per printer; the browser route leaves feed and cut to the driver. Never prints.
+ * Settings > Printers > printer print settings: the paper spacing steppers, auto cut, the live
+ * order ticket preview, reset to recommended, and saving per printer; the browser route leaves
+ * feed and cut to the driver. Never prints.
  */
 import { test, expect, type Page } from '@playwright/test';
 import { E2E_BASE_URL as BASE } from './helpers/urls';
@@ -29,11 +29,11 @@ async function setPrintMethod(page: Page, method: 'escpos' | 'browser'): Promise
   }, method);
 }
 
-async function openCalibration(page: Page, ip: string): Promise<string> {
+async function createPrinter(page: Page, name: string, ip: string): Promise<string> {
   const res = await page.request.post(`${BASE}/api/printers`, {
     headers: await authHeaders(page),
     data: {
-      name: `Feed ${Date.now()}`,
+      name,
       connection_type: 'network',
       ip_address: ip,
       port: 9100,
@@ -43,7 +43,10 @@ async function openCalibration(page: Page, ip: string): Promise<string> {
   });
   expect(res.ok(), `creating the printer must succeed (got ${res.status()})`).toBeTruthy();
   const body = (await res.json()) as { id?: string; printer?: { id?: string } };
-  const id = (body.id ?? body.printer?.id) as string;
+  return (body.id ?? body.printer?.id) as string;
+}
+
+async function openPrinter(page: Page, ip: string): Promise<void> {
   await page.goto(`${BASE}/settings?tab=receipts-printers`);
   await page
     .locator('div.rounded-xl.p-4')
@@ -51,17 +54,16 @@ async function openCalibration(page: Page, ip: string): Promise<string> {
     .first()
     .getByTitle('Edit')
     .click();
-  await page.getByRole('button', { name: /Printer Calibration/ }).click();
-  return id;
 }
 
 test.describe('@ci-tier2 Paper feed and cut', () => {
-  test('feed and cut preview live and save per printer', async ({ page }) => {
+  test('steppers drive the live ticket preview and save per printer', async ({ page }) => {
     await login(page);
     await setLanguage(page, 'en');
     await setPrintMethod(page, 'escpos');
     const headers = await authHeaders(page);
-    const id = await openCalibration(page, '192.0.2.81');
+    const name = `Feed ${Date.now()}`;
+    const id = await createPrinter(page, name, '192.0.2.81');
     try {
       const bad = await page.request.put(`${BASE}/api/printer-calibration/${id}`, {
         headers,
@@ -69,64 +71,99 @@ test.describe('@ci-tier2 Paper feed and cut', () => {
       });
       expect(bad.status(), 'an unknown cut mode is rejected').toBe(400);
 
-      const group = page.getByTestId('paper-feed-cut');
-      await expect(group).toHaveAttribute('data-route', 'escpos', { timeout: 15_000 });
-      const preview = group.getByTestId('paper-feed-cut-preview');
-      const before = preview.getByTestId('paper-feed-cut-preview-before');
-      await expect(before).toHaveAttribute('data-mode', 'default');
-      await expect(group.getByText("Uses the printer's usual feed before the cut")).toBeVisible();
+      await openPrinter(page, '192.0.2.81');
+      const panel = page.getByTestId('paper-calibration');
       await expect(
-        group.getByTestId('paper-cut-mode').getByRole('radio', { name: 'Partial' }),
-      ).toHaveAttribute('aria-checked', 'true');
+        panel.getByRole('heading', { name: `Print settings for ${name}` }),
+      ).toBeVisible();
+      const group = panel.getByTestId('paper-feed-cut');
+      await expect(group).toHaveAttribute('data-route', 'escpos', { timeout: 15_000 });
+      const save = panel.getByTestId('paper-calibration-save');
+      await expect(save).toBeDisabled();
 
-      await group.getByTestId('paper-cut-feed-mode').getByRole('radio', { name: 'Custom' }).click();
+      const before = panel.getByTestId('paper-feed-cut-preview-before');
+      await expect(before).toHaveAttribute('data-mode', 'default');
+      await expect(panel.getByTestId('paper-feed-label')).toHaveText(
+        'Feed before cut: printer default',
+      );
+
+      await panel.getByTestId('paper-reset-recommended').click();
       await expect(before).toHaveAttribute('data-mode', 'custom');
-      await expect(page.locator('#paper-calibration-cutFeedMm')).toHaveValue('0.0');
-      await expect(group.getByText('No feed before the cut')).toBeVisible();
-      await expect(group.getByTestId('paper-feed-short')).toBeVisible();
-      await expect(before).toHaveAttribute('data-mm', '0');
+      await expect(before).toHaveAttribute('data-mm', '5');
+      await expect(page.locator('#paper-calibration-cutFeedMm')).toHaveValue('5');
+      await expect(panel.getByTestId('paper-feed-label')).toHaveText('Feed before cut: 5 mm');
+      await expect(panel.getByTestId('paper-feed-short')).toHaveCount(0);
+      await expect(save).toBeEnabled();
+      expect(
+        (await before.boundingBox())!.height,
+        'the preview draws 5 mm at 3.6 px per mm',
+      ).toBeCloseTo(18, 0);
 
+      await page.getByRole('button', { name: 'Feed before cut +' }).click();
+      await expect(before).toHaveAttribute('data-mm', '6');
       const cutFeed = page.locator('#paper-calibration-cutFeedMm');
       await cutFeed.fill('12');
       await cutFeed.blur();
       await expect(before).toHaveAttribute('data-mm', '12');
-      await expect(group.getByTestId('paper-feed-short')).toHaveCount(0);
-      const height = (await before.boundingBox())!.height;
-      expect(height, 'the preview draws 12 mm at 3 px per mm').toBeCloseTo(36, 0);
-
       await page.getByRole('button', { name: 'Feed after cut +' }).click();
-      await expect(preview.getByTestId('paper-feed-cut-preview-after')).toHaveAttribute(
+      await expect(panel.getByTestId('paper-feed-cut-preview-after')).toHaveAttribute(
         'data-mm',
-        '0.5',
+        '1',
       );
+      await expect(page.getByRole('button', { name: 'Bottom margin −' })).toBeDisabled();
+
+      const items = panel.getByTestId('paper-ticket-items').locator('> div');
+      await expect(items).toHaveCount(1);
+      await panel.getByTestId('paper-preview-count').selectOption('10');
+      await expect(items).toHaveCount(10);
+
+      const ticket = panel.getByTestId('paper-ticket');
+      const width = panel.getByTestId('paper-width-select');
+      const storeWidth = await width.inputValue();
+      await width.selectOption('thermal80');
+      await expect(ticket).toHaveAttribute('data-paper-mm', '80');
+      await width.selectOption('thermal58');
+      await expect(ticket).toHaveAttribute('data-paper-mm', '58');
+      await width.selectOption(storeWidth);
+
+      await panel.getByTestId('paper-auto-cut').click();
+      await expect(panel.getByTestId('paper-auto-cut')).toHaveAttribute('aria-checked', 'false');
+      await expect(panel.getByTestId('paper-feed-cut-preview-cut')).toHaveAttribute(
+        'data-cut',
+        'off',
+      );
+      await expect(cutFeed).toBeDisabled();
+      await expect(page.locator('#paper-calibration-feedAfterCutMm')).toBeDisabled();
+      await expect(page.locator('#paper-calibration-bottomMarginMm')).toBeEnabled();
+      await panel.getByTestId('paper-auto-cut').click();
+
+      await panel.getByTestId('paper-advanced').locator('summary').click();
       await group.getByTestId('paper-cut-mode').getByRole('radio', { name: 'Full' }).click();
-      await expect(preview.getByTestId('paper-feed-cut-preview-cut')).toHaveAttribute(
+      await expect(panel.getByTestId('paper-feed-cut-preview-cut')).toHaveAttribute(
         'data-cut',
         'full',
       );
 
-      await group.getByTestId('paper-auto-cut').uncheck();
-      await expect(preview.getByTestId('paper-feed-cut-preview-cut')).toHaveAttribute(
-        'data-cut',
-        'off',
-      );
-      await expect(page.locator('#paper-calibration-feedAfterCutMm')).toBeDisabled();
-      await expect(
-        group.getByTestId('paper-cut-mode').getByRole('radio', { name: 'Full' }),
-      ).toBeDisabled();
-
-      await page.getByTestId('paper-calibration-save').click();
+      await save.click();
       await expect(page.getByText('Calibration saved for this printer')).toBeVisible();
+      await expect(save).toBeDisabled();
       const saved = await page.request.get(`${BASE}/api/printer-calibration/${id}`, { headers });
       const calibration = ((await saved.json()) as { calibration: Record<string, unknown> })
         .calibration;
       expect(calibration).toMatchObject({
+        bottomMarginMm: 0,
         cutFeedMode: 'custom',
         cutFeedMm: 12,
-        feedAfterCutMm: 0.5,
-        autoCut: false,
+        feedAfterCutMm: 1,
+        autoCut: true,
         cutMode: 'full',
       });
+
+      await openPrinter(page, '192.0.2.81');
+      await expect(page.locator('#paper-calibration-cutFeedMm')).toHaveValue('12', {
+        timeout: 15_000,
+      });
+      await expect(page.locator('#paper-calibration-feedAfterCutMm')).toHaveValue('1');
     } finally {
       await page.request.delete(`${BASE}/api/printer-calibration/${id}`, { headers });
       await page.request.delete(`${BASE}/api/printers/${id}`, { headers });
@@ -138,17 +175,16 @@ test.describe('@ci-tier2 Paper feed and cut', () => {
     await setLanguage(page, 'en');
     await setPrintMethod(page, 'browser');
     const headers = await authHeaders(page);
-    const id = await openCalibration(page, '192.0.2.82');
+    const id = await createPrinter(page, `Feed ${Date.now()}`, '192.0.2.82');
     try {
+      await openPrinter(page, '192.0.2.82');
       const group = page.getByTestId('paper-feed-cut');
       await expect(group).toHaveAttribute('data-route', 'driver', { timeout: 15_000 });
       await expect(group.getByTestId('paper-feed-cut-controlled')).toContainText(
         'Windows printer driver',
       );
       await expect(group.getByTestId('paper-auto-cut')).toBeDisabled();
-      await expect(
-        group.getByTestId('paper-cut-feed-mode').getByRole('radio', { name: 'Custom' }),
-      ).toBeDisabled();
+      await expect(page.locator('#paper-calibration-cutFeedMm')).toBeDisabled();
       await expect(page.locator('#paper-calibration-bottomMarginMm')).toBeEnabled();
     } finally {
       await setPrintMethod(page, 'escpos');
