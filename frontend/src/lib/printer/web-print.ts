@@ -701,6 +701,12 @@ const CSS_PX_PER_PT = 96 / 72;
 const DEFAULT_BODY_FONT_PT: Record<PaperSize, number> = { thermal80: 10.5, thermal58: 9 };
 /** The grand total and the "scan to pay" line share one size, a step above the body text. */
 const PAY_HEADLINE_SCALE = 1.3;
+/** The grand total sits two point sizes below the "scan to pay" line, never smaller than the body. */
+const GRAND_TOTAL_STEP_DOWN_PT = 2;
+const grandTotalPx = (bodyPx: number) =>
+  Math.round(
+    Math.max(bodyPx, bodyPx * PAY_HEADLINE_SCALE - GRAND_TOTAL_STEP_DOWN_PT * CSS_PX_PER_PT) * 10,
+  ) / 10;
 const DEFAULT_LINE_HEIGHT = 1.3;
 const DEFAULT_QR_SIZE_MM = 42;
 const TEXT_SIZE_SCALE: Record<PrinterTextSize, number> = {
@@ -789,7 +795,7 @@ ${area.pageMm >= 72 ? FIXED_ITEM_COLUMNS : ''}
     .items-table td { font-size: ${font}; }
     .bill-details, .bill-details strong, .items-table th, .items-table td, .items-table .text-muted, .totals-table td, .tax-table th, .tax-table td, .payments-table th, .payments-table td { font-size: ${font}; font-weight: ${area.bodyWeight}; }
     .items-table tr, .totals-table tr, .payments-table, .payment-qr, .payment-qr-caption, .payment-qr-account { break-inside: avoid; }
-    .total-row, .totals-table .total-row td { font-size: ${Math.round(area.fontPx * PAY_HEADLINE_SCALE * 10) / 10}px; font-weight: 700; }
+    .total-row, .totals-table .total-row td { font-size: ${grandTotalPx(area.fontPx)}px; font-weight: 700; }
     .reprint-banner, .online-order-banner { font-size: 1.3em; }
     .items-table th, .items-table td, .tax-table th, .tax-table td, .totals-table td, .payments-table th, .payments-table td { padding: 2px 2px; }
     .bill-details, .items-table, .totals-table, .tax-table, .payments-table { margin-bottom: 6px; }
@@ -810,7 +816,7 @@ export function getPaperStyles(size: PaperSize, textSize?: PrinterTextSize): str
     @font-face { font-family: 'Sarabun'; src: url('/fonts/Sarabun-Bold.ttf') format('truetype'); font-weight: 700; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     .footer-note { white-space: pre-line; }
-    .bill-meta { display: flex; align-items: center; gap: 8px; margin: 6px 0; color: #000; }
+    .bill-meta { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 6px 0; color: #000; }
     .table-box { flex: 0 1 auto; min-width: 3.4em; max-width: 45%; overflow-wrap: anywhere; padding: 2px 6px; border: 1.5px solid #000; border-radius: 6px; text-align: center; line-height: 1.15; }
     .table-box-label { display: block; }
     .table-box-number { display: block; font-size: 2em; font-weight: 700; }

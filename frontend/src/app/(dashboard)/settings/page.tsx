@@ -1538,6 +1538,8 @@ export default function SettingsPage() {
     description?: string;
     category_ids?: string;
     printer_id?: string | null;
+    all_categories?: number;
+    prints_bills?: number;
     is_active: number;
     sort_order: number;
   };
@@ -1550,15 +1552,24 @@ export default function SettingsPage() {
   const [stationUsersByStation, setStationUsersByStation] = useState<Record<string, StaffOption[]>>(
     {},
   );
-  const [kdsSettingTenantId, setKdsSettingTenantId] = useState<number | null>(null);
   const [showStationForm, setShowStationForm] = useState(false);
   const [editingStationId, setEditingStationId] = useState<string | null>(null);
+  const emptyStationForm = {
+    name: '',
+    category_ids: [] as string[],
+    all_categories: true,
+    prints_bills: false,
+    printer_id: '',
+    chef_user_ids: [] as string[],
+  };
   const [stationForm, setStationForm] = useState<{
     name: string;
     category_ids: string[];
+    all_categories: boolean;
+    prints_bills: boolean;
     printer_id: string;
     chef_user_ids: string[];
-  }>({ name: '', category_ids: [], printer_id: '', chef_user_ids: [] });
+  }>(emptyStationForm);
   const [savingStation, setSavingStation] = useState(false);
 
   const stationCategoryIdsByStation = new Map<string, string[]>();
@@ -1627,7 +1638,7 @@ export default function SettingsPage() {
   };
   const fetchStationStaff = async (signal?: AbortSignal): Promise<boolean> => {
     try {
-      const res = await api.get('/staff?role=chef&active=true', signal ? { signal } : undefined);
+      const res = await api.get('/staff?active=true', signal ? { signal } : undefined);
       if (signal?.aborted) return false;
       setStationStaff(res.data.staff || []);
       return true;
@@ -1657,7 +1668,7 @@ export default function SettingsPage() {
   const openAddStation = () => {
     if (!canManageKitchenStations) return;
     setEditingStationId(null);
-    setStationForm({ name: '', category_ids: [], printer_id: '', chef_user_ids: [] });
+    setStationForm(emptyStationForm);
     setShowStationForm(true);
   };
 
@@ -1670,17 +1681,13 @@ export default function SettingsPage() {
     } catch {
       categoryIds = [];
     }
-    let chefUserIds = (stationUsersByStation[station.id] || [])
-      .filter((u) => u.role === 'chef')
-      .map((u) => u.id);
+    let chefUserIds = (stationUsersByStation[station.id] || []).map((u) => u.id);
     if (!stationUsersByStation[station.id]) {
       try {
         const res = await api.get(`/kitchen-stations/${station.id}`);
         const users = res.data.kitchenStation.users || [];
         setStationUsersByStation((prev) => ({ ...prev, [station.id]: users }));
-        chefUserIds = users
-          .filter((u: StaffOption) => u.role === 'chef')
-          .map((u: StaffOption) => u.id);
+        chefUserIds = users.map((u: StaffOption) => u.id);
       } catch {
         /* ignore */
       }
@@ -1688,6 +1695,8 @@ export default function SettingsPage() {
     setStationForm({
       name: station.name,
       category_ids: categoryIds,
+      all_categories: categoryIds.length === 0 && station.all_categories !== 0,
+      prints_bills: station.prints_bills === 1,
       printer_id: station.printer_id || '',
       chef_user_ids: chefUserIds,
     });
@@ -1700,7 +1709,7 @@ export default function SettingsPage() {
       const set = new Set(prev[field]);
       if (set.has(value)) set.delete(value);
       else set.add(value);
-      return { ...prev, [field]: Array.from(set) };
+      return { ...prev, [field]: Array.from(set), all_categories: false };
     });
   };
 
@@ -1715,6 +1724,8 @@ export default function SettingsPage() {
       const payload = {
         name: stationForm.name.trim(),
         category_ids: stationForm.category_ids,
+        all_categories: stationForm.category_ids.length === 0 && stationForm.all_categories,
+        prints_bills: stationForm.prints_bills,
         printer_id: stationForm.printer_id || null,
       };
       let stationId = editingStationId;
@@ -1725,11 +1736,9 @@ export default function SettingsPage() {
         stationId = res.data.kitchenStation.id;
       }
       if (stationId) {
-        if (kdsEnabledSetting && kdsSettingTenantId === currentTenant?.id) {
-          await api.put(`/kitchen-stations/${stationId}/users`, {
-            user_ids: stationForm.chef_user_ids,
-          });
-        }
+        await api.put(`/kitchen-stations/${stationId}/users`, {
+          user_ids: stationForm.chef_user_ids,
+        });
         await fetchStationUsers(stationId);
       }
       toast.success(editingStationId ? t('stationUpdated') : t('stationSaved'));
@@ -2548,12 +2557,11 @@ export default function SettingsPage() {
   const applyKitchenSettingValue = (
     field: 'kdsEnabled' | 'kotPrintingEnabled' | 'requireKitchenDelivered',
     enabled: boolean,
-    tenantId: number | null,
+    _tenantId: number | null,
   ) => {
     if (field === 'kdsEnabled') {
       setKdsEnabledSetting(enabled);
       posSettings.setKdsEnabled(enabled);
-      setKdsSettingTenantId(tenantId);
       return;
     }
     if (field === 'kotPrintingEnabled') {
@@ -5658,9 +5666,15 @@ export default function SettingsPage() {
                           .map((id) => stationCategories.find((c) => c.id === id)?.name)
                           .filter(Boolean);
                         const printer = hwPrinters.find((p) => p.id === station.printer_id);
-                        const chefs = (stationUsersByStation[station.id] || []).filter(
-                          (u) => u.role === 'chef',
-                        );
+                        const chefs = stationUsersByStation[station.id] || [];
+                        const routeNames = [
+                          ...(categoryNames.length > 0
+                            ? categoryNames
+                            : station.all_categories !== 0
+                              ? [t('stationNoCategories')]
+                              : []),
+                          ...(station.prints_bills === 1 ? [t('stationBillsAndReceipts')] : []),
+                        ];
                         return (
                           <div
                             key={station.id}
@@ -5669,9 +5683,9 @@ export default function SettingsPage() {
                             <div className="min-w-0">
                               <p className="font-medium text-foreground">{station.name}</p>
                               <p className="text-xs text-muted-foreground mt-0.5">
-                                {categoryNames.length > 0
-                                  ? categoryNames.join(', ')
-                                  : t('stationNoCategories')}
+                                {routeNames.length > 0
+                                  ? routeNames.join(', ')
+                                  : t('stationNothingRouted')}
                                 {' · '}
                                 {printer ? printer.name : t('stationNoPrinter')}
                                 {' · '}
@@ -5733,33 +5747,71 @@ export default function SettingsPage() {
                             <label className="block text-sm font-medium text-foreground">
                               {t('stationCategories')}
                             </label>
-                            {stationForm.category_ids.length > 0 && (
+                            {(stationForm.category_ids.length > 0 ||
+                              stationForm.all_categories ||
+                              stationForm.prints_bills) && (
                               <button
                                 type="button"
-                                onClick={() => setStationForm((f) => ({ ...f, category_ids: [] }))}
+                                onClick={() =>
+                                  setStationForm((f) => ({
+                                    ...f,
+                                    category_ids: [],
+                                    all_categories: false,
+                                    prints_bills: false,
+                                  }))
+                                }
                                 className="text-xs font-medium text-brand hover:underline"
                               >
                                 {tCommon('clear')}
                               </button>
                             )}
                           </div>
-                          <div className="mb-2">
-                            <label
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 border rounded-full text-xs cursor-pointer transition-colors ${
-                                stationForm.category_ids.length === 0
-                                  ? 'border-brand/50 bg-brand/5 text-foreground font-medium hover:bg-brand/10'
-                                  : 'border-border text-muted-foreground hover:bg-muted'
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={stationForm.category_ids.length === 0}
-                                onChange={() => setStationForm((f) => ({ ...f, category_ids: [] }))}
-                                className="rounded border-gray-300 dark:border-border text-brand focus:ring-brand"
-                              />
-                              {t('stationNoCategories')}
-                            </label>
+                          <div className="mb-2 flex flex-wrap gap-2">
+                            {[
+                              {
+                                key: 'all',
+                                checked:
+                                  stationForm.category_ids.length === 0 &&
+                                  stationForm.all_categories,
+                                label: t('stationNoCategories'),
+                                toggle: () =>
+                                  setStationForm((f) =>
+                                    f.category_ids.length === 0 && f.all_categories
+                                      ? { ...f, all_categories: false }
+                                      : { ...f, category_ids: [], all_categories: true },
+                                  ),
+                              },
+                              {
+                                key: 'bills',
+                                checked: stationForm.prints_bills,
+                                label: t('stationBillsAndReceipts'),
+                                toggle: () =>
+                                  setStationForm((f) => ({ ...f, prints_bills: !f.prints_bills })),
+                              },
+                            ].map((option) => (
+                              <label
+                                key={option.key}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 border rounded-full text-xs cursor-pointer transition-colors ${
+                                  option.checked
+                                    ? 'border-brand/50 bg-brand/5 text-foreground font-medium hover:bg-brand/10'
+                                    : 'border-border text-muted-foreground hover:bg-muted'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={option.checked}
+                                  onChange={option.toggle}
+                                  className="rounded border-gray-300 dark:border-border text-brand focus:ring-brand"
+                                />
+                                {option.label}
+                              </label>
+                            ))}
                           </div>
+                          {stationForm.prints_bills && (
+                            <p className="text-xs text-muted-foreground mb-2">
+                              {t('stationBillsAndReceiptsHint')}
+                            </p>
+                          )}
                           {stationCategories.length === 0 ? (
                             <p className="text-xs text-muted-foreground">{t('noCategoriesYet')}</p>
                           ) : (
@@ -5789,7 +5841,9 @@ export default function SettingsPage() {
                                   </div>
                                 ) : (
                                   <p className="text-xs text-muted-foreground">
-                                    {t('stationNoCategories')}
+                                    {stationForm.all_categories
+                                      ? t('stationNoCategories')
+                                      : t('stationNoFoodCategories')}
                                   </p>
                                 )}
                               </div>
@@ -5879,11 +5933,9 @@ export default function SettingsPage() {
 
                         <div>
                           <label className="block text-sm font-medium text-foreground mb-1">
-                            {t('stationChef')}
+                            {t('stationStaff')}
                           </label>
-                          <div
-                            className={`flex flex-wrap gap-2 rounded-lg border border-border p-2 ${!kdsEnabledSetting || kdsSettingTenantId !== currentTenant?.id ? 'opacity-60' : ''}`}
-                          >
+                          <div className="flex flex-wrap gap-2 rounded-lg border border-border p-2">
                             {stationStaff.map((chef) => (
                               <label
                                 key={chef.id}
@@ -5900,23 +5952,15 @@ export default function SettingsPage() {
                                         : [...current.chef_user_ids, chef.id],
                                     }))
                                   }
-                                  disabled={
-                                    !kdsEnabledSetting || kdsSettingTenantId !== currentTenant?.id
-                                  }
                                   className="rounded border-gray-300 dark:border-border text-brand focus:ring-brand"
                                 />
                                 {chef.name}
                               </label>
                             ))}
                             {stationStaff.length === 0 && (
-                              <p className="text-xs text-muted-foreground">{t('noChefsYet')}</p>
+                              <p className="text-xs text-muted-foreground">{t('noStaffYet')}</p>
                             )}
                           </div>
-                          {!kdsEnabledSetting || kdsSettingTenantId !== currentTenant?.id ? (
-                            <p className="text-xs text-muted-foreground mt-1">
-                              {t('stationChefRequiresKds')}
-                            </p>
-                          ) : null}
                         </div>
                       </div>
                       {editingStationId && kdsEnabledSetting && (

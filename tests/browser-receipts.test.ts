@@ -456,10 +456,10 @@ async function run() {
         '.payment-qr { width: 40mm; height: 40mm; max-width: 100%; image-rendering: pixelated; }',
       ) &&
         calibratedHtml.includes(
-          '.total-row, .totals-table .total-row td { font-size: 20.8px; font-weight: 700; }',
+          '.total-row, .totals-table .total-row td { font-size: 18.1px; font-weight: 700; }',
         ) &&
         calibratedHtml.includes('.payment-qr-caption { font-size: 20.8px; }'),
-      'the QR prints square and pixel-sharp, and the grand total matches the "scan to pay" size',
+      'the QR prints square and pixel-sharp, and the grand total sits 2pt below the "scan to pay" size',
     );
     strictAssert.ok(
       calibratedHtml.includes('.items-table { table-layout: fixed; }') &&
@@ -2009,7 +2009,7 @@ async function run() {
         const px = (value: string, expected: number) =>
           Math.abs(Number.parseFloat(value) - expected) < 0.2;
         assert(
-          'Chromium computed styles for 58mm extra_large receipt size items from the calibration default, h1 and total at 1.3x, weight 700, pure rgb(0, 0, 0) colors, and zero horizontal overflow',
+          'Chromium computed styles for 58mm extra_large receipt size items from the calibration default, h1 at 1.3x, total 2pt below it, weight 700, pure rgb(0, 0, 0) colors, and zero horizontal overflow',
           px(computed.tdFontSize, area.fontPx) &&
             computed.tdFontWeight === '700' &&
             computed.tdColor === 'rgb(0, 0, 0)' &&
@@ -2019,7 +2019,7 @@ async function run() {
             computed.h1Color === 'rgb(0, 0, 0)' &&
             computed.bannerColor === 'rgb(0, 0, 0)' &&
             computed.bannerBorderColor === 'rgb(0, 0, 0)' &&
-            px(computed.totalFontSize, area.fontPx * 1.3) &&
+            px(computed.totalFontSize, Math.max(area.fontPx, area.fontPx * 1.3 - 2 * (96 / 72))) &&
             computed.totalColor === 'rgb(0, 0, 0)' &&
             computed.billClientWidth > 0 &&
             computed.billScrollWidth <= computed.billClientWidth,

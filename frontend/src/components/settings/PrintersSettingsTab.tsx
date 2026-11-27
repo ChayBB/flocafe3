@@ -1046,6 +1046,8 @@ export function PrintersSettingsTab({
               </div>
 
               <PrinterCalibrationCard
+                printerId={editingPrinterId}
+                connectionType={printerForm.connection_type}
                 printerName={printerForm.name}
                 portLabel={
                   printerForm.connection_type === 'network'

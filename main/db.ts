@@ -6170,10 +6170,14 @@ export function getKdsStationRoutingScope(
     const placeholders = stationIds.map(() => '?').join(',');
     const rows = dbInstance
       .prepare(`
-      SELECT id, category_ids FROM kitchen_stations
+      SELECT * FROM kitchen_stations
       WHERE is_active = 1 AND id IN (${placeholders})
     `)
-      .all(...stationIds) as { id: string; category_ids: string | null }[];
+      .all(...stationIds) as {
+      id: string;
+      category_ids: string | null;
+      all_categories?: number;
+    }[];
     const byStation: Record<string, string[] | null> = {};
     const tableless = new Set<string>();
     let hasUnrestrictedStation = false;
@@ -6198,9 +6202,11 @@ export function getKdsStationRoutingScope(
           ? stationCategories.filter(
               (id) => expandedUserCategoryIds.length === 0 || expandedUserCategoryIds.includes(id),
             )
-          : expandedUserCategoryIds.length > 0
-            ? [...expandedUserCategoryIds]
-            : null;
+          : row?.all_categories === 0
+            ? []
+            : expandedUserCategoryIds.length > 0
+              ? [...expandedUserCategoryIds]
+              : null;
       byStation[String(stationId)] = allowed;
       if (allowed === null) hasUnrestrictedStation = true;
       if (allowed !== null) allowed.forEach((id) => tableless.add(id));
@@ -10676,6 +10682,22 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
         db.exec(
           'ALTER TABLE table_staff_plans ADD COLUMN shuffle_days INTEGER DEFAULT NULL CHECK (shuffle_days IS NULL OR shuffle_days BETWEEN 1 AND 365)',
         );
+      }
+    },
+  },
+  {
+    version: 150,
+    name: 'add_kitchen_station_all_categories_and_bills',
+    up: () => {
+      // all_categories = 0 with no listed categories makes a station that takes no food tickets.
+      const stationColumns = getColumns(db, 'kitchen_stations');
+      if (!stationColumns.includes('all_categories')) {
+        db.exec(
+          'ALTER TABLE kitchen_stations ADD COLUMN all_categories INTEGER NOT NULL DEFAULT 1',
+        );
+      }
+      if (!stationColumns.includes('prints_bills')) {
+        db.exec('ALTER TABLE kitchen_stations ADD COLUMN prints_bills INTEGER NOT NULL DEFAULT 0');
       }
     },
   },

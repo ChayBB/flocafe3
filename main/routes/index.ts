@@ -34,6 +34,7 @@ import { posInfoRoutes } from './pos-info';
 import { serverAppInfoRoutes } from './server-app-info';
 import { moreAppsRoutes } from './more-apps';
 import { printerRoutes } from './printers';
+import { printerCalibrationRoutes } from './printer-calibration';
 import { databaseRoutes } from './database';
 import { databaseToolsRoutes } from './database-tools';
 import { menuCsvRoutes } from './menu-csv';
@@ -156,6 +157,7 @@ export function registerRoutes(app: Express): void {
   app.use('/api/server-app-info', serverAppInfoRoutes);
   app.use('/api/more-apps', moreAppsRoutes);
   app.use('/api/printers', printerRoutes);
+  app.use('/api/printer-calibration', printerCalibrationRoutes);
   app.use('/api/db', databaseRoutes);
   app.use('/api/db-tools', databaseToolsRoutes);
   app.use('/api/menu-csv', menuCsvRoutes);

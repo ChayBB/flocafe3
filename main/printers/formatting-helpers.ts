@@ -820,8 +820,22 @@ export function buildEscPos(
       line = fitThermalLine(line, fitColumns, lineDW);
     }
 
-    buf.push(0x1b, 0x61, center ? 0x01 : 0x00);
-    let indent = center ? 0 : Math.floor((capabilities.sideMarginDots ?? 0) / FONT_A_CELL_DOTS);
+    const leftMarginCells = Math.floor((capabilities.sideMarginDots ?? 0) / FONT_A_CELL_DOTS);
+    // ESC a 1 centres on the whole head, so an off-centre print area centres by indenting.
+    const centerByIndent =
+      center &&
+      fitColumns !== undefined &&
+      capabilities.sideMarginRightDots !== undefined &&
+      capabilities.sideMarginRightDots !== capabilities.sideMarginDots;
+    buf.push(0x1b, 0x61, center && !centerByIndent ? 0x01 : 0x00);
+    let indent = 0;
+    if (!center) {
+      indent = leftMarginCells;
+    } else if (centerByIndent && fitColumns !== undefined) {
+      const lineCells = lineDW ? Math.floor(fitColumns / 2) : fitColumns;
+      const padCells = Math.max(0, Math.floor((lineCells - displayCellWidth(line)) / 2));
+      indent = leftMarginCells + padCells * (lineDW ? 2 : 1);
+    }
     // A full-width rule spans the whole head, through the side margin, edge to edge.
     if (
       indent > 0 &&
@@ -831,7 +845,10 @@ export function buildEscPos(
       line.length === fitColumns &&
       /^-+$/.test(line)
     ) {
-      line = '-'.repeat(fitColumns + 2 * indent);
+      const rightMarginCells = Math.floor(
+        (capabilities.sideMarginRightDots ?? capabilities.sideMarginDots ?? 0) / FONT_A_CELL_DOTS,
+      );
+      line = '-'.repeat(fitColumns + indent + rightMarginCells);
       indent = 0;
     }
     if (indent > 0) buf.push(0x1b, 0x21, 0x00, ...Array<number>(indent).fill(0x20));

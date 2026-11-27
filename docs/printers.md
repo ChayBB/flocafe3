@@ -95,6 +95,37 @@ For the shipped profile table, profile resolution order, native code-page vs.
 [financial-row refusal](architecture/printing.md#capabilities-and-refusal), see
 [printer profiles](architecture/printing.md#printer-profiles).
 
+## Margins and alignment
+
+Choose the profile that matches the hardware first: the profile sets the print-head width and
+resolution, and a wrong profile shifts and clips every print. For example, a Bixolon SRP-330 has a
+512-dot, 180 DPI head, while the generic 80 mm profile assumes 576 dots at 203 DPI.
+
+Open a saved printer in **Settings > Printers** and expand **Printer Calibration**. The
+**Margins & alignment** group is stored per printer (`printer_paper_calibration`, keyed by printer
+id), so changing one printer never moves another. It has these controls:
+
+| Control | Range | Effect |
+| --- | --- | --- |
+| Left / Right margin | 0-10 mm | Blank paper kept on each side of the head |
+| Top / Bottom margin | 0-10 mm | Paper fed before the first line and after the last line |
+| Shift whole page | -10 to +10 mm | Moves text, logo, QR code, rules, and totals together |
+| Feed before cut | 0-20 mm | Replaces the usual feed before the cut; 0 keeps it |
+| Content alignment | Left / Centre / Right | Places narrower content inside the print area |
+
+All values step by 0.5 mm. FloCafe converts millimetres to dots as `round(mm x DPI / 25.4)`. It
+applies the horizontal values once, when it resolves the printer context: it pads images with blank
+dots and indents text. It never sends a negative value to the printer, and it stops a shift at the
+edge of the head. The vertical values use `ESC J` feeds when the job is sent. The store-wide bill
+offset applies only until the printer has its own calibration. The bill logo offset still moves only
+the logo.
+
+**Print calibration test** prints a ruler page with edge and centre marks, the profile, and the
+values on screen. It uses those values even before you save them. **Print preview** shows the same
+page at actual size. The test creates no bill, order, or payment. The calibration applies to
+ESC/POS jobs over USB and the network. WebUSB and browser-print jobs keep the store-wide bill
+settings.
+
 ## Arabic-script text
 
 In **Settings > Printers**, enable **Printer supports Arabic/Persian shaping** only for a thermal
@@ -138,16 +169,21 @@ FloCafe can print kitchen order tickets to the default printer or route items to
 stations. Configure stations under **Settings > Operations > Kitchen Stations**, whether or not KDS
 is enabled. Each category can belong to only one active station, and the station editor separates
 categories selected for the current station, categories still available, and categories assigned
-elsewhere, with an **All categories (including new ones)** toggle (`category_ids: []`) when no
-specific categories are selected. Selecting a category from another station moves it to the current
-station when saved. Each station maps its categories to any configured FloCafe printer, and `routeItemsToStations` in
+elsewhere, with an **All categories (including new ones)** toggle (`category_ids: []`,
+`all_categories: 1`) when no specific categories are selected. Unticking it with no categories
+selected (`all_categories: 0`) makes a station that takes no food tickets. Selecting a category from
+another station moves it to the current station when saved. Each station maps its categories to any configured FloCafe printer, and `routeItemsToStations` in
 `main/routes/printers.ts` resolves each item's station in precedence order: first an active station
 explicitly assigned to the item's category/subcategory, second an active station assigned to the
-item's parent category, and third the first active unrestricted station (`category_ids: []`) with a
-configured non-WebUSB printer.
+item's parent category, and third the first active unrestricted station (`category_ids: []` with
+`all_categories` not 0) with a configured non-WebUSB printer.
 
-When KDS is enabled, a station can be assigned to multiple active chef accounts for shift coverage,
-and leaving a station's category selection empty makes that station unrestricted on KDS; see
+A station can be assigned to any active staff accounts. A station with **Bills and receipts**
+(`prints_bills: 1`) and a non-WebUSB printer receives the bills and receipts printed through
+`POST /api/printers/print-bill` by the staff assigned to it; other staff keep the default printer.
+Owners and managers with KDS access are narrowed to their assigned stations on KDS, and an
+unrestricted station (all categories) stays unrestricted on KDS while a station with no food
+categories shows no food there; see
 [KDS category and station scoping](reference/api.md#kds-category-and-station-scoping). A Chef
 account can be linked to one or more stations from the Staff form, and a chef created without a
 station remains unrestricted by station.

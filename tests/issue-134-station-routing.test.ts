@@ -39,7 +39,7 @@ const {
   getResults,
   closeDatabase,
 } = require('./helpers/test-setup');
-const { routeItemsToStations } = require('../main/routes/printers');
+const { routeItemsToStations, resolveStaffBillPrinter } = require('../main/routes/printers');
 const {
   expandCategoryIdsWithSubcategories,
   getKdsStationCategoryIds,
@@ -382,6 +382,70 @@ function main() {
     assertEqual(allGroup.items.length, 1, 'I: Main Line has 1 item');
     assertEqual(allGroup.items[0].product_id, 'prod-dessert', 'I: Brownie routes to Main Line');
     assertEqual(allGroup.printer.id, 'pr-all', 'I: Main Line uses pr-all');
+  }
+
+  console.log(
+    '\n─── Scenario J: a bills-only station takes no food and prints its staff bills ───',
+  );
+  {
+    db.prepare(
+      `INSERT INTO printers (id, name, connection_type, ip_address, port) VALUES ('pr-cashier', 'Cashier Printer', 'network', '192.168.1.64', 9100)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO kitchen_stations (id, name, category_ids, all_categories, prints_bills, printer_id, is_active, sort_order) VALUES ('stn-cashier', 'Cashier', NULL, 0, 1, 'pr-cashier', 1, -1)`,
+    ).run();
+    const groups = routeItemsToStations(db, [{ product_id: 'prod-dessert' }]);
+    assertEqual(groups.length, 1, 'J: unassigned item still has one destination');
+    assertEqual(
+      groups[0].stationName,
+      'Main Line',
+      'J: the all-categories station keeps unassigned items',
+    );
+
+    db.prepare(`UPDATE kitchen_stations SET is_active = 0 WHERE id = 'stn-all'`).run();
+    const noCatchAll = routeItemsToStations(db, [{ product_id: 'prod-dessert' }]);
+    assertEqual(noCatchAll.length, 1, 'J: unassigned item falls back once');
+    assertEqual(noCatchAll[0].printer, null, 'J: a bills-only station never takes food tickets');
+
+    db.prepare(
+      `INSERT INTO users (id, name, email, password, role) VALUES ('u-cashier-j', 'Cashier J', 'cashier-j@test.com', 'x', 'cashier')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO users (id, name, email, password, role) VALUES ('u-other-j', 'Other J', 'other-j@test.com', 'x', 'cashier')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO station_users (user_id, station_id) VALUES ('u-cashier-j', 'stn-cashier')`,
+    ).run();
+    const billPrinter = resolveStaffBillPrinter(db, 'u-cashier-j') as any;
+    assertEqual(
+      billPrinter?.id,
+      'pr-cashier',
+      'J: assigned staff bills print at the station printer',
+    );
+    assertEqual(
+      resolveStaffBillPrinter(db, 'u-other-j'),
+      undefined,
+      'J: other staff keep the default printer',
+    );
+
+    db.prepare(`UPDATE kitchen_stations SET prints_bills = 0 WHERE id = 'stn-cashier'`).run();
+    assertEqual(
+      resolveStaffBillPrinter(db, 'u-cashier-j'),
+      undefined,
+      'J: unticking bills returns staff to the default printer',
+    );
+
+    const scope = getKdsStationRoutingScope(db, ['stn-cashier'], []);
+    assertEqual(
+      scope?.hasUnrestrictedStation,
+      false,
+      'J: a no-food station is not unrestricted on the KDS',
+    );
+    assertEqual(
+      scope?.categoryIdsByStation['stn-cashier']?.length,
+      0,
+      'J: a no-food station shows no food on the KDS',
+    );
   }
 
   closeDatabase();

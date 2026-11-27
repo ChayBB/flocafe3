@@ -21,11 +21,15 @@ import {
 import { getThermalPreviewDataUrl } from '@/lib/printer/logo-processor';
 import { usePosSettingsStore, type PaperSize } from '@/store/pos-settings';
 import { resolveThermalPrintArea } from '@/lib/printer/web-print';
+import { PrinterPaperCalibrationSection } from '@/components/settings/PrinterPaperCalibrationSection';
 
 const COLUMN_OPTIONS = [32, 40, 42, 48] as const;
 const DOTS_PER_MM = 8;
 
 type Props = {
+  /** The saved printer being edited; null while adding a printer. */
+  printerId?: string | null;
+  connectionType?: string;
   printerName: string;
   portLabel: string;
   profileId: string;
@@ -199,6 +203,8 @@ function columnsFromPaperWidth(paperWidth: string): number {
 }
 
 export function PrinterCalibrationCard({
+  printerId = null,
+  connectionType = '',
   printerName,
   portLabel,
   profileId,
@@ -403,17 +409,19 @@ export function PrinterCalibrationCard({
               disabled={!calibrationEditable}
               onChange={(qrSizeMm) => onCalibrationChange({ qrSizeMm })}
             />
-            <SliderTile
-              id="printer-calibration-offset"
-              label={t('printerCalibrationOffset')}
-              value={offsetMm}
-              display={`${offsetMm} mm`}
-              min={specs.offsetMm.min}
-              max={specs.offsetMm.max}
-              step={specs.offsetMm.step}
-              disabled={!calibrationEditable}
-              onChange={(value) => onCalibrationChange({ offsetMm: value })}
-            />
+            {!printerId && (
+              <SliderTile
+                id="printer-calibration-offset"
+                label={t('printerCalibrationOffset')}
+                value={offsetMm}
+                display={`${offsetMm} mm`}
+                min={specs.offsetMm.min}
+                max={specs.offsetMm.max}
+                step={specs.offsetMm.step}
+                disabled={!calibrationEditable}
+                onChange={(value) => onCalibrationChange({ offsetMm: value })}
+              />
+            )}
             <SliderTile
               id="printer-calibration-line-spacing"
               label={t('printerCalibrationLineSpacing')}
@@ -553,6 +561,14 @@ export function PrinterCalibrationCard({
               ))}
             </div>
           </div>
+
+          <PrinterPaperCalibrationSection
+            printerId={printerId}
+            connectionType={connectionType}
+            columns={columns}
+            legacyOffsetMm={calibration.offsetMm}
+            editable={calibrationEditable}
+          />
 
           <div className="rounded-lg bg-muted/50 px-4 py-5">
             <div className="mx-auto max-w-full" style={{ width: `${paperMm}mm` }}>

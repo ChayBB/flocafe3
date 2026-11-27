@@ -1208,14 +1208,15 @@ router.post(
           });
         }
       }
-      let printer = db
-        .prepare(
-          `SELECT * FROM printers
+      let printer = (resolveStaffBillPrinter(db, authUser?.userId) ??
+        db
+          .prepare(
+            `SELECT * FROM printers
        WHERE connection_type != 'webusb'
        ORDER BY is_default DESC, name
        LIMIT 1`,
-        )
-        .get() as { id?: unknown; name?: unknown; paper_width?: unknown } | undefined;
+          )
+          .get()) as { id?: unknown; name?: unknown; paper_width?: unknown } | undefined;
       console.log(
         '[Print Bill] Resolved printer:',
         printer ? { id: printer.id, name: printer.name } : undefined,
@@ -1504,6 +1505,22 @@ router.post(
   }),
 );
 
+/** Bills and receipts print at the bills station the staff member is assigned to, if any. */
+export function resolveStaffBillPrinter(db: any, userId: unknown): unknown {
+  if (typeof userId !== 'string' || !userId) return undefined;
+  return db
+    .prepare(
+      `SELECT p.* FROM station_users su
+       JOIN kitchen_stations ks ON ks.id = su.station_id
+       JOIN printers p ON p.id = ks.printer_id
+       WHERE su.user_id = ? AND ks.is_active = 1 AND ks.prints_bills = 1
+         AND p.connection_type != 'webusb'
+       ORDER BY ks.sort_order, ks.name
+       LIMIT 1`,
+    )
+    .get(userId);
+}
+
 // Routes items to kitchen stations by category, falling back to default kitchen.
 export function routeItemsToStations(
   db: any,
@@ -1544,7 +1561,9 @@ export function routeItemsToStations(
   }
 
   const restrictedStations = stations.filter((s) => s.categoryIds.length > 0);
-  const unrestrictedStation = stations.find((s) => s.categoryIds.length === 0);
+  const unrestrictedStation = stations.find(
+    (s) => s.categoryIds.length === 0 && s.all_categories !== 0,
+  );
 
   const groups = new Map<string, { stationName: string; printer: any; items: any[] }>();
   const unrouted: any[] = [];

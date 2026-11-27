@@ -582,7 +582,7 @@ export function renderBillDocumentToClassicLines(
           block.logoRaster &&
           (logoCapabilities === undefined || rasterCapabilityEnabled(logoCapabilities))
         ) {
-          // The logo spans the whole paper and centres itself, so it skips the side margin.
+          // The logo spans the whole paper and centres on the print area, so it follows the shift.
           const widthDots =
             (logoCapabilities?.raster?.widthDots ?? (cols <= 32 ? 384 : 576)) +
             (logoCapabilities?.sideMarginDots ?? 0) +
@@ -593,7 +593,8 @@ export function renderBillDocumentToClassicLines(
             widthDots,
             maxBandHeight,
             receiptLogoPrintScale(block.logoSize),
-            receiptLogoOffsetDots(block.logoOffsetMm, logoCapabilities?.raster?.dotsPerMm),
+            receiptLogoOffsetDots(block.logoOffsetMm, logoCapabilities?.raster?.dotsPerMm) +
+              pageShiftDots(logoCapabilities),
             receiptLogoScaleIsFractional(block.logoSize),
             {
               widthMm: block.logoWidthMm,
@@ -1452,4 +1453,10 @@ export function renderClassicReceiptViaDocument(
     warnings,
   );
   return { document, lines, data, warnings, rasterGroups };
+}
+
+function pageShiftDots(capabilities: ThermalPrinterCapabilities | undefined): number {
+  const left = capabilities?.sideMarginDots ?? 0;
+  const right = capabilities?.sideMarginRightDots ?? left;
+  return Math.trunc((left - right) / 2);
 }

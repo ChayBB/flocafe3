@@ -28,6 +28,12 @@ function categoryIdsExist(db: ReturnType<typeof getDatabase>, categoryIds: strin
   return rows.length === categoryIds.length;
 }
 
+function optionalFlag(value: unknown): 0 | 1 | undefined | null {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'boolean') return null;
+  return value ? 1 : 0;
+}
+
 function parseStoredCategoryIds(value: unknown): string[] {
   if (typeof value !== 'string') return [];
   try {
@@ -137,6 +143,8 @@ router.post('/', requirePermission('kitchen.stations.manage'), (req: Request, re
       printer_port,
       printer_name,
       sort_order,
+      all_categories,
+      prints_bills,
     } = req.body;
 
     if (!name) {
@@ -155,6 +163,11 @@ router.post('/', requirePermission('kitchen.stations.manage'), (req: Request, re
         .status(400)
         .json({ error: 'One or more category_ids do not match an existing category' });
     }
+    const allCategoriesFlag = optionalFlag(all_categories);
+    const printsBillsFlag = optionalFlag(prints_bills);
+    if (allCategoriesFlag === null || printsBillsFlag === null) {
+      return res.status(400).json({ error: 'all_categories and prints_bills must be booleans' });
+    }
     if (printer_id !== undefined && printer_id !== null) {
       if (typeof printer_id !== 'string' || printer_id.trim().length === 0) {
         return res.status(400).json({ error: 'printer_id must be a valid printer ID or null' });
@@ -168,13 +181,15 @@ router.post('/', requirePermission('kitchen.stations.manage'), (req: Request, re
     const createStation = db.transaction(() => {
       const reassignedFrom = removeCategoriesFromOtherStations(db, normalizedCategoryIds, id);
       db.prepare(`
-        INSERT INTO kitchen_stations (id, name, description, category_ids, printer_id, printer_ip, printer_port, printer_name, sort_order, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO kitchen_stations (id, name, description, category_ids, all_categories, prints_bills, printer_id, printer_ip, printer_port, printer_name, sort_order, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         name,
         description || null,
         normalizedCategoryIds.length > 0 ? JSON.stringify(normalizedCategoryIds) : null,
+        normalizedCategoryIds.length > 0 ? 0 : (allCategoriesFlag ?? 1),
+        printsBillsFlag ?? 0,
         printer_id ?? null,
         printer_ip || null,
         printer_port || 9100,
@@ -208,6 +223,8 @@ router.put('/:id', requirePermission('kitchen.stations.manage'), (req: Request, 
       printer_name,
       sort_order,
       is_active,
+      all_categories,
+      prints_bills,
     } = req.body;
     const db = getDatabase();
 
@@ -233,6 +250,11 @@ router.put('/:id', requirePermission('kitchen.stations.manage'), (req: Request, 
           .json({ error: 'One or more category_ids do not match an existing category' });
       }
     }
+    const allCategoriesFlag = optionalFlag(all_categories);
+    const printsBillsFlag = optionalFlag(prints_bills);
+    if (allCategoriesFlag === null || printsBillsFlag === null) {
+      return res.status(400).json({ error: 'all_categories and prints_bills must be booleans' });
+    }
     if (printer_id !== undefined && printer_id !== null) {
       if (typeof printer_id !== 'string' || printer_id.trim().length === 0) {
         return res.status(400).json({ error: 'printer_id must be a valid printer ID or null' });
@@ -247,6 +269,8 @@ router.put('/:id', requirePermission('kitchen.stations.manage'), (req: Request, 
       description,
       category_ids:
         normalizedCategoryIds !== undefined ? JSON.stringify(normalizedCategoryIds) : undefined,
+      all_categories: normalizedCategoryIds?.length ? 0 : allCategoriesFlag,
+      prints_bills: printsBillsFlag,
       printer_id,
       printer_ip,
       printer_port: printer_port !== undefined ? printer_port || 9100 : undefined,
@@ -310,14 +334,12 @@ router.put(
       if (user_ids.length > 0) {
         const placeholders = user_ids.map(() => '?').join(',');
         const found = db
-          .prepare(
-            `SELECT id FROM users WHERE role = 'chef' AND is_active = 1 AND id IN (${placeholders})`,
-          )
+          .prepare(`SELECT id FROM users WHERE is_active = 1 AND id IN (${placeholders})`)
           .all(...user_ids) as { id: string }[];
         if (found.length !== user_ids.length) {
           return res
             .status(400)
-            .json({ error: 'Kitchen stations can only be assigned to active chef accounts' });
+            .json({ error: 'Kitchen stations can only be assigned to active staff accounts' });
         }
       }
 

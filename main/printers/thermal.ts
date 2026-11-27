@@ -166,6 +166,19 @@ import {
   buildEscPos,
   parseAddons,
 } from './formatting-helpers';
+import {
+  applyPaperFeeds,
+  maxColumnsForDots,
+  parsePrinterPaperCalibrationMap,
+  PRINTER_PAPER_CALIBRATION_SETTING,
+  resolvePaperLayout,
+  type PrinterPaperCalibration,
+} from '../../shared/print/paper-calibration';
+import {
+  buildCalibrationBarsBand,
+  buildCalibrationRulerBand,
+  buildCalibrationTestLines,
+} from '../../shared/print/calibration-test';
 import { clockNow } from '../lib/clock';
 import { enqueuePrintJob, networkPrinterKey, osPrinterKey } from './print-queue';
 import {
@@ -2343,6 +2356,15 @@ export function resolvePrinterContext(
   printer: any,
   arabicShapingOverride?: boolean,
 ): PrinterContext {
+  const context = resolveUncalibratedPrinterContext(printer, arabicShapingOverride);
+  const calibration = readPrinterPaperCalibration(printer);
+  return calibration ? applyPaperCalibration(context, printer, calibration) : context;
+}
+
+function resolveUncalibratedPrinterContext(
+  printer: any,
+  arabicShapingOverride?: boolean,
+): PrinterContext {
   const profile = resolvePrinterProfile(printer);
   const textSize = normalizePrinterTextSize(printer?.text_size);
   const columns = layoutColumnsForTextSize(getColumnsForPrinter(printer, profile), textSize);
@@ -2374,12 +2396,15 @@ export function resolveBillPrinterContext(
   arabicShapingOverride?: boolean,
   calibration: BillPrintCalibration = readBillPrintCalibration(),
 ): PrinterContext {
-  const context = resolvePrinterContext(printer, arabicShapingOverride);
+  const context = resolveUncalibratedPrinterContext(printer, arabicShapingOverride);
+  const paperCalibration = readPrinterPaperCalibration(printer);
   const headDots =
     context.capabilities.raster.widthDots ||
     dotsForPaperWidth(String(printer?.paper_width || context.profile.defaultPaperWidth || ''));
   const calibrated = calibration.widthMm > 0 || calibration.offsetMm !== 0;
-  if (!headDots || (!calibrated && headDots < BILL_MARGIN_MIN_HEAD_DOTS)) return context;
+  if (!headDots || (!calibrated && headDots < BILL_MARGIN_MIN_HEAD_DOTS)) {
+    return paperCalibration ? applyPaperCalibration(context, printer, paperCalibration) : context;
+  }
   const baseColumns = getColumnsForPrinter(printer, context.profile);
   const printableDots =
     calibration.widthMm > 0
@@ -2389,6 +2414,13 @@ export function resolveBillPrinterContext(
           headDots - (headDots < BILL_MARGIN_MIN_HEAD_DOTS ? 0 : 2 * BILL_SIDE_MARGIN_DOTS),
         );
   if (printableDots <= 0) return context;
+  if (paperCalibration) {
+    // The printer's own shift replaces the store-wide bill offset, so it applies once.
+    return applyPaperCalibration(context, printer, paperCalibration, printableDots, {
+      headDots,
+      columnsFromContent: true,
+    });
+  }
   const slackDots = headDots - printableDots;
   const leftDots = Math.min(
     slackDots,
@@ -2405,6 +2437,68 @@ export function resolveBillPrinterContext(
       ...(slackDots - leftDots !== leftDots ? { sideMarginRightDots: slackDots - leftDots } : {}),
     },
   };
+}
+
+/** The printer's saved paper calibration, or null when it has none (or no database is open). */
+export function readPrinterPaperCalibration(printer: any): PrinterPaperCalibration | null {
+  const id = printer?.id;
+  if (id === undefined || id === null || id === '' || id === 0) return null;
+  try {
+    const map = parsePrinterPaperCalibrationMap(getSettingValue(PRINTER_PAPER_CALIBRATION_SETTING));
+    return map[String(id)] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Applies a printer's margins, alignment, and whole-page shift to its context. This is the single
+ * place horizontal calibration enters a print: images are padded and text indented from it.
+ */
+export function applyPaperCalibration(
+  context: PrinterContext,
+  printer: any,
+  calibration: PrinterPaperCalibration,
+  requestedContentDots?: number,
+  options: { headDots?: number; columnsFromContent?: boolean } = {},
+): PrinterContext {
+  const headDots =
+    options.headDots ||
+    context.capabilities.raster.widthDots ||
+    dotsForPaperWidth(String(printer?.paper_width || context.profile.defaultPaperWidth || ''));
+  if (!headDots) return context;
+  const layout = resolvePaperLayout(
+    headDots,
+    dotsPerMm(context.capabilities),
+    calibration,
+    requestedContentDots,
+  );
+  const textSize = normalizePrinterTextSize(printer?.text_size);
+  const contentColumns = maxColumnsForDots(layout.contentDots, FONT_A_DOTS);
+  const baseColumns = getColumnsForPrinter(printer, context.profile);
+  const raster = context.capabilities.raster;
+  return {
+    profile: context.profile,
+    columns: layoutColumnsForTextSize(
+      options.columnsFromContent ? contentColumns : Math.min(baseColumns, contentColumns),
+      textSize,
+    ),
+    capabilities: {
+      ...context.capabilities,
+      raster: raster.widthDots ? { ...raster, widthDots: layout.contentDots } : raster,
+      sideMarginDots: layout.leftDots,
+      sideMarginRightDots: layout.rightDots,
+    },
+  };
+}
+
+/** Top and bottom margins and the cut feed for a job about to leave for the printer. */
+export function applyPrinterPaperFeeds(printer: any, data: Buffer): Buffer {
+  const calibration = readPrinterPaperCalibration(printer);
+  if (!calibration) return data;
+  const capabilities = resolveUncalibratedPrinterContext(printer).capabilities;
+  const fed = applyPaperFeeds(data, calibration, dotsPerMm(capabilities));
+  return fed === data ? data : Buffer.from(fed);
 }
 
 /** The saved bill calibration; a missing database (unit tests, previews) means defaults. */
@@ -2429,6 +2523,15 @@ export function osPrinterName(printer: { name?: string; device_name?: string | n
 }
 
 async function dispatchPrint(
+  printer: any,
+  data: Buffer,
+  signal?: AbortSignal,
+): Promise<DispatchResult> {
+  const fed = printer?.connection_type === 'webusb' ? data : applyPrinterPaperFeeds(printer, data);
+  return await sendToPrinter(printer, fed, signal);
+}
+
+async function sendToPrinter(
   printer: any,
   data: Buffer,
   signal?: AbortSignal,
@@ -4657,6 +4760,111 @@ export async function renderTestPage(
     Buffer.from(rasterData),
     Buffer.from(encodeRasterFeedAndCut(cutMode)),
   ]);
+}
+
+function printerHead(base: PrinterContext, printer: any): number {
+  return (
+    base.capabilities.raster.widthDots ||
+    dotsForPaperWidth(String(printer?.paper_width || base.profile.defaultPaperWidth || '')) ||
+    576
+  );
+}
+
+/** The print head a printer's profile and paper width describe, for the calibration screen. */
+export function printerHeadInfo(printer: any): {
+  headDots: number;
+  dotsPerMm: number;
+  dpi: number;
+  columns: number;
+  profileId: string;
+  profileLabel: string;
+  raster: boolean;
+} {
+  const base = resolveUncalibratedPrinterContext(printer);
+  const dpm = dotsPerMm(base.capabilities);
+  return {
+    headDots: printerHead(base, printer),
+    dotsPerMm: dpm,
+    dpi: Math.round(dpm * 25.4),
+    columns: base.columns,
+    profileId: base.profile.id,
+    profileLabel: `${base.profile.make} ${base.profile.model}`,
+    raster: rasterCapabilityEnabled(base.capabilities),
+  };
+}
+
+/**
+ * The calibration test page for a printer with the given (possibly unsaved) calibration. Builds
+ * bytes only; no order, bill, or payment is created.
+ */
+export async function renderCalibrationTestPage(
+  printer: any,
+  calibration: PrinterPaperCalibration,
+  language: string = 'en',
+): Promise<Buffer> {
+  const base = resolveUncalibratedPrinterContext(printer);
+  const context = applyPaperCalibration(base, printer, calibration);
+  const headDots = printerHead(base, printer);
+  const dpm = dotsPerMm(base.capabilities);
+  const layout = resolvePaperLayout(headDots, dpm, calibration);
+  const capabilities = context.capabilities;
+  const raster = rasterCapabilityEnabled(capabilities);
+  const encodeBand = (band: ReturnType<typeof buildCalibrationRulerBand>) =>
+    encodeRasterUnits(
+      [{ unitId: 'calibration-test', financial: false, complete: true, bands: [band] }],
+      capabilities,
+    );
+  const lines = buildCalibrationTestLines({
+    printerName: String(printer?.name || ''),
+    profileLabel: `${base.profile.make} ${base.profile.model}`.slice(0, 28),
+    paperMm: headDots <= 384 ? 58 : 80,
+    dpi: Math.round(dpm * 25.4),
+    dotsPerMm: dpm,
+    headDots,
+    columns: context.columns,
+    calibration,
+    layout,
+    ...(raster
+      ? {
+          rulerBytes: encodeBand(buildCalibrationRulerBand(layout.contentDots, dpm)),
+          barsBytes: encodeBand(buildCalibrationBarsBand(layout.contentDots, dpm)),
+        }
+      : {}),
+  });
+  const lang = normalizePrintLanguage(language);
+  let data: Buffer | null = null;
+  if (raster) {
+    const rasterized = await rasterizeDocumentLines(lines, [], {
+      useUnicode: false,
+      cutMode: base.profile.cutMode,
+      arabicShaping: capabilities.shaping.arabic,
+      columns: context.columns,
+      language: lang,
+      capabilities,
+      requestPrefix: 'calibration-test',
+    });
+    if (rasterized.rasterSelected && !rasterized.rasterFailed) data = rasterized.data;
+  }
+  data ??= buildEscPos(lines, false, {
+    cutMode: base.profile.cutMode,
+    language: lang,
+    columns: context.columns,
+    capabilities,
+    arabicShaping: capabilities.shaping.arabic,
+  });
+  return Buffer.from(applyPaperFeeds(data, calibration, dpm));
+}
+
+/** Prints the calibration test page; WebUSB printers get the bytes back for the browser to send. */
+export async function printCalibrationTestPage(
+  printer: any,
+  calibration: PrinterPaperCalibration,
+  language: string,
+  signal?: AbortSignal,
+): Promise<DispatchResult> {
+  const data = await renderCalibrationTestPage(printer, calibration, language);
+  if (printer?.connection_type === 'webusb') return { ok: true, bytes: data };
+  return await sendToPrinter(printer, data, signal);
 }
 
 function buildZReportDocumentLines(

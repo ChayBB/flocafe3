@@ -1139,7 +1139,8 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsSearchEntry[] = [
       'stationName',
       'stationCategories',
       'stationPrinter',
-      'stationChef',
+      'stationStaff',
+      'stationBillsAndReceipts',
       'stationFormHint',
     ],
     keywords: [
