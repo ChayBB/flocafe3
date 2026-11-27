@@ -3664,13 +3664,16 @@ function escposLineTemplateV1Lines(
   const locale = getCountryByCode(biz.country)?.locale ?? 'en-US';
   // CLDR-derived only — a stored currency_symbol setting is not an input
   // (docs/reference/product-invariants.md: no per-store override of a snapshot value).
-  const prefix = resolveCurrencyPrefix(
-    getCurrencySymbol(currency, locale) || currency,
-    useUnicode,
-    capabilities,
-    false,
-    currency,
-  );
+  const prefix =
+    biz.hide_currency_symbol === true
+      ? ''
+      : resolveCurrencyPrefix(
+          getCurrencySymbol(currency, locale) || currency,
+          useUnicode,
+          capabilities,
+          false,
+          currency,
+        );
   const normalize = (text: string): string => normalizeThermalText(text, capabilities);
   const configuredTaxLabel = normalize(
     sanitizeTemplateLabelText(

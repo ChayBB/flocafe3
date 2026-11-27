@@ -79,6 +79,8 @@ export interface CompactDocumentRenderOptions {
   readonly useUnicode: boolean;
   readonly arabicShaping: boolean;
   readonly preserveCurrencySymbol?: boolean;
+  /** Bill setting that prints amounts as bare numbers. */
+  readonly hideCurrencySymbol?: boolean;
   readonly cutMode: PrinterCutMode;
   readonly capabilities?: ThermalPrinterCapabilities;
   readonly logoCapabilities?: ThermalPrinterCapabilities;
@@ -159,13 +161,15 @@ export function renderBillDocumentToCompactLines(
   const payments = getBlock(document, 'payments') as PaymentsBlock | undefined;
   const messages = getBlock(document, 'message') as MessageBlock | undefined;
 
-  const prefix = resolveCurrencyPrefix(
-    options.currencySymbol,
-    options.useUnicode,
-    options.capabilities,
-    options.preserveCurrencySymbol === true,
-    options.currency,
-  );
+  const prefix = options.hideCurrencySymbol
+    ? ''
+    : resolveCurrencyPrefix(
+        options.currencySymbol,
+        options.useUnicode,
+        options.capabilities,
+        options.preserveCurrencySymbol === true,
+        options.currency,
+      );
   const fractionDigits = getCurrencyFractionDigits(options.currency);
   const trimDecimals = options.trimDecimals === true;
   const tzOptions = {
@@ -937,6 +941,7 @@ export function renderCompactReceiptViaDocument(
     cutMode: opts.cutMode,
     maskCustomerPhone: false,
     preserveCurrencySymbol: opts.preserveCurrencySymbol,
+    hideCurrencySymbol: semanticBusiness?.hide_currency_symbol === true,
   };
   const lines = renderBillDocumentToCompactLines(document, {
     ...baseRenderOptions,

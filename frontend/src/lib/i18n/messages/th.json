@@ -3470,6 +3470,7 @@
     "printerCalibrationTitle": "ปรับเทียบเครื่องพิมพ์",
     "printerCalibrationPaperWidth": "ขนาดกระดาษ",
     "printerCalibrationOffset": "ตำแหน่งแนวนอน",
+    "printerCalibrationOffsetBrowser": "ตำแหน่งแนวนอน (พิมพ์ผ่าน Windows)",
     "printerCalibrationOffsetLeft": "ซ้าย {mm}",
     "printerCalibrationOffsetRight": "ขวา +{mm}",
     "printerCalibrationPrintWidth": "พื้นที่พิมพ์จริง",

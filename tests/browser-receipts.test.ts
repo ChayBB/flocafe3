@@ -413,6 +413,14 @@ async function run() {
       { widthMm: 70, leftMm: 2, pageMm: 72 },
       'the calibrated width is centred on the 72mm printable page and shifted by the offset',
     );
+    const flushLeft = webPrint.resolveThermalPrintArea('thermal80', {
+      calibration: { widthMm: 69, offsetMm: -5 },
+    });
+    strictAssert.deepEqual(
+      { widthMm: flushLeft.widthMm, leftMm: flushLeft.leftMm },
+      { widthMm: 69, leftMm: 0 },
+      'a negative offset moves a narrower bill flush to the page edge, never past it',
+    );
     const defaults = webPrint.resolveThermalPrintArea('thermal80', {});
     strictAssert.deepEqual(
       {

@@ -1380,6 +1380,7 @@ router.post(
         points_redeemed: pointsRedeemed,
         points_balance: pointsBalance,
         trim_decimals: settings.printer_trim_decimals === 'true',
+        hide_currency_symbol: Number(settings.bill_hide_currency_symbol) > 0,
         timezone: settings.timezone || '',
         show_name: settings.bill_show_name !== 'false',
         show_address: settings.bill_show_address !== 'false',

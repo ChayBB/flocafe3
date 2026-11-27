@@ -409,19 +409,17 @@ export function PrinterCalibrationCard({
               disabled={!calibrationEditable}
               onChange={(qrSizeMm) => onCalibrationChange({ qrSizeMm })}
             />
-            {!printerId && (
-              <SliderTile
-                id="printer-calibration-offset"
-                label={t('printerCalibrationOffset')}
-                value={offsetMm}
-                display={`${offsetMm} mm`}
-                min={specs.offsetMm.min}
-                max={specs.offsetMm.max}
-                step={specs.offsetMm.step}
-                disabled={!calibrationEditable}
-                onChange={(value) => onCalibrationChange({ offsetMm: value })}
-              />
-            )}
+            <SliderTile
+              id="printer-calibration-offset"
+              label={t(printerId ? 'printerCalibrationOffsetBrowser' : 'printerCalibrationOffset')}
+              value={offsetMm}
+              display={`${offsetMm} mm`}
+              min={specs.offsetMm.min}
+              max={specs.offsetMm.max}
+              step={specs.offsetMm.step}
+              disabled={!calibrationEditable}
+              onChange={(value) => onCalibrationChange({ offsetMm: value })}
+            />
             <SliderTile
               id="printer-calibration-line-spacing"
               label={t('printerCalibrationLineSpacing')}

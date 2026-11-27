@@ -3470,6 +3470,7 @@
     "printerCalibrationTitle": "Printer Calibration",
     "printerCalibrationPaperWidth": "Paper size",
     "printerCalibrationOffset": "Horizontal position",
+    "printerCalibrationOffsetBrowser": "Horizontal position (Windows printing)",
     "printerCalibrationOffsetLeft": "Left {mm}",
     "printerCalibrationOffsetRight": "Right +{mm}",
     "printerCalibrationPrintWidth": "Actual print area",

@@ -63,6 +63,7 @@ export function renderMerchantReceiptViaDocument(
     arabicShaping: opts.arabicShaping,
     cutMode: opts.cutMode,
     capabilities: opts.capabilities,
+    hideCurrencySymbol: business?.hide_currency_symbol === true,
   } as const;
 
   const renderDocument = (document: Parameters<typeof renderBillDocumentToClassicLines>[0]) => {

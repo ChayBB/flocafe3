@@ -28,6 +28,7 @@ import * as path from 'node:path';
 import { formatReceipt, formatKOT, escPosToText, buildEscPos } from '../main/printers/thermal';
 import { loadFrontendPrintModules, measureEscPos } from './helpers/receipt-column-measure';
 import { renderClassicReceiptViaDocument } from '../main/printers/document-classic';
+import { renderCompactReceiptViaDocument } from '../main/printers/document-compact';
 import {
   formatClassicReceiptLegacy,
   formatCompactReceiptLegacy,
@@ -1680,6 +1681,30 @@ function run(): void {
         );
       }
     }
+  }
+
+  section('Hidden currency symbol on ESC/POS bills');
+  for (const [name, render] of [
+    ['classic', renderClassicReceiptViaDocument],
+    ['compact', renderCompactReceiptViaDocument],
+  ] as const) {
+    const renderText = (biz: any) =>
+      escPosToText(
+        render(order, bill, biz, {
+          columns: 42,
+          language: 'en',
+          isReprint: false,
+          useUnicode: false,
+          arabicShaping: false,
+          cutMode: 'full' as const,
+        }).data,
+      );
+    const symbol = /₹|Rs|INR/;
+    const shown = renderText(business);
+    const hidden = renderText({ ...business, hide_currency_symbol: true });
+    warn(symbol.test(shown), `${name}: amounts carry the currency symbol by default`);
+    warn(!symbol.test(hidden), `${name}: hide_currency_symbol prints bare amounts`);
+    warn(/1,?220/.test(hidden), `${name}: the hidden-symbol bill still prints the subtotal`);
   }
 
   console.log('\n' + '='.repeat(56));

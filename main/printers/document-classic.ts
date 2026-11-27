@@ -299,6 +299,8 @@ export interface ClassicDocumentRenderOptions {
   readonly useUnicode: boolean;
   readonly arabicShaping: boolean;
   readonly preserveCurrencySymbol?: boolean;
+  /** Bill setting that prints amounts as bare numbers. */
+  readonly hideCurrencySymbol?: boolean;
   readonly cutMode: PrinterCutMode;
   readonly capabilities?: ThermalPrinterCapabilities;
   readonly logoCapabilities?: ThermalPrinterCapabilities;
@@ -378,13 +380,15 @@ export function renderBillDocumentToClassicLines(
   const breakdownIndex = blocks.findIndex((block) => block.kind === 'tax-breakdown');
   const totalsIndex = blocks.findIndex((block) => block.kind === 'totals');
 
-  const prefix = resolveCurrencyPrefix(
-    options.currencySymbol,
-    options.useUnicode,
-    options.capabilities,
-    options.preserveCurrencySymbol === true,
-    options.currency,
-  );
+  const prefix = options.hideCurrencySymbol
+    ? ''
+    : resolveCurrencyPrefix(
+        options.currencySymbol,
+        options.useUnicode,
+        options.capabilities,
+        options.preserveCurrencySymbol === true,
+        options.currency,
+      );
   const fractionDigits = getCurrencyFractionDigits(options.currency);
   const trimDecimals = options.trimDecimals === true;
   const tzOptions = {
@@ -1418,6 +1422,7 @@ export function renderClassicReceiptViaDocument(
     cutMode: opts.cutMode,
     maskCustomerPhone: false,
     preserveCurrencySymbol: opts.preserveCurrencySymbol,
+    hideCurrencySymbol: semanticBusiness?.hide_currency_symbol === true,
   };
   const lines = renderBillDocumentToClassicLines(document, {
     ...baseRenderOptions,
