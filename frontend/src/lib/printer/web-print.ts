@@ -673,7 +673,8 @@ function paymentLineLabel(label: { conceptId?: string; primary: string }): strin
 }
 
 const CSS_PX_PER_PT = 96 / 72;
-const DEFAULT_BODY_FONT_PT = 10.5;
+/** Body text size in points by paper: 10.5pt on 80 mm, 9pt on the narrower 58 mm page. */
+const DEFAULT_BODY_FONT_PT: Record<PaperSize, number> = { thermal80: 10.5, thermal58: 9 };
 const GRAND_TOTAL_SCALE = 15 / 10.5;
 const DEFAULT_LINE_HEIGHT = 1.3;
 const DEFAULT_QR_SIZE_MM = 42;
@@ -716,7 +717,7 @@ export function resolveThermalPrintArea(
   const leftMm = Math.min(slackMm, Math.max(0, slackMm / 2 + setting('offsetMm')));
   const fontPt =
     setting('fontSizePt') ||
-    DEFAULT_BODY_FONT_PT * TEXT_SIZE_SCALE[normalizePrinterTextSize(opts.textSize)];
+    DEFAULT_BODY_FONT_PT[size] * TEXT_SIZE_SCALE[normalizePrinterTextSize(opts.textSize)];
   return {
     pageMm,
     widthMm,

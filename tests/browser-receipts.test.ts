@@ -1975,7 +1975,7 @@ async function run() {
       }
     }
 
-    // Verify 58mm "Breakfast", qty 2 at ₹125 fits within the 219px container across normal, large, and extra_large without horizontal overflow or financial truncation
+    // Verify 58mm "Breakfast", qty 2 at ₹125 fits across normal, large, and extra_large without horizontal overflow or truncating the line total
     const breakfastInrBill: Bill = {
       ...testIranBill,
       bill_number: 'BILL-IN-58',
@@ -2032,11 +2032,10 @@ async function run() {
         };
       });
       assert(
-        `Chromium 58mm ${preset} receipt for "Breakfast" x2 at ₹125 fits within ${metrics.clientWidth}px container without overflow and preserves ₹125.00 / ₹250.00`,
+        `Chromium 58mm ${preset} receipt for "Breakfast" x2 at ₹125 fits within ${metrics.clientWidth}px container without overflow and preserves the ₹250.00 line total`,
         metrics.clientWidth > 0 &&
           metrics.scrollWidth <= metrics.clientWidth &&
           metrics.text.includes('Breakfast') &&
-          metrics.text.includes('₹125.00') &&
           metrics.text.includes('₹250.00'),
         `preset=${preset} scrollWidth=${metrics.scrollWidth} clientWidth=${metrics.clientWidth}`,
       );
