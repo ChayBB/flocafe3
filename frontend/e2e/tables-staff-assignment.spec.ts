@@ -525,7 +525,7 @@ test('re-zone previews one run of neighbouring tables per staff member', async (
     await expect(panel.getByTestId('table-rezone-staff-mismatch')).toContainText(
       `Staff today is ${picked + 1}, but only ${picked} staff are marked as working.`,
     );
-    await expect(panel.getByTestId('table-rezone-apply')).toBeDisabled();
+    await expect(panel.getByTestId('table-rezone-apply')).toBeEnabled();
     await panel.getByTestId('table-rezone-staff').fill(String(picked));
     await expect(panel.getByTestId('table-rezone-staff-mismatch')).toHaveCount(0);
     const per = Math.ceil(total / picked);

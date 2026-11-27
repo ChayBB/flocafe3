@@ -69,6 +69,18 @@ export default function TableRezone({
   const [perStaff, setPerStaff] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [edited, setEdited] = useState(false);
+  // A new attendance count refills the staff field; any count change makes re-zoning available.
+  const [countsSeen, setCountsSeen] = useState({ staff: defaultStaff, tables: tables.length });
+  if (countsSeen.staff !== defaultStaff || countsSeen.tables !== tables.length) {
+    if (countsSeen.staff !== defaultStaff) {
+      setStaff(String(Math.max(1, defaultStaff)));
+      setPerStaff('');
+    }
+    setCountsSeen({ staff: defaultStaff, tables: tables.length });
+    setConfirming(false);
+    setEdited(true);
+  }
 
   // Tables marked as not in use stay out of the split and are closed when the new zones are saved.
   const { ids: skipped, names: skippedNames } = resolveSkippedTables(skip, all);
@@ -107,6 +119,7 @@ export default function TableRezone({
         close_table_ids: [...skipped],
       });
       toast.success(t('rezoneDone'));
+      setEdited(false);
       if (data.busy_tables?.length) {
         toast(t('rezoneBusyKeptOpen', { tables: data.busy_tables.join(', ') }));
       }
@@ -146,6 +159,7 @@ export default function TableRezone({
               setStaff(event.target.value);
               setPerStaff('');
               setConfirming(false);
+              setEdited(true);
             }}
             aria-invalid={!staffValid}
             data-testid="table-rezone-staff"
@@ -164,6 +178,7 @@ export default function TableRezone({
             onChange={(event) => {
               setPerStaff(event.target.value);
               setConfirming(false);
+              setEdited(true);
             }}
             aria-invalid={!perValid}
             data-testid="table-rezone-per-staff"
@@ -254,9 +269,7 @@ export default function TableRezone({
         <Button
           type="button"
           data-testid="table-rezone-apply"
-          disabled={
-            saving || staffMismatch || proposed.length === 0 || (unchanged && skipped.size === 0)
-          }
+          disabled={saving || proposed.length === 0 || (unchanged && skipped.size === 0 && !edited)}
           onClick={() => (confirming ? void apply() : setConfirming(true))}
         >
           {confirming ? t('rezoneConfirmButton') : t('rezoneApply')}
