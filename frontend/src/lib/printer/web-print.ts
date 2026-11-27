@@ -472,6 +472,22 @@ export function generateBillHtml(
     meta?.showLargeOrderNumber === true
       ? (meta.orderNumber?.text ?? '').trim().replace(/^#/, '')
       : '';
+  const receiptDate = meta
+    ? escapeHtml(formatReceiptDate(meta.timestamp.text, tenant, LANGUAGES[lang]?.locale ?? lang))
+    : '';
+  const tableName = meta?.table?.name.text.trim() ?? '';
+  const orderNumberText = (meta?.orderNumber?.text ?? '').trim().replace(/^#/, '');
+  const tableBlock =
+    meta && tableName
+      ? `<div class="bill-meta">
+      <div class="table-box"><span class="table-box-label">${escapeHtml(L.table)}</span><span class="table-box-number">${escapeHtml(/^\d$/.test(tableName) ? tableName.padStart(2, '0') : tableName)}</span></div>
+      <div class="bill-meta-lines">
+        ${orderNumberText ? `<strong dir="ltr">${escapeHtml(orderNumberText)}</strong>` : ''}
+        <span>${directionalValue(meta.invoiceNumber, base)}</span>
+        <span>${receiptDate}</span>
+      </div>
+    </div>`
+      : '';
 
   return `<!DOCTYPE html>
 <html lang="${localeTag}" dir="${dir}">
@@ -500,12 +516,16 @@ export function generateBillHtml(
     </div>
 
     <!-- Bill Details -->
-    ${largeOrderNumber ? `<div class="order-number-banner" dir="ltr" style="direction: ltr; unicode-bidi: isolate;">#${escapeHtml(largeOrderNumber)}</div>` : ''}
+    ${largeOrderNumber && !tableBlock ? `<div class="order-number-banner" dir="ltr" style="direction: ltr; unicode-bidi: isolate;">#${escapeHtml(largeOrderNumber)}</div>` : ''}
+    ${tableBlock}
     <div class="bill-details">
       <table>
-        <tr><td colspan="2"><strong>${escapeHtml(invoiceNumberLabel)}</strong> ${meta ? directionalValue(meta.invoiceNumber, base) : ''}</td></tr>
-        ${meta?.table ? `<tr><td colspan="2"><strong>${escapeHtml(L.table)}</strong> ${escapeHtml(meta.table.name.text)}</td></tr>` : ''}
-        <tr><td colspan="2"><strong>${escapeHtml(L.date)}</strong> ${meta ? escapeHtml(formatReceiptDate(meta.timestamp.text, tenant, LANGUAGES[lang]?.locale ?? lang)) : ''}</td></tr>
+        ${
+          tableBlock
+            ? ''
+            : `<tr><td colspan="2"><strong>${escapeHtml(invoiceNumberLabel)}</strong> ${meta ? directionalValue(meta.invoiceNumber, base) : ''}</td></tr>
+        <tr><td colspan="2"><strong>${escapeHtml(L.date)}</strong> ${receiptDate}</td></tr>`
+        }
         ${customer?.heading ? `<tr><td colspan="2"><strong>${escapeHtml(customer.heading.primary)}</strong></td></tr>` : ''}
         ${customer?.name ? `<tr><td><strong>${escapeHtml(L.customer)}</strong> ${escapeHtml(customer.name.text)}</td><td></td></tr>` : ''}
         ${customer?.phone ? `<tr><td><strong>${escapeHtml(L.customerNo)}</strong> ${directionalValue(customer.phone, base)}</td><td></td></tr>` : ''}
@@ -679,7 +699,8 @@ function paymentLineLabel(label: { conceptId?: string; primary: string }): strin
 const CSS_PX_PER_PT = 96 / 72;
 /** Body text size in points by paper: 10.5pt on 80 mm, 9pt on the narrower 58 mm page. */
 const DEFAULT_BODY_FONT_PT: Record<PaperSize, number> = { thermal80: 10.5, thermal58: 9 };
-const GRAND_TOTAL_SCALE = 15 / 10.5;
+/** The grand total and the "scan to pay" line share one size, a step above the body text. */
+const PAY_HEADLINE_SCALE = 1.3;
 const DEFAULT_LINE_HEIGHT = 1.3;
 const DEFAULT_QR_SIZE_MM = 42;
 const TEXT_SIZE_SCALE: Record<PrinterTextSize, number> = {
@@ -768,13 +789,14 @@ ${area.pageMm >= 72 ? FIXED_ITEM_COLUMNS : ''}
     .items-table td { font-size: ${font}; }
     .bill-details, .bill-details strong, .items-table th, .items-table td, .items-table .text-muted, .totals-table td, .tax-table th, .tax-table td, .payments-table th, .payments-table td { font-size: ${font}; font-weight: ${area.bodyWeight}; }
     .items-table tr, .totals-table tr, .payments-table, .payment-qr, .payment-qr-caption, .payment-qr-account { break-inside: avoid; }
-    .total-row, .totals-table .total-row td { font-size: ${Math.round(area.fontPx * GRAND_TOTAL_SCALE * 10) / 10}px; font-weight: 700; }
+    .total-row, .totals-table .total-row td { font-size: ${Math.round(area.fontPx * PAY_HEADLINE_SCALE * 10) / 10}px; font-weight: 700; }
     .reprint-banner, .online-order-banner { font-size: 1.3em; }
     .items-table th, .items-table td, .tax-table th, .tax-table td, .totals-table td, .payments-table th, .payments-table td { padding: 2px 2px; }
     .bill-details, .items-table, .totals-table, .tax-table, .payments-table { margin-bottom: 6px; }
     .footer { margin-top: 8px; padding-top: 6px; }
     .footer-note { text-align: ${area.footerAlign};${area.footerFontPx > 0 ? ` font-size: ${area.footerFontPx}px;` : ''} }
-    .payment-qr-caption { font-size: 1.3em; }
+    .payment-qr-caption { font-size: ${Math.round(area.fontPx * PAY_HEADLINE_SCALE * 10) / 10}px; }
+    .bill-meta, .bill-meta-lines strong { font-size: ${font}; }
     .payment-qr-account { font-size: 1.1em; overflow-wrap: anywhere; }
     .payment-qr { width: ${area.qrSizeMm}mm; height: ${area.qrSizeMm}mm; max-width: 100%; image-rendering: pixelated; }
   `;
@@ -788,6 +810,12 @@ export function getPaperStyles(size: PaperSize, textSize?: PrinterTextSize): str
     @font-face { font-family: 'Sarabun'; src: url('/fonts/Sarabun-Bold.ttf') format('truetype'); font-weight: 700; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     .footer-note { white-space: pre-line; }
+    .bill-meta { display: flex; align-items: center; gap: 8px; margin: 6px 0; color: #000; }
+    .table-box { flex: 0 1 auto; min-width: 3.4em; max-width: 45%; overflow-wrap: anywhere; padding: 2px 6px; border: 1.5px solid #000; border-radius: 6px; text-align: center; line-height: 1.15; }
+    .table-box-label { display: block; }
+    .table-box-number { display: block; font-size: 2em; font-weight: 700; }
+    .bill-meta-lines { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+    .bill-meta-lines strong { font-weight: 700; }
     body { font-family: 'Sarabun', -apple-system, 'Segoe UI', Tahoma, 'Noto Naskh Arabic', 'Noto Sans Bengali', 'Vrinda', 'Bangla Sangam MN', 'Noto Sans Devanagari', 'Nirmala UI', 'Kohinoor Devanagari', 'Devanagari Sangam MN', 'Noto Sans Gurmukhi', 'Raavi', 'Kohinoor Gurmukhi', 'Gurmukhi Sangam MN', 'Noto Sans Telugu', 'Kohinoor Telugu', 'Telugu Sangam MN', 'Noto Sans Tamil', 'Latha', 'Tamil Sangam MN', 'Noto Sans Thai', 'Leelawadee UI', Thonburi, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Hiragino Sans', 'Yu Gothic', 'Meiryo', 'Noto Sans CJK JP', 'Noto Sans JP', 'Helvetica Neue', Arial, sans-serif; font-size: 13px; font-weight: 600; line-height: 1.4; color: #000; }
     body:lang(zh-TW) { font-family: -apple-system, 'Segoe UI', Tahoma, 'Noto Naskh Arabic', 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', 'Noto Sans TC', 'Helvetica Neue', Arial, sans-serif; }
     .bill-container { max-width: 100%; margin: 0 auto; color: #000; }

@@ -324,9 +324,23 @@ async function run() {
       'Tax ID label shows the Iran economic code label in Thai',
       html.includes('รหัสกิจกรรมเศรษฐกิจ:'),
     );
-    assert('Bill number label shows Thai "เลขบิล#"', html.includes('<strong>เลขบิล#</strong>'));
-    assert('Date label shows Thai "วันที่"', html.includes('<strong>วันที่</strong>'));
-    assert('Table label shows Thai "โต๊ะ"', html.includes('<strong>โต๊ะ</strong>'));
+    assert(
+      'Table box label shows Thai "โต๊ะ"',
+      html.includes('<span class="table-box-label">โต๊ะ</span>'),
+    );
+    {
+      const takeawayHtml = generateBillHtml(
+        { ...testIranBill, order: { ...testIranBill.order!, table: undefined } } as Bill,
+        baseIranTenant,
+        { language: 'th' },
+      );
+      assert(
+        'a bill without a table keeps the bill number and date labels',
+        takeawayHtml.includes('<strong>เลขบิล#</strong>') &&
+          takeawayHtml.includes('<strong>วันที่</strong>') &&
+          !takeawayHtml.includes('class="table-box"'),
+      );
+    }
     assert('Customer label shows Thai "ลูกค้า"', html.includes('<strong>ลูกค้า</strong>'));
     assert(
       'Customer No label shows Thai "หมายเลขลูกค้า"',
@@ -338,17 +352,16 @@ async function run() {
         html,
       ) && !html.includes('<th class="text-end">ราคา</th>'),
     );
-    const details = html.slice(
+    const meta = html.slice(
+      html.indexOf('<div class="bill-meta">'),
       html.indexOf('<div class="bill-details">'),
-      html.indexOf('<!-- Items Table -->'),
     );
-    const rowOf = (label: string) =>
-      details.split('<tr>').findIndex((row) => row.startsWith('<td colspan="2"><strong>' + label));
     assert(
-      'bill number, table, then date and time each sit on their own row',
-      rowOf('เลขบิล#') > 0 &&
-        rowOf('โต๊ะ') === rowOf('เลขบิล#') + 1 &&
-        rowOf('วันที่') === rowOf('โต๊ะ') + 1,
+      'a table bill shows the table box, then order number, bill number and date on their own lines',
+      meta.includes('<span class="table-box-number">میز ۱۲ (Table 12)</span>') &&
+        meta.indexOf('<strong dir="ltr">ORD-IR-2026-08</strong>') > 0 &&
+        meta.indexOf('BILL-IR-0089') > meta.indexOf('ORD-IR-2026-08') &&
+        !html.includes('<strong>เลขบิล#</strong>'),
     );
     assert('no PromptPay QR is printed without one', !html.includes('class="payment-qr"'));
     const qrHtml = generateBillHtml(testIranBill, baseIranTenant, {
@@ -443,9 +456,10 @@ async function run() {
         '.payment-qr { width: 40mm; height: 40mm; max-width: 100%; image-rendering: pixelated; }',
       ) &&
         calibratedHtml.includes(
-          '.total-row, .totals-table .total-row td { font-size: 22.9px; font-weight: 700; }',
-        ),
-      'the QR prints square and pixel-sharp, and the grand total scales 15/10.5 with the body',
+          '.total-row, .totals-table .total-row td { font-size: 20.8px; font-weight: 700; }',
+        ) &&
+        calibratedHtml.includes('.payment-qr-caption { font-size: 20.8px; }'),
+      'the QR prints square and pixel-sharp, and the grand total matches the "scan to pay" size',
     );
     strictAssert.ok(
       calibratedHtml.includes('.items-table { table-layout: fixed; }') &&
@@ -669,7 +683,6 @@ async function run() {
     const canonicalTenant = { ...baseIranTenant, currency_display: 'rial' as const };
     const expectedLabels = {
       billNumber: 'เลขบิล#',
-      date: 'วันที่',
       table: 'โต๊ะ',
       customer: 'ลูกค้า',
       customerNo: 'หมายเลขลูกค้า',
@@ -1996,7 +2009,7 @@ async function run() {
         const px = (value: string, expected: number) =>
           Math.abs(Number.parseFloat(value) - expected) < 0.2;
         assert(
-          'Chromium computed styles for 58mm extra_large receipt size items from the calibration default, h1 at 1.3x, total at 15/10.5, weight 700, pure rgb(0, 0, 0) colors, and zero horizontal overflow',
+          'Chromium computed styles for 58mm extra_large receipt size items from the calibration default, h1 and total at 1.3x, weight 700, pure rgb(0, 0, 0) colors, and zero horizontal overflow',
           px(computed.tdFontSize, area.fontPx) &&
             computed.tdFontWeight === '700' &&
             computed.tdColor === 'rgb(0, 0, 0)' &&
@@ -2006,7 +2019,7 @@ async function run() {
             computed.h1Color === 'rgb(0, 0, 0)' &&
             computed.bannerColor === 'rgb(0, 0, 0)' &&
             computed.bannerBorderColor === 'rgb(0, 0, 0)' &&
-            px(computed.totalFontSize, area.fontPx * (15 / 10.5)) &&
+            px(computed.totalFontSize, area.fontPx * 1.3) &&
             computed.totalColor === 'rgb(0, 0, 0)' &&
             computed.billClientWidth > 0 &&
             computed.billScrollWidth <= computed.billClientWidth,
