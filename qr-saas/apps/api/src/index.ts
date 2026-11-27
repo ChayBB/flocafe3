@@ -11,6 +11,7 @@ import { acknowledgeDelivery } from './connector-ack';
 import { kitchenStatuses, recordKitchenStatus } from './connector-kitchen-status';
 import { connectorAuthorizer, issueConnectorToken, revokeInstallation } from './connector-auth';
 import { publishCatalog } from './catalog-sync';
+import { BESTSELLER_STYLES, publishBestsellers } from './menu-bestsellers';
 import { MENU_IMAGE_NAME, menuImages, postgresMenuImageStore } from './menu-images';
 import { postgresBrandingStore, storeBranding } from './store-branding';
 import { AddonGroups, AddonSelection, resolveCatalogAddons, type AddonGroup } from './catalog-addons';
@@ -178,6 +179,20 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
   image:t.Optional(t.String({pattern:MENU_IMAGE_NAME})),
  }),{minItems:1,maxItems:1000}),
 })})
+.post('/api/v1/connectors/bestsellers',async({request,body})=>{
+ const scope=await authorizeConnector(request,'catalog.write');
+ if(!scope)return err(401,'unauthorized');
+ const outcome=await publishBestsellers(sql,scope,body);
+ if(outcome==='invalid')return err(400,'invalid bestsellers');
+ if(outcome==='missing')return err(404,'branch not found');
+ return {count:body.badge?body.items.length:0};
+},{body:t.Object({
+ badge:t.Union([t.Null(),t.Object({
+  style:t.Union(BESTSELLER_STYLES.map((style)=>t.Literal(style))),
+  label_th:t.String({minLength:1,maxLength:60}),label_en:t.String({minLength:1,maxLength:60}),
+ })]),
+ items:t.Array(t.Object({pos_product_id:t.String({minLength:1,maxLength:128}),rank:t.Integer({minimum:1,maximum:10})}),{maxItems:1000}),
+})})
 .get('/api/v1/connectors/guest-settings',async({request})=>{
  const scope=await authorizeConnector(request,'catalog.write');
  if(!scope)return err(401,'unauthorized');
@@ -210,9 +225,9 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
          ))`;
   if(!scope)return secret ? err(401,'invalid session') : err(404,'table not found');
   await enterTenant(tx,{tenantId:scope.tenant_id,branchId:scope.branch_id});
-  const [branch]=await tx`SELECT menu_revision,guest_scroll_percent,store_logo,store_cover,branding_updated_at FROM branches WHERE tenant_id=${scope.tenant_id} AND id=${scope.branch_id} FOR SHARE`;
-  const items=await tx`SELECT id,name,price_satang,price_unit,category,addon_groups,image FROM menu_items WHERE tenant_id=${scope.tenant_id} AND branch_id=${scope.branch_id} AND available=true ORDER BY category,name,id`;
-  return Response.json({items,menu_revision:branch?.menu_revision??null,scroll_percent:branch?.guest_scroll_percent??null,branding:branch?.branding_updated_at?{logo:branch.store_logo,cover:branch.store_cover}:null},{headers:{'Cache-Control':'no-store'}});
+  const [branch]=await tx`SELECT menu_revision,guest_scroll_percent,store_logo,store_cover,branding_updated_at,bestseller_badge FROM branches WHERE tenant_id=${scope.tenant_id} AND id=${scope.branch_id} FOR SHARE`;
+  const items=await tx`SELECT id,name,price_satang,price_unit,category,addon_groups,image,bestseller_rank FROM menu_items WHERE tenant_id=${scope.tenant_id} AND branch_id=${scope.branch_id} AND available=true ORDER BY category,name,id`;
+  return Response.json({items,menu_revision:branch?.menu_revision??null,scroll_percent:branch?.guest_scroll_percent??null,branding:branch?.branding_updated_at?{logo:branch.store_logo,cover:branch.store_cover}:null,bestseller_badge:branch?.bestseller_badge??null},{headers:{'Cache-Control':'no-store'}});
  });
 })
 .post('/api/v1/orders',async({request,body})=>{

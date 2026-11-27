@@ -23,6 +23,7 @@ import { readApprovedCa } from './tls';
 import { syncOwnerMenuChanges } from './owner-menu';
 import { syncOwnerReports } from './owner-report';
 import { syncStoreBranding } from './branding';
+import { syncCloudBestsellers } from './bestsellers';
 
 const STATUS_SYNC_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -142,6 +143,7 @@ export async function processCloudOrderDelivery(config: QrCloudConfig, signal: A
   await syncOwnerMenuChanges(config, signal).catch(() => undefined);
   await syncOwnerReports(config, signal).catch(() => undefined);
   await syncStoreBranding(config, signal).catch(() => undefined);
+  await syncCloudBestsellers(config, signal).catch(() => undefined);
 }
 
 // Cloud bill requests the POS could not take (nothing to bill), reported back on the next sync.

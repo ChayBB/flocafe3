@@ -31,6 +31,7 @@ import {
   readConnectorCapabilities,
 } from '../services/qr-cloud/client';
 import { buildCloudCatalog, uploadCatalogImages } from '../services/qr-cloud/catalog';
+import { markBestsellersUnsynced } from '../services/qr-cloud/bestsellers';
 import {
   acceptCloudOrder,
   CloudOrderError,
@@ -232,6 +233,7 @@ router.post(
       if (published?.revision !== revision || published.count !== items.length) {
         return res.status(502).json({ code: 'invalid_catalog_revision' });
       }
+      markBestsellersUnsynced();
       return res.json({
         revision: published.revision,
         count: published.count,

@@ -10,6 +10,8 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { BestsellerBadgeStyle } from '@shared/bestseller';
+import { BestsellerBadge } from './BestsellerBadge';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { categoryMenuButton, type CategoryMenuProps } from './CategoryMenuButton';
 import toast from 'react-hot-toast';
@@ -393,6 +395,14 @@ interface Props {
   quickFilters?: QuickFilter[];
   /** Scales the speed a touch fling leaves the catalog with; omitted keeps the browser's own scrolling. */
   flingScale?: number;
+  /** Bestseller badge look; ranks come from `ranks` or each product's own `bestseller_rank`. */
+  bestseller?: BestsellerGridBadge | null;
+}
+
+export interface BestsellerGridBadge {
+  style: BestsellerBadgeStyle;
+  label: string;
+  ranks?: Readonly<Record<string, number>>;
 }
 
 export interface QuickFilter {
@@ -430,6 +440,7 @@ export default function ProductGrid({
   flat = false,
   quickFilters = [],
   flingScale,
+  bestseller = null,
   categorySort = 'saved',
   itemSort = 'saved',
   currency,
@@ -718,6 +729,12 @@ export default function ProductGrid({
 
   const renderProductCard = (product: Product) => {
     const inCartQty = cartQuantities.get(product.id) || 0;
+    const stockFlagged =
+      !!product.track_inventory && product.stock_quantity <= (product.low_stock_threshold || 0);
+    const bestsellerBadge =
+      bestseller && !stockFlagged && (bestseller.ranks?.[product.id] ?? product.bestseller_rank) ? (
+        <BestsellerBadge style={bestseller.style} label={bestseller.label} />
+      ) : null;
     return (
       <button
         key={product.id}
@@ -793,8 +810,10 @@ export default function ProductGrid({
                 <TagBadge tag={product.tags[0]} />
               </span>
             )}
+            {bestsellerBadge}
           </div>
         )}
+        {!showProductImages && bestsellerBadge}
 
         <h3
           className={`text-foreground line-clamp-2 leading-snug ${flat ? 'text-[15px] font-normal' : 'font-medium text-sm'}`}

@@ -125,6 +125,7 @@ import { Toggle } from '@/components/settings/Toggle';
 import { SettingsTabShell } from '@/components/settings/SettingsTabShell';
 import { MarketingMembersCard } from '@/components/settings/MarketingMembersCard';
 import { QrMenuSettingsTab } from '@/components/settings/QrMenuSettingsTab';
+import { BestsellerSettingsCard } from '@/components/settings/BestsellerSettingsCard';
 import { CountersSettingsTab } from '@/components/settings/CountersSettingsTab';
 import type { HealthCheckReport } from '@/types/electron';
 import { useTranslations } from 'use-intl';
@@ -5994,6 +5995,9 @@ export default function SettingsPage() {
 
           {/* Kitchen Display — own tab under Operations */}
           <TabsContent value="qr-menu">
+            <div className="w-full max-w-3xl mb-6">
+              <BestsellerSettingsCard />
+            </div>
             <QrMenuSettingsTab
               canConnectDrive={canManageGoogleDrive}
               connectingDrive={connectingGoogleDrive}

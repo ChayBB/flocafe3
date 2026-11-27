@@ -94,6 +94,8 @@ export interface ProductVariant {
 
 export interface Product {
   id: string;
+  /** Rank in the store's bestseller snapshot; only present on menus that show the badge. */
+  bestseller_rank?: number | null;
   category_id: string | null;
   name: string;
   sku: string | null;

@@ -78,7 +78,10 @@ import { createPaymentIdempotencyKey } from '@/lib/payment-idempotency';
 import { generateCartItemId } from '@/lib/cart-identity';
 import { productNeedsCustomizer, scannedVariantNeedsCustomizer } from '@/lib/product-variants';
 import AddonModal from '@/components/pos/AddonModal';
-import ProductGrid, { type QuickFilter } from '@/components/pos/ProductGrid';
+import ProductGrid, {
+  type BestsellerGridBadge,
+  type QuickFilter,
+} from '@/components/pos/ProductGrid';
 import { hasTag } from '@/components/pos/DietaryBadge';
 import type { PosCategorySort, PosItemSort } from '@/lib/pos-sort';
 import { tenantCan } from '@/lib/permissions';
@@ -97,6 +100,7 @@ import { kdsItemLine } from '@/lib/item-options-note';
 import { blockLongPressMenu } from '@/lib/block-long-press-menu';
 import { lockPageZoom } from '@/lib/lock-page-zoom';
 import { pickMenuLocale } from '@shared/menu-translations';
+import { bestsellerLabel, type BestsellerBadgeConfig } from '@shared/bestseller';
 import {
   guestMenuLocaleOptions,
   localizeMenu,
@@ -624,6 +628,13 @@ export default function ServerStandalonePage() {
   }, [products]);
   // Best sellers of the last 30 days; staff only, so a guest at a QR table sees no popular filter.
   const [popularIds, setPopularIds] = useState<string[] | null>(null);
+  const [guestBestsellerBadge, setGuestBestsellerBadge] = useState<BestsellerBadgeConfig | null>(
+    null,
+  );
+  const [staffBestsellers, setStaffBestsellers] = useState<{
+    badge: BestsellerBadgeConfig;
+    ranks: Record<string, number>;
+  } | null>(null);
   const [tables, setTables] = useState<Table[]>([]);
   const [tablesLoaded, setTablesLoaded] = useState(false);
   const staffTables = ownedOrAllTables(tables, user?.id, staffAreaOnly);
@@ -1278,6 +1289,10 @@ export default function ServerStandalonePage() {
       .get('/api/products/popular', { params: { limit: 50 } })
       .then((res) => !cancelled && setPopularIds(res.data.product_ids || []))
       .catch(() => !cancelled && setPopularIds(null));
+    api
+      .get('/api/bestseller/badges')
+      .then((res) => !cancelled && setStaffBestsellers(res.data?.badge ? res.data : null))
+      .catch(() => !cancelled && setStaffBestsellers(null));
     return () => {
       cancelled = true;
     };
@@ -1457,6 +1472,7 @@ export default function ServerStandalonePage() {
         setTablesLoaded(true);
         setCategories(menuRes.data.categories || []);
         setProducts(menuRes.data.products || []);
+        setGuestBestsellerBadge(menuRes.data.bestseller_badge ?? null);
         selectedTableIdRef.current = table.id;
         setSelectedTableId(table.id);
         orderLoadedTableIdRef.current = table.id;
@@ -2479,6 +2495,18 @@ export default function ServerStandalonePage() {
   useReloadOnNewBuild('/api/server-app/info', draft.length === 0 && !sending);
 
   const guestMode = !user && !!guestTable && !showLogin;
+  const bestsellerGrid: BestsellerGridBadge | null = guestMode
+    ? guestBestsellerBadge && {
+        style: guestBestsellerBadge.style,
+        label: bestsellerLabel(guestBestsellerBadge, menuLocale || language),
+      }
+    : user && staffBestsellers
+      ? {
+          style: staffBestsellers.badge.style,
+          label: bestsellerLabel(staffBestsellers.badge, language),
+          ranks: staffBestsellers.ranks,
+        }
+      : null;
   // Customers ordering from a table QR always see the day theme; staff pick theirs on this device.
   const customerFacing = !user;
   const [staffDark, setStaffDark] = useState(() => readStaffDark());
@@ -3402,6 +3430,7 @@ export default function ServerStandalonePage() {
               gridClassName="grid-cols-2"
               searchPlaceholder={t('searchMenu')}
               quickFilters={shownQuickFilters}
+              bestseller={bestsellerGrid}
               scrollSpy
               flat
             />

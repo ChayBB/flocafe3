@@ -7,6 +7,7 @@ export interface CloudMenuItem {
   price_satang: number;
   price_unit?: 'kg' | null;
   image?: string;
+  bestseller_rank?: number | null;
   addon_groups?: {
     name: string;
     kitchen_price?: true;
@@ -103,9 +104,13 @@ export function presentCloudMenu(items: CloudMenuItem[], snapshot?: PosMenuPrese
     const image = cloudImage ? `/api/v1/menu-images/${cloudImage}` : presentation?.image;
     if (image) images.set(id, image);
     orderItemIds.set(id, base.id);
+    const bestsellerRank = lines.find((item) =>
+      Number.isInteger(item.bestseller_rank),
+    )?.bestseller_rank;
     products.push({
       id,
       name,
+      ...(bestsellerRank ? { bestseller_rank: bestsellerRank } : {}),
       category_id: categoryId,
       price: base.price_satang / 100,
       price_unit: base.price_unit ?? null,

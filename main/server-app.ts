@@ -74,6 +74,7 @@ import {
 } from './lib/guest-order';
 import { guestMenu } from './lib/guest-menu-cache';
 import { attachMenuTranslations, menuLanguageSettings } from './services/menu-translations';
+import { attachBestsellers } from './services/bestseller';
 import {
   effectivePermissionRevision,
   hasPermission,
@@ -1053,10 +1054,14 @@ export function startServerApp(): Promise<void> {
             ]),
           );
           if (categories.status >= 400 || products.status >= 400) return null;
-          return attachMenuTranslations(getDatabase(), {
-            categories: categories.data?.categories ?? [],
-            products: (products.data?.products ?? []).map(sanitizeGuestProduct),
-          });
+          const db = getDatabase();
+          return attachBestsellers(
+            db,
+            attachMenuTranslations(db, {
+              categories: categories.data?.categories ?? [],
+              products: (products.data?.products ?? []).map(sanitizeGuestProduct),
+            }),
+          );
         });
         if (!menu) return res.status(502).json({ error: 'Could not load the menu' });
         await sendCachedJson(req, res, menu);
@@ -1155,6 +1160,9 @@ export function startServerApp(): Promise<void> {
     );
     app.get('/api/products/popular', serverAppApiRateLimit, requireServerAppAuth, (req, res) =>
       forwardToMainApi(req, res, '/products/popular'),
+    );
+    app.get('/api/bestseller/badges', serverAppApiRateLimit, requireServerAppAuth, (req, res) =>
+      forwardToMainApi(req, res, '/bestseller/badges'),
     );
     app.get('/api/products/:id/image', assetRateLimit, (req, res) => {
       if (!isServerAppEnabled()) return res.status(404).json({ error: 'Not found' });

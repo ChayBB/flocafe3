@@ -12,6 +12,7 @@ import { SHUTDOWN_TIMEOUT_MS } from './shutdown';
 import { resolveContainedPath } from './lib/path-containment';
 import { serializeMerchantTemplatePayload, validateMerchantTemplateText } from '../shared/print';
 import { ROLE_KEYS } from '../shared/role-permissions';
+import { BESTSELLER_SETTINGS_KEY, DEFAULT_BESTSELLER_SETTINGS } from '../shared/bestseller';
 import {
   businessDateForInstant,
   dateTimeFormat,
@@ -10755,6 +10756,36 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
         | { value?: string }
         | undefined;
       if (language?.value) insertSettingIfMissing('menu_base_locale', language.value);
+    },
+  },
+  {
+    version: 152,
+    name: 'add_bestseller_rankings',
+    up: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS bestseller_runs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          trigger TEXT NOT NULL CHECK (trigger IN ('scheduled', 'startup', 'manual', 'settings')),
+          actor_user_id TEXT,
+          status TEXT NOT NULL CHECK (status IN ('running', 'success', 'failed')),
+          window_start_date TEXT,
+          window_end_date TEXT,
+          settings_json TEXT NOT NULL,
+          ranked_count INTEGER,
+          error TEXT,
+          started_at TEXT NOT NULL,
+          finished_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS bestseller_rankings (
+          run_id INTEGER NOT NULL REFERENCES bestseller_runs(id) ON DELETE CASCADE,
+          product_id TEXT NOT NULL,
+          category_id TEXT,
+          rank INTEGER NOT NULL,
+          net_quantity REAL NOT NULL,
+          PRIMARY KEY (run_id, product_id)
+        );
+      `);
+      insertSettingIfMissing(BESTSELLER_SETTINGS_KEY, JSON.stringify(DEFAULT_BESTSELLER_SETTINGS));
     },
   },
 ];

@@ -30,6 +30,7 @@ import { useConfirm } from '@/hooks/use-confirm';
 import { Drawer, DrawerContent, DrawerTrigger } from '@/components/ui/drawer';
 
 import ProductGrid from '@/components/pos/ProductGrid';
+import { bestsellerLabel, type BestsellerBadgeConfig } from '@shared/bestseller';
 import CartPanel from '@/components/pos/CartPanel';
 import AddonModal from '@/components/pos/AddonModal';
 import CustomerSearch from '@/components/pos/CustomerSearch';
@@ -302,6 +303,21 @@ export default function POSPage() {
   const { categorySort, itemSort } = usePosSortPreference();
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const uiLanguage = usePosSettingsStore((s) => s.language);
+  const [bestsellers, setBestsellers] = useState<{
+    badge: BestsellerBadgeConfig;
+    ranks: Record<string, number>;
+  } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get('/bestseller/badges')
+      .then(({ data }) => !cancelled && setBestsellers(data?.badge ? data : null))
+      .catch(() => !cancelled && setBestsellers(null));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [tables, setTables] = useState<Table[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -4010,6 +4026,13 @@ export default function POSPage() {
             categorySort={categorySort}
             itemSort={itemSort}
             collapseCategories
+            bestseller={
+              bestsellers && {
+                style: bestsellers.badge.style,
+                label: bestsellerLabel(bestsellers.badge, uiLanguage),
+                ranks: bestsellers.ranks,
+              }
+            }
           />
         </div>
 

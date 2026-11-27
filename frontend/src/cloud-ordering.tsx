@@ -33,6 +33,11 @@ import { kdsItemLine } from '@/lib/item-options-note';
 import { buildMenuQuickFilters } from '@/lib/menu-quick-filters';
 import type { Addon, Product, ProductVariant } from '@/lib/types';
 import { LANGUAGES, isLanguage, type Language } from '@/lib/i18n/languages';
+import {
+  BESTSELLER_BADGE_STYLES,
+  bestsellerLabel,
+  type BestsellerBadgeConfig,
+} from '@shared/bestseller';
 import messages from '@/lib/i18n/messages/th.json';
 
 interface Line {
@@ -172,6 +177,7 @@ async function readMenu(response: Response): Promise<{
   revision?: string;
   scrollPercent: number;
   branding?: Branding;
+  bestsellerBadge: BestsellerBadgeConfig | null;
 }> {
   if (!response.ok) throw new Error('โหลดเมนูไม่สำเร็จ กรุณาลองอีกครั้ง');
   const data = await response.json();
@@ -200,6 +206,25 @@ async function readMenu(response: Response): Promise<{
         ? (data.scroll_percent as number)
         : DEFAULT_SCROLL_PERCENT,
     branding: cloudBranding(data.branding),
+    bestsellerBadge: cloudBestsellerBadge(data.bestseller_badge),
+  };
+}
+
+/** The badge look the POS pushed; anything malformed hides the badge instead of failing the menu. */
+function cloudBestsellerBadge(value: unknown): BestsellerBadgeConfig | null {
+  if (!value || typeof value !== 'object') return null;
+  const { style, label_th, label_en } = value as Record<string, unknown>;
+  if (
+    !(BESTSELLER_BADGE_STYLES as readonly unknown[]).includes(style) ||
+    typeof label_th !== 'string' ||
+    typeof label_en !== 'string'
+  )
+    return null;
+  return {
+    style: style as BestsellerBadgeConfig['style'],
+    position: 'top_left',
+    label_th: label_th.slice(0, 60),
+    label_en: label_en.slice(0, 60),
   };
 }
 
@@ -278,6 +303,7 @@ function Ordering({
   const [snapshot, setSnapshot] = useState<PosMenuPresentation>();
   const [bakedBranding, setBakedBranding] = useState<Branding>({});
   const [liveBranding, setLiveBranding] = useState<Branding>();
+  const [bestsellerBadge, setBestsellerBadge] = useState<BestsellerBadgeConfig | null>(null);
   const branding = liveBranding ?? bakedBranding;
   const [tableName, setTableName] = useState('');
   const [qrOpen, setQrOpen] = useState(false);
@@ -340,6 +366,7 @@ function Ordering({
         setMenu(data.items);
         setScrollPercent(data.scrollPercent);
         if (data.branding) setLiveBranding(data.branding);
+        setBestsellerBadge(data.bestsellerBadge);
         setReady(true);
         setExpired(true);
         setCanReload(true);
@@ -383,6 +410,7 @@ function Ordering({
       setMenu(data.items);
       setScrollPercent(data.scrollPercent);
       if (data.branding) setLiveBranding(data.branding);
+      setBestsellerBadge(data.bestsellerBadge);
       setReady(true);
       setCanReload(false);
       setExpired(false);
@@ -845,6 +873,12 @@ function Ordering({
               searchPlaceholder={t('searchMenu')}
               flat
               flingScale={scrollPercent / 100}
+              bestseller={
+                bestsellerBadge && {
+                  style: bestsellerBadge.style,
+                  label: bestsellerLabel(bestsellerBadge, language),
+                }
+              }
               scrollSpy
               disabled={disabled}
               onProductClick={(product, quantity) => {

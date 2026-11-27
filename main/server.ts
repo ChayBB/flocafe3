@@ -32,6 +32,7 @@ import {
 import { initFromDb as initWhatsAppFromDb } from './services/whatsapp';
 import { startScheduledOrderSweep, stopScheduledOrderSweep } from './services/scheduled-orders';
 import { startTableOwnerRotation, stopTableOwnerRotation } from './services/table-owner-rotation';
+import { startBestsellerScheduler, stopBestsellerScheduler } from './services/bestseller';
 import { postHogApiFailureMiddleware, apiSlowRequestMiddleware } from './services/posthog';
 import { API_JSON_BODY_LIMIT } from './http-limits';
 import { buildCspHeader } from './csp';
@@ -430,6 +431,7 @@ export function startServer(): Promise<void> {
 
         startScheduledOrderSweep();
         startTableOwnerRotation();
+        startBestsellerScheduler();
 
         resolve();
       };
@@ -468,6 +470,7 @@ export function stopServer(): Promise<void> {
   stopping = true;
   stopScheduledOrderSweep();
   stopTableOwnerRotation();
+  stopBestsellerScheduler();
   const rejectStart = startReject;
   startReject = null;
   rejectStart?.(createShutdownCancellationError('Main server'));

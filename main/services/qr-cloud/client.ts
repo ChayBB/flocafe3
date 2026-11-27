@@ -380,6 +380,18 @@ export function connectorBranding(
   return requestConnectorJson(options, '/api/v1/connectors/branding', JSON.stringify(body));
 }
 
+export interface ConnectorBestsellersBody {
+  badge: { style: string; label_th: string; label_en: string } | null;
+  items: { pos_product_id: string; rank: number }[];
+}
+
+export function connectorBestsellers(
+  options: FetchEventsOptions,
+  body: ConnectorBestsellersBody,
+): Promise<unknown> {
+  return requestConnectorJson(options, '/api/v1/connectors/bestsellers', JSON.stringify(body));
+}
+
 export function connectorCatalog(
   options: FetchEventsOptions,
   catalog?: {
