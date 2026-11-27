@@ -4899,6 +4899,7 @@ export function printerHeadInfo(printer: any): {
   profileId: string;
   profileLabel: string;
   raster: boolean;
+  cutMode: PrinterCutMode;
 } {
   const base = resolveUncalibratedPrinterContext(printer);
   const dpm = dotsPerMm(base.capabilities);
@@ -4910,6 +4911,7 @@ export function printerHeadInfo(printer: any): {
     profileId: base.profile.id,
     profileLabel: `${base.profile.make} ${base.profile.model}`,
     raster: rasterCapabilityEnabled(base.capabilities),
+    cutMode: base.profile.cutMode,
   };
 }
 

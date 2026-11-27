@@ -1,12 +1,19 @@
 /**
- * Per-printer paper calibration: margins, whole-page shift, content alignment, and the feed
- * before the cut. Pure helpers shared by the backend renderers and the settings UI.
+ * Per-printer paper calibration: margins, whole-page shift, content alignment, and paper feed
+ * and cut. Pure helpers shared by the backend renderers and the settings UI.
  */
 
 export const PRINTER_PAPER_CALIBRATION_SETTING = 'printer_paper_calibration';
 
 export const PAPER_CONTENT_ALIGNMENTS = ['left', 'center', 'right'] as const;
 export type PaperContentAlign = (typeof PAPER_CONTENT_ALIGNMENTS)[number];
+
+export const PAPER_CUT_FEED_MODES = ['default', 'custom'] as const;
+export type PaperCutFeedMode = (typeof PAPER_CUT_FEED_MODES)[number];
+
+/** 'profile' keeps the cut the printer profile sends. */
+export const PAPER_CUT_MODES = ['profile', 'full', 'partial'] as const;
+export type PaperCutMode = (typeof PAPER_CUT_MODES)[number];
 
 export interface PrinterPaperCalibration {
   leftMarginMm: number;
@@ -15,12 +22,19 @@ export interface PrinterPaperCalibration {
   bottomMarginMm: number;
   /** Whole-page horizontal shift in mm; negative moves left. */
   offsetMm: number;
-  /** Paper fed before the cut in mm; 0 keeps the printer's usual feed. */
+  /** Paper fed before the cut when cutFeedMode is 'custom'; 0 there means no feed at all. */
   cutFeedMm: number;
+  /** 'default' keeps the printer's usual feed before the cut. */
+  cutFeedMode: PaperCutFeedMode;
+  feedAfterCutMm: number;
+  autoCut: boolean;
+  cutMode: PaperCutMode;
   align: PaperContentAlign;
 }
 
-type NumericField = Exclude<keyof PrinterPaperCalibration, 'align'>;
+type NumericField = {
+  [K in keyof PrinterPaperCalibration]: PrinterPaperCalibration[K] extends number ? K : never;
+}[keyof PrinterPaperCalibration];
 
 export const PAPER_CALIBRATION_STEP_MM = 0.5;
 
@@ -31,6 +45,7 @@ export const PAPER_CALIBRATION_SPECS: Record<NumericField, { min: number; max: n
   bottomMarginMm: { min: 0, max: 10 },
   offsetMm: { min: -10, max: 10 },
   cutFeedMm: { min: 0, max: 20 },
+  feedAfterCutMm: { min: 0, max: 20 },
 };
 
 export const PAPER_CALIBRATION_NUMERIC_FIELDS = Object.keys(
@@ -44,6 +59,10 @@ export const DEFAULT_PRINTER_PAPER_CALIBRATION: PrinterPaperCalibration = {
   bottomMarginMm: 0,
   offsetMm: 0,
   cutFeedMm: 0,
+  cutFeedMode: 'default',
+  feedAfterCutMm: 0,
+  autoCut: true,
+  cutMode: 'profile',
   align: 'center',
 };
 
@@ -72,6 +91,16 @@ export function normalizePrinterPaperCalibration(value: unknown): PrinterPaperCa
   result.align = (PAPER_CONTENT_ALIGNMENTS as readonly unknown[]).includes(source.align)
     ? (source.align as PaperContentAlign)
     : 'center';
+  // Older entries have no mode: a positive cut feed was the only way to ask for a custom one.
+  result.cutFeedMode = (PAPER_CUT_FEED_MODES as readonly unknown[]).includes(source.cutFeedMode)
+    ? (source.cutFeedMode as PaperCutFeedMode)
+    : result.cutFeedMm > 0
+      ? 'custom'
+      : 'default';
+  result.autoCut = typeof source.autoCut === 'boolean' ? source.autoCut : true;
+  result.cutMode = (PAPER_CUT_MODES as readonly unknown[]).includes(source.cutMode)
+    ? (source.cutMode as PaperCutMode)
+    : 'profile';
   return result;
 }
 
@@ -94,13 +123,31 @@ export function printerPaperCalibrationError(value: unknown): string | null {
   ) {
     return 'align must be left, center, or right';
   }
+  if (
+    source.cutFeedMode !== undefined &&
+    !(PAPER_CUT_FEED_MODES as readonly unknown[]).includes(source.cutFeedMode)
+  ) {
+    return 'cutFeedMode must be default or custom';
+  }
+  if (source.autoCut !== undefined && typeof source.autoCut !== 'boolean') {
+    return 'autoCut must be a boolean';
+  }
+  if (
+    source.cutMode !== undefined &&
+    !(PAPER_CUT_MODES as readonly unknown[]).includes(source.cutMode)
+  ) {
+    return 'cutMode must be profile, full, or partial';
+  }
   return null;
 }
 
 export function isDefaultPaperCalibration(calibration: PrinterPaperCalibration): boolean {
   return (
     PAPER_CALIBRATION_NUMERIC_FIELDS.every((field) => calibration[field] === 0) &&
-    calibration.align === 'center'
+    calibration.align === 'center' &&
+    calibration.cutFeedMode === 'default' &&
+    calibration.autoCut &&
+    calibration.cutMode === 'profile'
   );
 }
 
@@ -214,6 +261,20 @@ function cutLength(data: Uint8Array, at: number): number {
   return mode === 0x41 || mode === 0x42 || mode === 0x61 || mode === 0x62 ? 4 : 3;
 }
 
+/**
+ * The cut to send in place of the one at `at`: the profile's own bytes, or the same cut function
+ * switched to a full or partial cut, keeping any feed amount it carries.
+ */
+function cutBytes(data: Uint8Array, at: number, length: number, mode: PaperCutMode): number[] {
+  if (mode === 'profile') return Array.from(data.subarray(at, at + length));
+  const full = mode === 'full';
+  if (length === 4) {
+    const family = data[at + 2] >= 0x61 ? 0x61 : 0x41;
+    return [GS, 0x56, family + (full ? 0 : 1), data[at + 3]];
+  }
+  return full ? [GS, 0x56, 0x00] : [GS, 0x56, 0x42, 0x00];
+}
+
 /** Bytes taken by an image or 2D-code command starting at `at`, so its payload is never scanned. */
 function binaryCommandLength(data: Uint8Array, at: number): number {
   const a = data[at];
@@ -241,9 +302,11 @@ function hasLaterCut(data: Uint8Array): boolean {
 }
 
 /**
- * Adds the top margin at the start of each ticket, the bottom margin after its content, and
- * replaces the usual ESC d feed before each cut with the calibrated cut feed. Uses ESC J only, so
- * no negative or out-of-range value ever reaches the printer.
+ * Adds the top margin at the start of each ticket and the bottom margin once after its content,
+ * then the feed and cut: a custom feed replaces the usual ESC d before the cut (0 mm feeds
+ * nothing), the cut can be switched off or changed between full and partial, and an optional
+ * feed follows it. Image and 2D-code payloads such as the bill QR are copied untouched. Uses
+ * ESC J only, so no negative or out-of-range value ever reaches the printer.
  */
 export function applyPaperFeeds(
   data: Uint8Array,
@@ -252,8 +315,15 @@ export function applyPaperFeeds(
 ): Uint8Array {
   const top = feedDots(mmToDots(calibration.topMarginMm, dotsPerMm));
   const bottom = feedDots(mmToDots(calibration.bottomMarginMm, dotsPerMm));
-  const cutFeed = feedDots(mmToDots(calibration.cutFeedMm, dotsPerMm));
-  if (top.length === 0 && bottom.length === 0 && cutFeed.length === 0) return data;
+  const customFeed = calibration.cutFeedMode === 'custom';
+  const cutFeed = customFeed ? feedDots(mmToDots(calibration.cutFeedMm, dotsPerMm)) : [];
+  const afterCut = calibration.autoCut
+    ? feedDots(mmToDots(calibration.feedAfterCutMm, dotsPerMm))
+    : [];
+  const changesCut = !calibration.autoCut || calibration.cutMode !== 'profile';
+  if (!top.length && !bottom.length && !customFeed && !afterCut.length && !changesCut) {
+    return data;
+  }
   const out: number[] = [];
   let start = 0;
   if (data.length >= 2 && data[0] === ESC && data[1] === 0x40) {
@@ -270,9 +340,9 @@ export function applyPaperFeeds(
       continue;
     }
     if (data[i] === GS && data[i + 1] === 0x56 && i + 2 < data.length) {
-      const length = cutLength(data, i);
+      const length = Math.min(cutLength(data, i), data.length - i);
       if (
-        cutFeed.length > 0 &&
+        customFeed &&
         out.length >= 3 &&
         out[out.length - 3] === ESC &&
         out[out.length - 2] === 0x64
@@ -280,7 +350,9 @@ export function applyPaperFeeds(
         out.length -= 3;
       }
       out.push(...bottom, ...cutFeed);
-      for (let j = 0; j < length && i + j < data.length; j += 1) out.push(data[i + j]);
+      if (calibration.autoCut) {
+        out.push(...cutBytes(data, i, length, calibration.cutMode), ...afterCut);
+      }
       i += length - 1;
       sawCut = true;
       const rest = data.subarray(i + 1);

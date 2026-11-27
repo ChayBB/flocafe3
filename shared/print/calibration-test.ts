@@ -186,10 +186,12 @@ export function buildCalibrationTestLines(input: CalibrationTestInput): string[]
     valueRow('Offset', mm(calibration.offsetMm), columns),
     valueRow('Alignment', calibration.align, columns),
     valueRow(
-      'Cut feed',
-      calibration.cutFeedMm > 0 ? mm(calibration.cutFeedMm) : 'default',
+      'Feed before cut',
+      calibration.cutFeedMode === 'custom' ? mm(calibration.cutFeedMm) : 'default',
       columns,
     ),
+    valueRow('Feed after cut', mm(calibration.feedAfterCutMm), columns),
+    valueRow('Cut', calibration.autoCut ? calibration.cutMode : 'off', columns),
     valueRow(
       'Blank left / right',
       `${mm(layout.leftDots / dotsPerMm)} / ${mm(layout.rightDots / dotsPerMm)}`,

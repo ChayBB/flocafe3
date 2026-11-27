@@ -108,15 +108,29 @@ id), so changing one printer never moves another. It has these controls:
 | Control | Range | Effect |
 | --- | --- | --- |
 | Left / Right margin | 0-10 mm | Blank paper kept on each side of the head |
-| Top / Bottom margin | 0-10 mm | Paper fed before the first line and after the last line |
+| Top margin | 0-10 mm | Paper fed before the first line of each ticket |
 | Shift whole page | -10 to +10 mm | Moves text, logo, QR code, rules, and totals together |
-| Feed before cut | 0-20 mm | Replaces the usual feed before the cut; 0 keeps it |
 | Content alignment | Left / Centre / Right | Places narrower content inside the print area |
+
+The **Paper feed and cut** group in the same card sets the end of each ticket:
+
+| Control | Range | Effect |
+| --- | --- | --- |
+| Bottom margin | 0-10 mm | Paper fed once after the last line, before the feed and cut |
+| Feed before cut | Default, or Custom 0-20 mm | Default keeps the printer's usual feed; Custom replaces it, and Custom 0 mm feeds nothing |
+| Feed after cut | 0-20 mm | Paper fed after the cut; off while auto cut is off |
+| Auto cut | On / Off | Off sends no cut; the usual or custom feed still runs |
+| Cut mode | Full / Partial | Switches the cut command; until chosen, the profile's cut is used |
 
 All values step by 0.5 mm. FloCafe converts millimetres to dots as `round(mm x DPI / 25.4)`. It
 applies the horizontal values once, when it resolves the printer context: it pads images with blank
 dots and indents text. It never sends a negative value to the printer, and it stops a shift at the
-edge of the head. The vertical values use `ESC J` feeds when the job is sent. The store-wide bill
+edge of the head. The vertical values use `ESC J` feeds when the job is sent; a custom feed
+removes the renderer's `ESC d` before the cut, so the two never add up. Image and QR payloads,
+including the QR quiet zone, pass through unchanged. Calibrations saved before the feed modes
+existed read a positive feed as Custom and 0 as Default. The live preview draws the bottom margin,
+both feeds, and the cut as a dashed line at 3 px per mm. Less than 10 mm before the cut shows a
+warning to confirm with a test print. The store-wide bill
 offset applies only until the printer has its own calibration. The bill logo offset still moves only
 the logo.
 
@@ -124,7 +138,8 @@ the logo.
 values on screen. It uses those values even before you save them. **Print preview** shows the same
 page at actual size. The test creates no bill, order, or payment. The calibration applies to
 ESC/POS jobs over USB and the network. WebUSB and browser-print jobs keep the store-wide bill
-settings.
+settings, and the feed and cut controls are disabled for them: the browser route follows the
+Windows printer driver's feed and cut settings.
 
 ## Browser (Windows) printing calibration
 

@@ -700,6 +700,7 @@ export function PrinterCalibrationCard({
             columns={columns}
             legacyOffsetMm={calibration.offsetMm}
             editable={calibrationEditable}
+            printMethod={printMethod}
           />
 
           <div
