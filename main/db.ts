@@ -10662,6 +10662,23 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       `);
     },
   },
+  {
+    version: 149,
+    name: 'add_table_staff_plan_assignment_mode',
+    up: () => {
+      const planColumns = getColumns(db, 'table_staff_plans');
+      if (!planColumns.includes('assignment_mode')) {
+        db.exec(
+          "ALTER TABLE table_staff_plans ADD COLUMN assignment_mode TEXT DEFAULT NULL CHECK (assignment_mode IS NULL OR assignment_mode IN ('manual', 'staff_managed', 'rotate_daily', 'shuffle_interval'))",
+        );
+      }
+      if (!planColumns.includes('shuffle_days')) {
+        db.exec(
+          'ALTER TABLE table_staff_plans ADD COLUMN shuffle_days INTEGER DEFAULT NULL CHECK (shuffle_days IS NULL OR shuffle_days BETWEEN 1 AND 365)',
+        );
+      }
+    },
+  },
 ];
 
 const LEGACY_LOCAL_MIGRATIONS: typeof MIGRATIONS = [

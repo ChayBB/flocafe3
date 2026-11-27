@@ -319,6 +319,72 @@ async function main() {
     });
     assertEqualOrThrow(refused.status, 403, 'only managers apply plans');
 
+    const modeOf = () =>
+      db.prepare("SELECT value FROM settings WHERE key = 'table_owner_assignment_mode'").get()
+        ?.value;
+    const daysOf = () =>
+      db.prepare("SELECT value FROM settings WHERE key = 'table_owner_shuffle_days'").get()?.value;
+    assertOrThrow(
+      !validatePlanInput({ name: 'M', assignment_mode: 'sometimes' }).ok,
+      'an unknown assignment mode is refused',
+    );
+    assertOrThrow(
+      !validatePlanInput({ name: 'M', assignment_mode: 'shuffle_interval', shuffle_days: 0 }).ok,
+      'shuffling needs 1-365 days',
+    );
+    const staffPlan = await call('', 'POST', { name: 'Self', assignment_mode: 'staff_managed' });
+    assertEqualOrThrow(staffPlan.status, 201, 'a plan saves its assignment mode');
+    const savedStaffPlan = staffPlan.data.plans.find(
+      (plan: any) => plan.id === staffPlan.data.plan_id,
+    );
+    assertEqualOrThrow(savedStaffPlan.assignment_mode, 'staff_managed', 'the plan lists its mode');
+    assertEqualOrThrow(savedStaffPlan.shuffle_days, null, 'only shuffling keeps days');
+    await call(`/${savedStaffPlan.id}/apply`, 'POST');
+    assertEqualOrThrow(modeOf(), 'staff_managed', 'applying a staff-managed plan switches mode');
+
+    const shufflePlan = await call('', 'POST', {
+      name: 'Mix',
+      assignment_mode: 'shuffle_interval',
+      shuffle_days: 3,
+    });
+    const shuffleId = shufflePlan.data.plan_id;
+    const shuffleDup = await call(`/${shuffleId}/duplicate`, 'POST');
+    assertEqualOrThrow(
+      shuffleDup.data.plans.find((plan: any) => plan.id === shuffleDup.data.plan_id)
+        ?.assignment_mode,
+      'shuffle_interval',
+      'a copied plan keeps its mode',
+    );
+    attend(['s1', 's2', 's3']);
+    await call(`/${shuffleId}/apply`, 'POST');
+    assertEqualOrThrow(modeOf(), 'shuffle_interval', 'applying a shuffle plan turns shuffling on');
+    assertEqualOrThrow(daysOf(), '3', 'the plan sets how many days between shuffles');
+    const shuffledOwners = new Set(
+      Object.values(rows(db))
+        .filter((row) => row.is_active === 1)
+        .map((row) => row.owner_user_id),
+    );
+    assertOrThrow(
+      [...shuffledOwners].every((id) => id && ['s1', 's2', 's3'].includes(id)),
+      'the shuffle plan gives every open table a working person',
+    );
+
+    const legacyApply = await call(`/${planA.id}/apply`, 'POST');
+    assertEqualOrThrow(legacyApply.status, 200, 'a plan without a mode still applies');
+    assertEqualOrThrow(modeOf(), 'manual', 'a plan without a mode stops automatic rotation');
+
+    const edited = await call(`/${planA.id}`, 'PUT', {
+      name: planA.name,
+      staff_min: 3,
+      staff_max: 3,
+      assignment_mode: 'rotate_daily',
+    });
+    assertEqualOrThrow(
+      edited.data.plans.find((plan: any) => plan.id === planA.id)?.assignment_mode,
+      'rotate_daily',
+      'editing a plan changes its mode',
+    );
+
     console.log('\n✅ All staff plan tests passed');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

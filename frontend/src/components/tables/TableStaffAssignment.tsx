@@ -812,6 +812,8 @@ export default function TableStaffAssignment() {
       </div>
       <div className="flex w-full min-w-0 flex-1 flex-col gap-6">
         <TableStaffPlans<StaffRoster>
+          currentMode={saved.mode}
+          currentShuffleDays={saved.shuffle_days}
           attendanceKey={`${roster.business_date}:${roster.staff
             .filter((member) => member.present)
             .map((member) => member.id)

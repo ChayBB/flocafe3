@@ -4,12 +4,15 @@ import { currentBusinessDate } from './attendance';
 import {
   activeTablesInOrder,
   readTableOwnerAssignmentSettings,
+  isValidShuffleDays,
   readTableStaffRoster,
   setTableStaff,
+  TABLE_OWNER_ASSIGNMENT_MODES,
   updateTableOwnerAssignmentSettings,
   zoneRuns,
   type ActiveTable,
   type TableAssignmentChange,
+  type TableOwnerAssignmentMode,
 } from './table-owner-rotation';
 
 type Db = ReturnType<typeof getDatabase>;
@@ -27,6 +30,8 @@ interface PlanRow {
   staff_max: number | null;
   condition_note: string | null;
   auto_assign: number;
+  assignment_mode: TableOwnerAssignmentMode | null;
+  shuffle_days: number | null;
   sort_order: number;
   updated_at: string;
 }
@@ -46,6 +51,9 @@ export interface TableStaffPlan {
   staff_max: number | null;
   condition_note: string | null;
   auto_assign: boolean;
+  /** The staff assignment mode applying this plan switches to; null keeps the legacy behaviour. */
+  assignment_mode: TableOwnerAssignmentMode | null;
+  shuffle_days: number | null;
   sort_order: number;
   updated_at: string;
   table_count: number;
@@ -59,6 +67,8 @@ export interface TableStaffPlanInput {
   staff_max: number | null;
   condition_note: string | null;
   auto_assign: boolean;
+  assignment_mode: TableOwnerAssignmentMode | null;
+  shuffle_days: number | null;
 }
 
 export type PlanInputValidation =
@@ -96,6 +106,14 @@ export function validatePlanInput(body: unknown): PlanInputValidation {
   if (input.auto_assign !== undefined && typeof input.auto_assign !== 'boolean') {
     return { ok: false, code: 'PLAN_AUTO_INVALID', error: 'auto_assign must be a boolean' };
   }
+  const mode = input.assignment_mode ?? null;
+  if (mode !== null && !(TABLE_OWNER_ASSIGNMENT_MODES as readonly unknown[]).includes(mode)) {
+    return { ok: false, code: 'PLAN_MODE_INVALID', error: 'Unknown assignment_mode' };
+  }
+  const shuffleDays = mode === 'shuffle_interval' ? (input.shuffle_days ?? null) : null;
+  if (mode === 'shuffle_interval' && !isValidShuffleDays(shuffleDays)) {
+    return { ok: false, code: 'PLAN_SHUFFLE_DAYS_INVALID', error: 'shuffle_days must be 1-365' };
+  }
   return {
     ok: true,
     name,
@@ -103,6 +121,8 @@ export function validatePlanInput(body: unknown): PlanInputValidation {
     staff_max: staffMax,
     condition_note: note || null,
     auto_assign: input.auto_assign === true,
+    assignment_mode: mode as TableOwnerAssignmentMode | null,
+    shuffle_days: shuffleDays as number | null,
   };
 }
 
@@ -193,6 +213,8 @@ export function listTableStaffPlans(db: Db): TableStaffPlan[] {
       staff_max: row.staff_max,
       condition_note: row.condition_note,
       auto_assign: row.auto_assign === 1,
+      assignment_mode: row.assignment_mode,
+      shuffle_days: row.shuffle_days,
       sort_order: row.sort_order,
       updated_at: row.updated_at,
       table_count: tables.length,
@@ -239,9 +261,9 @@ export function createTableStaffPlan(
         .top ?? -1;
     db.prepare(
       `INSERT INTO table_staff_plans
-         (id, letter, name, staff_min, staff_max, condition_note, auto_assign, sort_order,
-          created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, letter, name, staff_min, staff_max, condition_note, auto_assign, assignment_mode,
+          shuffle_days, sort_order, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       nextLetter(db),
@@ -250,6 +272,8 @@ export function createTableStaffPlan(
       input.staff_max,
       input.condition_note,
       input.auto_assign ? 1 : 0,
+      input.assignment_mode,
+      input.shuffle_days,
       order + 1,
       actorUserId,
       now(),
@@ -271,7 +295,7 @@ export function updateTableStaffPlan(
     db.prepare(
       `UPDATE table_staff_plans
          SET name = ?, staff_min = ?, staff_max = ?, condition_note = ?, auto_assign = ?,
-             updated_at = ?
+             assignment_mode = ?, shuffle_days = ?, updated_at = ?
        WHERE id = ?`,
     ).run(
       input.name,
@@ -279,6 +303,8 @@ export function updateTableStaffPlan(
       input.staff_max,
       input.condition_note,
       input.auto_assign ? 1 : 0,
+      input.assignment_mode,
+      input.shuffle_days,
       now(),
       id,
     );
@@ -303,9 +329,9 @@ export function duplicateTableStaffPlan(db: Db, id: string, actorUserId: string)
         .top ?? -1;
     db.prepare(
       `INSERT INTO table_staff_plans
-         (id, letter, name, staff_min, staff_max, condition_note, auto_assign, sort_order,
-          created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, letter, name, staff_min, staff_max, condition_note, auto_assign, assignment_mode,
+          shuffle_days, sort_order, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       copyId,
       nextLetter(db),
@@ -314,6 +340,8 @@ export function duplicateTableStaffPlan(db: Db, id: string, actorUserId: string)
       source.staff_max,
       source.condition_note,
       source.auto_assign,
+      source.assignment_mode,
+      source.shuffle_days,
       order + 1,
       actorUserId,
       now(),
@@ -380,10 +408,15 @@ export function applyTableStaffPlan(
   if (!plan) return null;
   return db.transaction(() => {
     const settings = readTableOwnerAssignmentSettings(db);
-    if (settings.mode === 'rotate_daily' || settings.mode === 'shuffle_interval') {
+    const automatic = (mode: TableOwnerAssignmentMode) =>
+      mode === 'rotate_daily' || mode === 'shuffle_interval';
+    const targetMode =
+      plan.assignment_mode ?? (automatic(settings.mode) ? 'manual' : settings.mode);
+    const placeMode = automatic(targetMode) ? 'manual' : targetMode;
+    if (placeMode !== settings.mode) {
       updateTableOwnerAssignmentSettings(
         db,
-        { mode: 'manual', shuffle_days: settings.shuffle_days },
+        { mode: placeMode, shuffle_days: settings.shuffle_days },
         actorUserId,
       );
     }
@@ -496,6 +529,13 @@ export function applyTableStaffPlan(
         mode: `plan:${plan.letter}`,
       }),
     );
+    if (automatic(targetMode)) {
+      updateTableOwnerAssignmentSettings(
+        db,
+        { mode: targetMode, shuffle_days: plan.shuffle_days ?? settings.shuffle_days },
+        actorUserId,
+      );
+    }
     const numbers = new Map(
       (db.prepare('SELECT id, number FROM tables').all() as { id: string; number: string }[]).map(
         (row) => [row.id, String(row.number)],

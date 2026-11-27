@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, Pencil, Plus, Sparkles } from 'lucide-react';
+import { Copy, Hand, Pencil, Plus, RotateCw, Shuffle, Sparkles, UserCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useTranslations } from 'use-intl';
 import api from '@/lib/api';
@@ -15,10 +15,26 @@ export interface TableStaffPlan {
   staff_max: number | null;
   condition_note: string | null;
   auto_assign: boolean;
+  assignment_mode: AssignmentMode | null;
+  shuffle_days: number | null;
   table_count: number;
   zone_count: number;
   people: { id: string; name: string; part_time: boolean }[];
 }
+
+export type AssignmentMode = 'manual' | 'staff_managed' | 'rotate_daily' | 'shuffle_interval';
+
+const MODE_OPTIONS = [
+  { value: 'manual', icon: Hand, titleKey: 'staffAssignmentManual' },
+  { value: 'staff_managed', icon: UserCheck, titleKey: 'staffAssignmentStaffManaged' },
+  { value: 'rotate_daily', icon: RotateCw, titleKey: 'staffAssignmentRotate' },
+  { value: 'shuffle_interval', icon: Shuffle, titleKey: 'staffAssignmentShuffle' },
+] as const;
+
+const SHUFFLE_DAYS_MIN = 1;
+const SHUFFLE_DAYS_MAX = 365;
+const isAutomaticMode = (mode: AssignmentMode) =>
+  mode === 'rotate_daily' || mode === 'shuffle_interval';
 
 interface PlansResponse {
   plans: TableStaffPlan[];
@@ -57,25 +73,23 @@ interface Draft {
   condition_note: string;
   auto_assign: boolean;
   resnapshot: boolean;
+  assignment_mode: AssignmentMode;
+  shuffle_days: string;
 }
-
-const emptyDraft: Draft = {
-  name: '',
-  staff_min: '',
-  staff_max: '',
-  condition_note: '',
-  auto_assign: false,
-  resnapshot: false,
-};
 
 const countOrNull = (value: string) => (value.trim() === '' ? null : Number(value));
 
 /** Saved table assignments the manager can reuse, with one suggested from today's attendance. */
 export default function TableStaffPlans<R>({
   attendanceKey,
+  currentMode,
+  currentShuffleDays,
   onApplied,
 }: {
   attendanceKey: string;
+  /** The store's saved assignment mode, the default for a new plan. */
+  currentMode: AssignmentMode;
+  currentShuffleDays: number;
   onApplied: (result: PlanApplyResponse<R>) => void;
 }) {
   const t = useTranslations('tables');
@@ -112,6 +126,7 @@ export default function TableStaffPlans<R>({
 
   const suggested = data.plans.find((plan) => plan.id === data.suggested_plan_id) ?? null;
 
+  const legacyMode: AssignmentMode = isAutomaticMode(currentMode) ? 'manual' : currentMode;
   const openEdit = (plan: TableStaffPlan | null) => {
     setConfirmDelete(false);
     setEditing({
@@ -124,10 +139,23 @@ export default function TableStaffPlans<R>({
             condition_note: plan.condition_note ?? '',
             auto_assign: plan.auto_assign,
             resnapshot: false,
+            assignment_mode: plan.assignment_mode ?? legacyMode,
+            shuffle_days: String(plan.shuffle_days ?? currentShuffleDays),
           }
-        : emptyDraft,
+        : {
+            name: '',
+            staff_min: '',
+            staff_max: '',
+            condition_note: '',
+            auto_assign: false,
+            resnapshot: false,
+            assignment_mode: currentMode,
+            shuffle_days: String(currentShuffleDays),
+          },
     });
   };
+  const modeTitle = (mode: AssignmentMode) =>
+    t(MODE_OPTIONS.find((option) => option.value === mode)!.titleKey);
 
   const draftError = (draft: Draft): string | null => {
     if (!draft.name.trim()) return t('plansNameRequired');
@@ -137,6 +165,13 @@ export default function TableStaffPlans<R>({
       value !== null && (!Number.isInteger(value) || value < 0 || value > 999);
     if (bad(min) || bad(max)) return t('plansStaffInvalid');
     if (min !== null && max !== null && min > max) return t('plansStaffRangeInvalid');
+    const days = Number(draft.shuffle_days);
+    if (
+      draft.assignment_mode === 'shuffle_interval' &&
+      !(Number.isInteger(days) && days >= SHUFFLE_DAYS_MIN && days <= SHUFFLE_DAYS_MAX)
+    ) {
+      return t('staffAssignmentDaysInvalid', { min: SHUFFLE_DAYS_MIN, max: SHUFFLE_DAYS_MAX });
+    }
     return null;
   };
 
@@ -149,6 +184,9 @@ export default function TableStaffPlans<R>({
       staff_max: countOrNull(draft.staff_max),
       condition_note: draft.condition_note.trim() || null,
       auto_assign: draft.auto_assign,
+      assignment_mode: draft.assignment_mode,
+      shuffle_days:
+        draft.assignment_mode === 'shuffle_interval' ? Number(draft.shuffle_days) : null,
       ...(id ? { resnapshot: draft.resnapshot } : {}),
     };
     setBusy(true);
@@ -268,6 +306,7 @@ export default function TableStaffPlans<R>({
                       ? ` · ${t('plansAutoTag')}`
                       : ` · ${t('plansPeopleCount', { count: plan.people.length })}`}
                     {partTime > 0 && ` · ${t('plansPartTimeCount', { count: partTime })}`}
+                    {plan.assignment_mode && ` · ${modeTitle(plan.assignment_mode)}`}
                   </p>
                   {plan.condition_note && (
                     <p className="truncate text-xs text-muted-foreground">{plan.condition_note}</p>
@@ -398,6 +437,75 @@ export default function TableStaffPlans<R>({
                   className="mt-1 w-full rounded-lg border px-3 py-2 outline-none focus:ring-2 focus:ring-brand"
                 />
               </label>
+              <div>
+                <span id="table-staff-plan-mode-label" className="text-sm text-foreground">
+                  {t('staffAssignmentModeHeading')}
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="table-staff-plan-mode-label"
+                  className="mt-1 grid grid-cols-2 gap-2"
+                >
+                  {MODE_OPTIONS.map(({ value, icon: Icon, titleKey }) => {
+                    const selected = editing.draft.assignment_mode === value;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        data-testid={`table-staff-plan-mode-${value}`}
+                        onClick={() =>
+                          setEditing({
+                            ...editing,
+                            draft: { ...editing.draft, assignment_mode: value },
+                          })
+                        }
+                        className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-start text-sm font-semibold transition-colors ${
+                          selected
+                            ? 'border-brand bg-brand/5 text-foreground'
+                            : 'border-border text-muted-foreground hover:bg-muted/50'
+                        }`}
+                      >
+                        <span
+                          className={`flex size-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                            selected ? 'border-brand' : 'border-border'
+                          }`}
+                        >
+                          {selected && <span className="size-2 rounded-full bg-brand" />}
+                        </span>
+                        <Icon size={16} className="shrink-0" aria-hidden="true" />
+                        <span className="min-w-0">{t(titleKey)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {editing.draft.assignment_mode === 'shuffle_interval' && (
+                  <label className="mt-2 flex items-center gap-2 text-sm text-foreground">
+                    {t('staffAssignmentShuffleEvery')}
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={SHUFFLE_DAYS_MIN}
+                      max={SHUFFLE_DAYS_MAX}
+                      step={1}
+                      value={editing.draft.shuffle_days}
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          draft: { ...editing.draft, shuffle_days: e.target.value },
+                        })
+                      }
+                      data-testid="table-staff-plan-shuffle-days"
+                      className="w-20 rounded-lg border border-border bg-background px-2 py-1 text-sm"
+                    />
+                    {t('staffAssignmentDays')}
+                  </label>
+                )}
+                {isAutomaticMode(editing.draft.assignment_mode) && (
+                  <p className="mt-1 text-xs text-muted-foreground">{t('plansModeAutoHint')}</p>
+                )}
+              </div>
               <label className="flex items-start gap-2 text-sm">
                 <input
                   type="checkbox"

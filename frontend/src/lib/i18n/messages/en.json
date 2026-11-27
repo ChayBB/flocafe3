@@ -4029,6 +4029,7 @@
     "plansAddTitle": "New staff plan",
     "plansAddHint": "The current tables, main and backup staff are saved into this plan.",
     "plansEditTitle": "Edit staff plan",
+    "plansModeAutoHint": "Applying this plan opens and closes its tables, then hands people their tables by this automatic rule.",
     "plansName": "Plan name",
     "plansStaffMin": "Staff from",
     "plansStaffMax": "Staff up to",
