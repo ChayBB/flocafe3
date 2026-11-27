@@ -35,6 +35,7 @@ import { TERMINAL_ITEM_STATUSES } from '../../shared/order-item-status';
 import { cloudTableQrActive, storedCloudTableQr } from '../services/qr-cloud/table-qr';
 import {
   applyTableStaffPlan,
+  appliedTableStaffPlanId,
   createTableStaffPlan,
   deleteTableStaffPlan,
   duplicateTableStaffPlan,
@@ -851,6 +852,7 @@ function staffPlansResponse(db: ReturnType<typeof getDatabase>) {
     plans,
     present_count: presentCount,
     suggested_plan_id: suggestTableStaffPlan(plans, presentCount),
+    applied_plan_id: appliedTableStaffPlanId(db, plans),
   };
 }
 

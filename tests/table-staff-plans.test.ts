@@ -139,6 +139,7 @@ async function main() {
     assertEqualOrThrow(planA.table_count, 6, 'plan A records the 6 open tables');
     assertEqualOrThrow(planA.zone_count, 3, 'plan A covers 3 zones');
     assertEqualOrThrow(createdA.data.suggested_plan_id, planA.id, '3 working suggests plan A');
+    assertEqualOrThrow(createdA.data.applied_plan_id, null, 'no plan is in use before one applies');
 
     db.prepare('UPDATE tables SET is_active = 1 WHERE floor = ?').run('Fest');
     setStaff(db, {
@@ -189,6 +190,12 @@ async function main() {
     attend(['s1', 's2', 's3']);
     const appliedA = await call(`/${planA.id}/apply`, 'POST');
     assertEqualOrThrow(appliedA.status, 200, 'plan A applies');
+    assertEqualOrThrow(appliedA.data.applied_plan_id, planA.id, 'the applied plan is in use');
+    assertEqualOrThrow(
+      (await call('')).data.applied_plan_id,
+      planA.id,
+      'the plan in use is remembered for the next load',
+    );
     let now1 = rows(db);
     assertEqualOrThrow(now1.t7.is_active, 0, 'switching to plan A closes festival table t7');
     assertEqualOrThrow(now1.t8.is_active, 0, 'switching to plan A closes festival table t8');

@@ -5,10 +5,12 @@ import {
   activeTablesInOrder,
   readTableOwnerAssignmentSettings,
   isValidShuffleDays,
+  readSetting,
   readTableStaffRoster,
   setTableStaff,
   TABLE_OWNER_ASSIGNMENT_MODES,
   updateTableOwnerAssignmentSettings,
+  writeSetting,
   zoneRuns,
   type ActiveTable,
   type TableAssignmentChange,
@@ -21,6 +23,7 @@ const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export const PLAN_NAME_MAX = 60;
 export const PLAN_NOTE_MAX = 200;
 export const PLAN_STAFF_MAX = 999;
+const APPLIED_PLAN_KEY = 'table_staff_plan_applied';
 
 interface PlanRow {
   id: string;
@@ -363,6 +366,12 @@ export function deleteTableStaffPlan(db: Db, id: string): boolean {
   })();
 }
 
+/** The plan last applied, or null when none was applied or it has since been deleted. */
+export function appliedTableStaffPlanId(db: Db, plans: { id: string }[]): string | null {
+  const id = readSetting(db, APPLIED_PLAN_KEY);
+  return id && plans.some((plan) => plan.id === id) ? id : null;
+}
+
 export interface PlanApplyResult {
   plan_id: string;
   changes: TableAssignmentChange[];
@@ -537,6 +546,7 @@ export function applyTableStaffPlan(
         actorUserId,
       );
     }
+    writeSetting(db, APPLIED_PLAN_KEY, id);
     const numbers = new Map(
       (db.prepare('SELECT id, number FROM tables').all() as { id: string; number: string }[]).map(
         (row) => [row.id, String(row.number)],

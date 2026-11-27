@@ -4168,6 +4168,7 @@
     "plansPartTimeCount": "พาร์ทไทม์ {count} คน",
     "plansSuggestion": "วันนี้มา {count} คน แนะนำแผน {letter} · {name}",
     "plansApply": "ใช้แผน",
+    "plansInUse": "ใช้อยู่",
     "plansDuplicate": "คัดลอกแผน",
     "plansEdit": "แก้ไขแผน",
     "plansAdd": "เพิ่มแผนการทำงานใหม่",

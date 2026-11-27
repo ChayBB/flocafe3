@@ -4168,6 +4168,7 @@
     "plansPartTimeCount": "{count} part-time",
     "plansSuggestion": "{count} staff working today. Suggested: plan {letter} · {name}",
     "plansApply": "Use plan",
+    "plansInUse": "In use",
     "plansDuplicate": "Duplicate plan",
     "plansEdit": "Edit plan",
     "plansAdd": "Add a new plan",

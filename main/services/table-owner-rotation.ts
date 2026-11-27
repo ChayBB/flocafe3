@@ -80,14 +80,14 @@ export interface TableStaffRoster {
   rezone_skip: string;
 }
 
-function readSetting(db: Db, key: string): string | null {
+export function readSetting(db: Db, key: string): string | null {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as
     | { value: string | null }
     | undefined;
   return row?.value ?? null;
 }
 
-function writeSetting(db: Db, key: string, value: string): void {
+export function writeSetting(db: Db, key: string, value: string): void {
   db.prepare(
     `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,

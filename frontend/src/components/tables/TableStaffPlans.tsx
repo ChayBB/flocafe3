@@ -1,7 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, Hand, Pencil, Plus, RotateCw, Shuffle, Sparkles, UserCheck } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Hand,
+  Pencil,
+  Plus,
+  RotateCw,
+  Shuffle,
+  Sparkles,
+  UserCheck,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useTranslations } from 'use-intl';
 import api from '@/lib/api';
@@ -40,6 +50,7 @@ interface PlansResponse {
   plans: TableStaffPlan[];
   present_count: number;
   suggested_plan_id: string | null;
+  applied_plan_id: string | null;
 }
 
 export interface PlanApplyResponse<R> extends PlansResponse {
@@ -286,12 +297,16 @@ export default function TableStaffPlans<R>({
         <ul className="mb-3 divide-y divide-border">
           {data.plans.map((plan) => {
             const partTime = plan.people.filter((person) => person.part_time).length;
+            const inUse = plan.id === data.applied_plan_id;
             return (
               <li
                 key={plan.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3"
+                className={`flex flex-wrap items-center gap-x-3 gap-y-2 py-3 ${
+                  inUse ? '-mx-3 rounded-xl bg-brand/10 px-3 ring-2 ring-brand' : ''
+                }`}
                 data-testid="table-staff-plan"
                 data-plan-letter={plan.letter}
+                data-in-use={inUse || undefined}
               >
                 <span
                   className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg font-bold ${tileColor(plan.letter)}`}
@@ -319,8 +334,14 @@ export default function TableStaffPlans<R>({
                     variant="outline"
                     onClick={() => setConfirmApply(plan)}
                     data-testid="table-staff-plan-apply"
+                    className={
+                      inUse
+                        ? 'border-brand bg-brand text-white hover:bg-brand/90 hover:text-white'
+                        : undefined
+                    }
                   >
-                    {t('plansApply')}
+                    {inUse && <Check size={16} aria-hidden="true" />}
+                    {inUse ? t('plansInUse') : t('plansApply')}
                   </Button>
                   <button
                     type="button"
