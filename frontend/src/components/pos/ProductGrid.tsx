@@ -409,8 +409,6 @@ interface Props {
   catalogHeader?: ReactNode;
   /** Keeps the toolbar and pinned header at the top of an outer scroll container too; the classes give it a backdrop. */
   stickyToolbarClassName?: string;
-  /** A small control over each card's photo, such as a pin toggle. */
-  renderCardAction?: (product: Product) => ReactNode;
 }
 
 export interface SmartGridBadges {
@@ -466,7 +464,6 @@ export default function ProductGrid({
   pinnedHeader,
   catalogHeader,
   stickyToolbarClassName,
-  renderCardAction,
   categorySort = 'saved',
   itemSort = 'saved',
   currency,
@@ -774,7 +771,7 @@ export default function ProductGrid({
       (bestseller.ranks?.[product.id] ?? product.bestseller_rank) ? (
       <BestsellerBadge style={bestseller.style} label={bestseller.label} />
     ) : null;
-    const card = (
+    return (
       <button
         key={product.id}
         data-testid="pos-product-card"
@@ -786,7 +783,7 @@ export default function ProductGrid({
           if (!validateSelectionQuantity(product, quantity)) return;
           onProductClick(product, quantity);
         }}
-        className={`${renderCardAction ? 'w-full ' : ''}${
+        className={`${
           flat
             ? 'rounded-xl active:opacity-70'
             : 'min-h-36 bg-card rounded-xl p-2.5 border border-border hover:border-brand/40 active:border-brand active:bg-muted/40 hover:shadow-md'
@@ -888,17 +885,6 @@ export default function ProductGrid({
           </div>
         </div>
       </button>
-    );
-    if (!renderCardAction) return card;
-    return (
-      <div key={product.id} className="relative min-w-0">
-        {card}
-        <div className="pointer-events-none absolute inset-x-0 top-0 aspect-square">
-          <div className="pointer-events-auto absolute end-1.5 top-8 z-20">
-            {renderCardAction(product)}
-          </div>
-        </div>
-      </div>
     );
   };
 

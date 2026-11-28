@@ -103,7 +103,6 @@ import { pickMenuLocale } from '@shared/menu-translations';
 import { bestsellerLabel, type BestsellerBadgeConfig } from '@shared/bestseller';
 import { SuggestionStrip } from '@/components/smart-menu/SuggestionStrip';
 import {
-  MenuCardPin,
   QuickOrderPanel,
   QuickOrderToolbar,
   type QuickOrderCardInfo,
@@ -2690,7 +2689,6 @@ export default function ServerStandalonePage() {
   const quickOrderPinIds = (
     (quickOrderCanPin ? quickOrder.prefs.pins : null) ?? quickOrder.settings.storePins
   ).filter((id) => menuProductById.has(id));
-  const quickOrderPinSet = new Set(quickOrderPinIds);
   const sentQuantities = useMemo(() => {
     const quantities = new Map<string, number>();
     for (const item of currentOrder?.items ?? []) {
@@ -2712,22 +2710,9 @@ export default function ServerStandalonePage() {
           product,
           quantity: (draftQuantities.get(product.id) || 0) + (sentQuantities.get(id) || 0),
           soldOut: soldOutOnMenu(product),
-          pinned: quickOrderPinSet.has(id),
         },
       ];
     });
-  function toggleQuickOrderPin(product: Product) {
-    const id = String(product.id);
-    if (quickOrderPinSet.has(id)) {
-      saveQuickOrderPrefs({ pins: quickOrderPinIds.filter((pin) => pin !== id) });
-      return;
-    }
-    if (quickOrderPinIds.length >= quickOrder.settings.maxPinnedItems) {
-      toast.error(t('quickOrderPinLimit', { max: quickOrder.settings.maxPinnedItems }));
-      return;
-    }
-    saveQuickOrderPrefs({ pins: [...quickOrderPinIds, id] });
-  }
   function quickAdd(product: Product) {
     if (sendInFlightRef.current || sending || orderingLocked || addonModalProduct) return;
     if (soldOutOnMenu(product)) return;
@@ -2770,7 +2755,6 @@ export default function ServerStandalonePage() {
         canPin={quickOrderCanPin}
         formatPrice={(amount) => money(amount, regional)}
         onAdd={quickAdd}
-        onTogglePin={toggleQuickOrderPin}
         onEditPins={() => setQuickOrderPinsOpen(true)}
       />
     );
@@ -3795,17 +3779,6 @@ export default function ServerStandalonePage() {
               catalogHeader={quickOrderState === 'open' ? quickOrderPanel : undefined}
               stickyToolbarClassName={
                 quickOrderState === 'pinned' ? 'bg-background md:bg-card' : undefined
-              }
-              renderCardAction={
-                quickOrderOn && quickOrderCanPin
-                  ? (product) => (
-                      <MenuCardPin
-                        product={product}
-                        pinned={quickOrderPinSet.has(String(product.id))}
-                        onToggle={toggleQuickOrderPin}
-                      />
-                    )
-                  : undefined
               }
             />
             {suggestionSheet && guestMode && suggestions.length > 0 && (

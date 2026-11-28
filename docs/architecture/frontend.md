@@ -249,14 +249,15 @@ options, variants, a weight, or a kitchen-set price opens its options dialog. A 
 cannot be added. Nothing is sent to the kitchen from the strip, and staff can add dishes before
 they choose a table. A tap is ignored only when it repeats the same dish within 120 ms.
 
-A pin on every menu card's photo, and the strip's edit drawer, pin, unpin, and reorder dishes, up
-to `maxPinnedItems` (24 by default). Staff who have not pinned anything see the store's pins, which
-a user with `catalog.manage` sets from the same drawer. The pins, panel state, and last tab are
+Dishes are pinned, unpinned, and reordered only in the strip's edit drawer, up to
+`maxPinnedItems` (24 by default); menu cards and strip cards carry no pin control. Staff who have
+not pinned anything see the store's pins, which a user with `catalog.manage` sets from the same
+drawer. The pins, panel state, and last tab are
 saved per staff member in `staff_quick_order_prefs` through `/api/quick-order`, so they follow the
 staff member to another phone. The strip reads names, prices, and stock from the menu the page
 already loaded and stores only product ids. The backend still prices every order.
-`ProductGrid` takes the toolbar buttons, the two strip positions, the sticky backdrop, and the
-card control as optional props. The POS and Cloud QR menus pass none of them and render as before.
+`ProductGrid` takes the toolbar buttons, the two strip positions, and the sticky backdrop as
+optional props. The POS and Cloud QR menus pass none of them and render as before.
 
 ## The permission model
 

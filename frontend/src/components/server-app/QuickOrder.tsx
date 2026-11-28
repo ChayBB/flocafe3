@@ -1,6 +1,6 @@
 'use client';
 
-import { Link, Pin, Plus, SlidersHorizontal, Unlink, UserRound, Zap } from 'lucide-react';
+import { Link, Plus, SlidersHorizontal, Unlink, UserRound, Zap } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import type { QuickOrderPanelState, QuickOrderTab } from '@shared/quick-order';
 import type { Product } from '@/lib/types';
@@ -94,26 +94,21 @@ export interface QuickOrderCardInfo {
   product: Product;
   quantity: number;
   soldOut: boolean;
-  pinned: boolean;
 }
 
 function QuickOrderCard({
   info,
   disabled,
-  canPin,
   formatPrice,
   onAdd,
-  onTogglePin,
 }: {
   info: QuickOrderCardInfo;
   disabled: boolean;
-  canPin: boolean;
   formatPrice: (amount: number) => string;
   onAdd: (product: Product) => void;
-  onTogglePin: (product: Product) => void;
 }) {
   const t = useTranslations('serverApp');
-  const { product, quantity, soldOut, pinned } = info;
+  const { product, quantity, soldOut } = info;
   const image = quickOrderImageUrl(product);
   const blocked = disabled || soldOut;
   return (
@@ -173,22 +168,6 @@ function QuickOrderCard({
           <Ltr>{formatPrice(Number(product.price))}</Ltr>
         </span>
       </button>
-      {canPin && (
-        <button
-          type="button"
-          data-testid="quick-order-card-pin"
-          aria-pressed={pinned}
-          aria-label={
-            pinned
-              ? t('quickOrderUnpinItem', { item: product.name })
-              : t('quickOrderPinItem', { item: product.name })
-          }
-          onClick={() => onTogglePin(product)}
-          className={`absolute start-0.5 top-0.5 flex size-7 items-center justify-center rounded-full touch-manipulation ${pinned ? 'bg-brand text-white' : 'bg-black/40 text-white'}`}
-        >
-          <Pin size={13} fill={pinned ? 'currentColor' : 'none'} />
-        </button>
-      )}
     </li>
   );
 }
@@ -202,7 +181,6 @@ export function QuickOrderPanel({
   canPin,
   formatPrice,
   onAdd,
-  onTogglePin,
   onEditPins,
 }: {
   tab: QuickOrderTab;
@@ -214,7 +192,6 @@ export function QuickOrderPanel({
   canPin: boolean;
   formatPrice: (amount: number) => string;
   onAdd: (product: Product) => void;
-  onTogglePin: (product: Product) => void;
   onEditPins: () => void;
 }) {
   const t = useTranslations('serverApp');
@@ -286,41 +263,12 @@ export function QuickOrderPanel({
               key={info.product.id}
               info={info}
               disabled={disabled}
-              canPin={canPin}
               formatPrice={formatPrice}
               onAdd={onAdd}
-              onTogglePin={onTogglePin}
             />
           ))}
         </ul>
       )}
     </section>
-  );
-}
-
-/** The pin toggle laid over each menu card's photo. */
-export function MenuCardPin({
-  product,
-  pinned,
-  onToggle,
-}: {
-  product: Product;
-  pinned: boolean;
-  onToggle: (product: Product) => void;
-}) {
-  const t = useTranslations('serverApp');
-  return (
-    <button
-      type="button"
-      data-testid="menu-card-pin"
-      data-product-id={product.id}
-      aria-pressed={pinned}
-      // Kept free of the dish name, so a search for the dish still finds only its card.
-      aria-label={pinned ? t('quickOrderUnpinMenuCard') : t('quickOrderPinMenuCard')}
-      onClick={() => onToggle(product)}
-      className={`flex size-8 items-center justify-center rounded-full shadow-sm touch-manipulation transition-colors duration-150 ${pinned ? 'bg-brand text-white' : 'bg-black/40 text-white'}`}
-    >
-      <Pin size={15} fill={pinned ? 'currentColor' : 'none'} />
-    </button>
   );
 }

@@ -182,7 +182,7 @@ test.describe('Server App Quick Order', () => {
     expect(memberRequests).toEqual([]);
   });
 
-  test('pins from menu cards, adds without a table, keeps repeat taps, blocks sold out and opens options', async ({
+  test('pins in the edit drawer, adds without a table, keeps repeat taps, blocks sold out and opens options', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -194,12 +194,19 @@ test.describe('Server App Quick Order', () => {
       }
     });
     await signIn(page, managerToken());
-    await page.getByTestId('pos-product-search').fill(`QO `);
-    for (const id of [plainId, optionId, soldOutId]) {
-      await page.locator(`[data-testid="menu-card-pin"][data-product-id="${id}"]`).click();
-    }
-    await page.getByTestId('pos-product-search').fill('');
+    await expect(page.getByTestId('pos-product-card').first()).toBeVisible();
+    await expect(page.locator('[data-testid="menu-card-pin"]')).toHaveCount(0);
     await page.getByTestId('quick-order-toggle').click();
+    await page.getByTestId('quick-order-edit-pins').click();
+    const pinsDrawer = page.getByTestId('quick-order-pins-drawer');
+    for (const name of [plainName, optionName, soldOutName]) {
+      await pinsDrawer.getByTestId('quick-order-pins-search').fill(name);
+      await pinsDrawer.getByTestId('quick-order-pins-add').click();
+    }
+    await expect(pinsDrawer.getByTestId('quick-order-pins-list').locator('li')).toHaveCount(3);
+    await page.keyboard.press('Escape');
+    await expect(pinsDrawer).toBeHidden();
+    await expect(page.locator('[data-testid="quick-order-card-pin"]')).toHaveCount(0);
     const pinned = page.getByTestId('quick-order-items').getByTestId('quick-order-card');
     await expect(pinned).toHaveCount(3);
     await expect(pinned.nth(0)).toHaveAttribute('data-product-id', plainId);
