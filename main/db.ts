@@ -10905,6 +10905,21 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       insertSettingIfMissing(SMART_MENU_SETTINGS_KEY, JSON.stringify(DEFAULT_SMART_MENU_SETTINGS));
     },
   },
+  {
+    version: 154,
+    name: 'add_staff_quick_order_prefs',
+    up: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS staff_quick_order_prefs (
+          user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          panel_state TEXT NOT NULL DEFAULT 'closed' CHECK (panel_state IN ('closed', 'open', 'pinned')),
+          last_tab TEXT NOT NULL DEFAULT 'pinned' CHECK (last_tab IN ('pinned', 'frequent', 'recent')),
+          pins_json TEXT DEFAULT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `);
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [

@@ -8,6 +8,7 @@ import { addonGroupRoutes } from './addon-groups';
 import { menuTranslationRoutes } from './menu-translations';
 import { bestsellerRoutes } from './bestseller';
 import { smartMenuRoutes } from './smart-menu';
+import { quickOrderRoutes } from './quick-order';
 import { orderRoutes } from './orders';
 import { orderItemRoutes } from './order-items';
 import { billRoutes } from './bills';
@@ -129,6 +130,7 @@ export function registerRoutes(app: Express): void {
   app.use('/api/menu-translations', menuTranslationRoutes);
   app.use('/api/bestseller', bestsellerRoutes);
   app.use('/api/smart-menu', smartMenuRoutes);
+  app.use('/api/quick-order', quickOrderRoutes);
   app.use('/api/orders', orderRoutes);
   app.use('/api/order-items', orderItemRoutes);
   app.use('/api/kitchen', kitchenRoutes);

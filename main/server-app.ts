@@ -1210,6 +1210,18 @@ export function startServerApp(): Promise<void> {
     app.post('/api/smart-menu/events', serverAppApiRateLimit, requireServerAppAuth, (req, res) =>
       forwardToMainApi(req, res, '/smart-menu/events'),
     );
+    app.get('/api/quick-order', serverAppApiRateLimit, requireServerAppAuth, (req, res) =>
+      forwardToMainApi(req, res, '/quick-order'),
+    );
+    app.put('/api/quick-order/prefs', serverAppApiRateLimit, requireServerAppAuth, (req, res) =>
+      forwardToMainApi(req, res, '/quick-order/prefs'),
+    );
+    app.put(
+      '/api/quick-order/store-pins',
+      serverAppApiRateLimit,
+      requireServerAppAuth,
+      (req, res) => forwardToMainApi(req, res, '/quick-order/store-pins'),
+    );
     app.get('/api/products/:id/image', assetRateLimit, (req, res) => {
       if (!isServerAppEnabled()) return res.status(404).json({ error: 'Not found' });
       return forwardToMainApi(

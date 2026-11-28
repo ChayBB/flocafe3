@@ -103,6 +103,24 @@ import { pickMenuLocale } from '@shared/menu-translations';
 import { bestsellerLabel, type BestsellerBadgeConfig } from '@shared/bestseller';
 import { SuggestionStrip } from '@/components/smart-menu/SuggestionStrip';
 import {
+  MenuCardPin,
+  QuickOrderPanel,
+  QuickOrderToolbar,
+  type QuickOrderCardInfo,
+} from '@/components/server-app/QuickOrder';
+import { QuickOrderPinsDrawer } from '@/components/server-app/QuickOrderPinsDrawer';
+import { MemberPlaceholderDialog } from '@/components/server-app/MemberPlaceholderDialog';
+import {
+  DEFAULT_QUICK_ORDER_PREFS,
+  DEFAULT_QUICK_ORDER_SETTINGS,
+  cleanProductIds,
+  normalizeQuickOrderPrefs,
+  normalizeQuickOrderSettings,
+  type QuickOrderPanelState,
+  type QuickOrderPrefs,
+  type QuickOrderSettings,
+} from '@shared/quick-order';
+import {
   createEventQueue,
   eventFields,
   markPendingRecommendation,
@@ -211,6 +229,40 @@ const LIVE_REFRESH_MS = 5000;
 const GUEST_MENU_PREFETCH_MAX_AGE_MS = 30_000;
 
 type Settled<T> = { response: T; error: null } | { response: null; error: unknown };
+type QuickOrderData = {
+  settings: QuickOrderSettings;
+  prefs: QuickOrderPrefs;
+  frequent: string[];
+  recent: string[];
+};
+const EMPTY_QUICK_ORDER: QuickOrderData = {
+  settings: DEFAULT_QUICK_ORDER_SETTINGS,
+  prefs: DEFAULT_QUICK_ORDER_PREFS,
+  frequent: [],
+  recent: [],
+};
+/** Reads /api/quick-order defensively; an older or offline backend leaves the defaults in place. */
+function readQuickOrderData(data: unknown): QuickOrderData {
+  const raw = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const settingsResult = normalizeQuickOrderSettings(raw.settings);
+  const settings = settingsResult.ok ? settingsResult.settings : DEFAULT_QUICK_ORDER_SETTINGS;
+  const prefsResult = normalizeQuickOrderPrefs(
+    raw.prefs,
+    DEFAULT_QUICK_ORDER_PREFS,
+    settings.maxPinnedItems,
+  );
+  const prefs = prefsResult.ok ? prefsResult.prefs : DEFAULT_QUICK_ORDER_PREFS;
+  return {
+    settings,
+    prefs: settings.rememberPanelState ? prefs : { ...prefs, panelState: 'closed' },
+    frequent: cleanProductIds(raw.frequent, 50) ?? [],
+    recent: cleanProductIds(raw.recent, 50) ?? [],
+  };
+}
+const QUICK_ORDER_PREFS_SAVE_MS = 400;
+// Two events from one touch arrive within a few milliseconds; a deliberate second tap takes longer.
+const QUICK_ADD_REPEAT_MS = 120;
+
 const settle = <T,>(request: Promise<T>): Promise<Settled<T>> =>
   request.then(
     (response) => ({ response, error: null }),
@@ -654,6 +706,16 @@ export default function ServerStandalonePage() {
   } | null>(null);
   const [guestSmartMeta, setGuestSmartMeta] = useState<SmartMenuMeta | null>(null);
   const [staffSmartMeta, setStaffSmartMeta] = useState<SmartMenuMeta | null>(null);
+  const [quickOrder, setQuickOrder] = useState<QuickOrderData>(EMPTY_QUICK_ORDER);
+  const [quickOrderPinsOpen, setQuickOrderPinsOpen] = useState(false);
+  const [memberPreviewOpen, setMemberPreviewOpen] = useState(false);
+  const [savingStorePins, setSavingStorePins] = useState(false);
+  const quickAddRef = useRef<{ id: string; at: number } | null>(null);
+  const quickOrderPrefsPatchRef = useRef<{
+    userId: string;
+    patch: Partial<QuickOrderPrefs>;
+  } | null>(null);
+  const quickOrderPrefsTimerRef = useRef<number | undefined>(undefined);
   const [tables, setTables] = useState<Table[]>([]);
   const [tablesLoaded, setTablesLoaded] = useState(false);
   const staffTables = ownedOrAllTables(tables, user?.id, staffAreaOnly);
@@ -1326,10 +1388,46 @@ export default function ServerStandalonePage() {
       .get('/api/smart-menu/menu-meta')
       .then((res) => !cancelled && setStaffSmartMeta(readSmartMenuMeta(res.data)))
       .catch(() => !cancelled && setStaffSmartMeta(null));
+    setQuickOrder(EMPTY_QUICK_ORDER);
+    api
+      .get('/api/quick-order')
+      .then((res) => !cancelled && setQuickOrder(readQuickOrderData(res.data)))
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [user, api]);
+
+  function saveQuickOrderPrefs(patch: Partial<QuickOrderPrefs>) {
+    const userId = activeUserIdRef.current;
+    setQuickOrder((current) => ({ ...current, prefs: { ...current.prefs, ...patch } }));
+    if (!api || !userId) return;
+    const pending = quickOrderPrefsPatchRef.current;
+    quickOrderPrefsPatchRef.current = {
+      userId,
+      patch: pending?.userId === userId ? { ...pending.patch, ...patch } : patch,
+    };
+    window.clearTimeout(quickOrderPrefsTimerRef.current);
+    quickOrderPrefsTimerRef.current = window.setTimeout(() => {
+      const queued = quickOrderPrefsPatchRef.current;
+      quickOrderPrefsPatchRef.current = null;
+      if (!queued || queued.userId !== activeUserIdRef.current) return;
+      void api.put('/api/quick-order/prefs', queued.patch).catch(() => {});
+    }, QUICK_ORDER_PREFS_SAVE_MS);
+  }
+
+  function refreshQuickOrderLists() {
+    const userId = activeUserIdRef.current;
+    if (!api || !userId) return;
+    void api
+      .get('/api/quick-order')
+      .then((res) => {
+        if (activeUserIdRef.current !== userId) return;
+        const { frequent, recent } = readQuickOrderData(res.data);
+        setQuickOrder((current) => ({ ...current, frequent, recent }));
+      })
+      .catch(() => {});
+  }
 
   const quickFilters = useMemo<QuickFilter[]>(
     () =>
@@ -2444,6 +2542,7 @@ export default function ServerStandalonePage() {
       smartSession.current = newSessionKey('staff');
       if (!isCurrent()) return;
       toast.success(t('orderSent'));
+      refreshQuickOrderLists();
       if (user && !guestTable) clearSelectedTable();
       // rawOrder only has table_id/customer_id; the KOT/slip renderers need the nested table/customer for display.
       const enrichedOrder = {
@@ -2571,13 +2670,117 @@ export default function ServerStandalonePage() {
     }
     return id;
   };
+  function addFromMenu(product: Product, quantity: number) {
+    if (sendInFlightRef.current) return;
+    if (productNeedsCustomizer(product)) openAddonModal(product, quantity, null);
+    else addDraftLine(product, quantity, [], '');
+  }
+
+  const quickOrderOn = Boolean(user) && !guestMode && quickOrder.settings.enabled;
+  const quickOrderState: QuickOrderPanelState = !quickOrderOn
+    ? 'closed'
+    : quickOrder.prefs.panelState === 'pinned' && !quickOrder.settings.stickyEnabled
+      ? 'open'
+      : quickOrder.prefs.panelState;
+  const quickOrderCanPin = quickOrder.settings.personalPinsEnabled;
+  const menuProductById = useMemo(
+    () => new Map(shownMenu.products.map((product) => [String(product.id), product])),
+    [shownMenu.products],
+  );
+  const quickOrderPinIds = (
+    (quickOrderCanPin ? quickOrder.prefs.pins : null) ?? quickOrder.settings.storePins
+  ).filter((id) => menuProductById.has(id));
+  const quickOrderPinSet = new Set(quickOrderPinIds);
+  const sentQuantities = useMemo(() => {
+    const quantities = new Map<string, number>();
+    for (const item of currentOrder?.items ?? []) {
+      if (!item.product_id || isCancelledItem(String(item.status))) continue;
+      const id = String(item.product_id);
+      quantities.set(id, (quantities.get(id) || 0) + Number(item.quantity || 0));
+    }
+    return quantities;
+  }, [currentOrder]);
+  const soldOutOnMenu = (product: Product) =>
+    Boolean(smartGrid) &&
+    (smartGrid?.types?.[product.id] ?? product.smart_badge ?? null) === 'sold_out';
+  const quickOrderCards = (ids: string[]): QuickOrderCardInfo[] =>
+    ids.flatMap((id) => {
+      const product = menuProductById.get(id);
+      if (!product) return [];
+      return [
+        {
+          product,
+          quantity: (draftQuantities.get(product.id) || 0) + (sentQuantities.get(id) || 0),
+          soldOut: soldOutOnMenu(product),
+          pinned: quickOrderPinSet.has(id),
+        },
+      ];
+    });
+  function toggleQuickOrderPin(product: Product) {
+    const id = String(product.id);
+    if (quickOrderPinSet.has(id)) {
+      saveQuickOrderPrefs({ pins: quickOrderPinIds.filter((pin) => pin !== id) });
+      return;
+    }
+    if (quickOrderPinIds.length >= quickOrder.settings.maxPinnedItems) {
+      toast.error(t('quickOrderPinLimit', { max: quickOrder.settings.maxPinnedItems }));
+      return;
+    }
+    saveQuickOrderPrefs({ pins: [...quickOrderPinIds, id] });
+  }
+  function quickAdd(product: Product) {
+    if (sendInFlightRef.current || sending || orderingLocked || addonModalProduct) return;
+    if (soldOutOnMenu(product)) return;
+    const at = performance.now();
+    const last = quickAddRef.current;
+    if (last && last.id === product.id && at - last.at < QUICK_ADD_REPEAT_MS) return;
+    quickAddRef.current = { id: product.id, at };
+    addFromMenu(product, 1);
+  }
+  async function saveStorePins() {
+    if (!api || savingStorePins) return;
+    setSavingStorePins(true);
+    try {
+      const res = await api.put('/api/quick-order/store-pins', { product_ids: quickOrderPinIds });
+      const { settings } = readQuickOrderData({ settings: res.data?.settings });
+      setQuickOrder((current) => ({ ...current, settings }));
+      toast.success(t('quickOrderStorePinsSaved'));
+    } catch (error: unknown) {
+      toastApiError(error, t('quickOrderStorePinsFailed'), apiErrorT);
+    } finally {
+      setSavingStorePins(false);
+    }
+  }
+  const quickOrderPanel =
+    quickOrderState === 'closed' ? null : (
+      <QuickOrderPanel
+        tab={quickOrder.prefs.lastTab}
+        onTab={(lastTab) => saveQuickOrderPrefs({ lastTab })}
+        groups={{
+          pinned: quickOrderCards(quickOrderPinIds),
+          ...(quickOrder.settings.frequent.enabled
+            ? { frequent: quickOrderCards(quickOrder.frequent) }
+            : {}),
+          ...(quickOrder.settings.recent.enabled
+            ? { recent: quickOrderCards(quickOrder.recent) }
+            : {}),
+        }}
+        lookbackDays={quickOrder.settings.frequent.lookbackDays}
+        disabled={sending || orderingLocked}
+        canPin={quickOrderCanPin}
+        formatPrice={(amount) => money(amount, regional)}
+        onAdd={quickAdd}
+        onTogglePin={toggleQuickOrderPin}
+        onEditPins={() => setQuickOrderPinsOpen(true)}
+      />
+    );
+
   const pickSuggestion = (suggestion: Suggestion) => {
     const id = suggestionId(suggestion);
     smartEvents.push({ kind: 'accepted', ...eventFields(suggestion, id) });
     markPendingRecommendation(suggestion.product.id, id);
     setSuggestionSheet(false);
-    if (productNeedsCustomizer(suggestion.product)) openAddonModal(suggestion.product, 1, null);
-    else addDraftLine(suggestion.product, 1, [], '');
+    addFromMenu(suggestion.product, 1);
   };
   const dismissSuggestion = (suggestion: Suggestion) => {
     smartEvents.push({ kind: 'dismissed', ...eventFields(suggestion, suggestionId(suggestion)) });
@@ -3542,12 +3745,7 @@ export default function ServerStandalonePage() {
               categorySort={regional?.category_sort}
               itemSort={regional?.item_sort}
               disabled={sending || orderingLocked}
-              onProductClick={(product, quantity) => {
-                if (sendInFlightRef.current) return;
-                if (productNeedsCustomizer(product)) {
-                  openAddonModal(product, quantity, null);
-                } else addDraftLine(product, quantity, [], '');
-              }}
+              onProductClick={addFromMenu}
               onScannedVariant={(product, variant, quantity) => {
                 if (sendInFlightRef.current) return;
                 if (scannedVariantNeedsCustomizer(product, variant)) {
@@ -3568,6 +3766,47 @@ export default function ServerStandalonePage() {
               smartBadges={smartGrid}
               scrollSpy
               flat
+              toolbarActions={
+                quickOrderOn
+                  ? ({ searchActive }) => (
+                      <QuickOrderToolbar
+                        state={quickOrderState}
+                        stickyEnabled={quickOrder.settings.stickyEnabled}
+                        showMember={quickOrder.settings.member.showButtonWhenPinned}
+                        compact={searchActive}
+                        onToggle={() =>
+                          saveQuickOrderPrefs({
+                            panelState: quickOrderState === 'closed' ? 'open' : 'closed',
+                          })
+                        }
+                        onPin={() => saveQuickOrderPrefs({ panelState: 'pinned' })}
+                        onUnpin={() => saveQuickOrderPrefs({ panelState: 'open' })}
+                        onMember={
+                          quickOrder.settings.member.enabled ||
+                          process.env.NODE_ENV !== 'production'
+                            ? () => setMemberPreviewOpen(true)
+                            : undefined
+                        }
+                      />
+                    )
+                  : undefined
+              }
+              pinnedHeader={quickOrderState === 'pinned' ? quickOrderPanel : undefined}
+              catalogHeader={quickOrderState === 'open' ? quickOrderPanel : undefined}
+              stickyToolbarClassName={
+                quickOrderState === 'pinned' ? 'bg-background md:bg-card' : undefined
+              }
+              renderCardAction={
+                quickOrderOn && quickOrderCanPin
+                  ? (product) => (
+                      <MenuCardPin
+                        product={product}
+                        pinned={quickOrderPinSet.has(String(product.id))}
+                        onToggle={toggleQuickOrderPin}
+                      />
+                    )
+                  : undefined
+              }
             />
             {suggestionSheet && guestMode && suggestions.length > 0 && (
               <SuggestionStrip
@@ -3668,6 +3907,26 @@ export default function ServerStandalonePage() {
           <div className="max-h-[80vh] overflow-y-auto px-3 pb-3">{ticketPanelBody}</div>
         </DrawerContent>
       </Drawer>
+
+      {quickOrderOn && (
+        <QuickOrderPinsDrawer
+          open={quickOrderPinsOpen}
+          onOpenChange={setQuickOrderPinsOpen}
+          pins={quickOrderPinIds.flatMap((id) => menuProductById.get(id) ?? [])}
+          products={shownMenu.products}
+          maxPins={quickOrder.settings.maxPinnedItems}
+          canSaveForStore={tenantCan(user as unknown as Tenant, 'catalog.manage')}
+          savingForStore={savingStorePins}
+          usingStorePins={quickOrder.prefs.pins === null}
+          formatPrice={(amount) => money(amount, regional)}
+          onChange={(pins) => saveQuickOrderPrefs({ pins })}
+          onReset={() => saveQuickOrderPrefs({ pins: null })}
+          onSaveForStore={() => void saveStorePins()}
+        />
+      )}
+      {quickOrderOn && (
+        <MemberPlaceholderDialog open={memberPreviewOpen} onOpenChange={setMemberPreviewOpen} />
+      )}
 
       {addonModalProduct && (
         <AddonModal

@@ -3,6 +3,7 @@
 import {
   lazy,
   Suspense,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -400,6 +401,16 @@ interface Props {
   bestseller?: BestsellerGridBadge | null;
   /** One badge per item (sold out, limited, signature, new, trending, bestseller); replaces `bestseller` ranks. */
   smartBadges?: SmartGridBadges | null;
+  /** Extra buttons in the flat toolbar, between the category list button and the category tabs. */
+  toolbarActions?: (state: { searchActive: boolean }) => ReactNode;
+  /** Shown under the toolbar, outside the catalog scroll, so it stays put while the menu scrolls. */
+  pinnedHeader?: ReactNode;
+  /** Shown at the top of the catalog scroll, so it scrolls away with the menu. */
+  catalogHeader?: ReactNode;
+  /** Keeps the toolbar and pinned header at the top of an outer scroll container too; the classes give it a backdrop. */
+  stickyToolbarClassName?: string;
+  /** A small control over each card's photo, such as a pin toggle. */
+  renderCardAction?: (product: Product) => ReactNode;
 }
 
 export interface SmartGridBadges {
@@ -451,6 +462,11 @@ export default function ProductGrid({
   flingScale,
   bestseller = null,
   smartBadges = null,
+  toolbarActions,
+  pinnedHeader,
+  catalogHeader,
+  stickyToolbarClassName,
+  renderCardAction,
   categorySort = 'saved',
   itemSort = 'saved',
   currency,
@@ -758,7 +774,7 @@ export default function ProductGrid({
       (bestseller.ranks?.[product.id] ?? product.bestseller_rank) ? (
       <BestsellerBadge style={bestseller.style} label={bestseller.label} />
     ) : null;
-    return (
+    const card = (
       <button
         key={product.id}
         data-testid="pos-product-card"
@@ -770,7 +786,7 @@ export default function ProductGrid({
           if (!validateSelectionQuantity(product, quantity)) return;
           onProductClick(product, quantity);
         }}
-        className={`${
+        className={`${renderCardAction ? 'w-full ' : ''}${
           flat
             ? 'rounded-xl active:opacity-70'
             : 'min-h-36 bg-card rounded-xl p-2.5 border border-border hover:border-brand/40 active:border-brand active:bg-muted/40 hover:shadow-md'
@@ -873,165 +889,186 @@ export default function ProductGrid({
         </div>
       </button>
     );
+    if (!renderCardAction) return card;
+    return (
+      <div key={product.id} className="relative min-w-0">
+        {card}
+        <div className="pointer-events-none absolute inset-x-0 top-0 aspect-square">
+          <div className="pointer-events-auto absolute end-1.5 top-8 z-20">
+            {renderCardAction(product)}
+          </div>
+        </div>
+      </div>
+    );
   };
 
   return (
     <div
       ref={gridRootRef}
       data-testid="pos-product-grid"
-      className="flex-1 flex flex-col min-w-0 h-full overflow-hidden"
+      className={`flex-1 flex flex-col min-w-0 h-full ${stickyToolbarClassName ? 'overflow-clip' : 'overflow-hidden'}`}
     >
-      <div className={`shrink-0 mb-3 ${flat ? 'flex items-center gap-2' : ''}`}>
-        <div
-          className={`relative ${flat ? `shrink-0 pb-1 ${searchCollapsed ? 'w-9' : 'w-40'}` : 'mb-2'}`}
-        >
-          <Search
-            size={searchCollapsed ? 18 : 16}
-            className={`absolute top-1/2 -translate-y-1/2 pointer-events-none ${searchCollapsed ? 'start-2.5 -mt-0.5 text-foreground' : 'start-3 text-muted-foreground'}`}
-          />
-          <input
-            ref={searchInputRef}
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onFocus={() => setSearchOpen(true)}
-            onBlur={() => setSearchOpen(false)}
-            onKeyDown={(e) => {
-              if (
-                e.nativeEvent?.isComposing ||
-                (e as { isComposing?: boolean }).isComposing ||
-                e.keyCode === 229
-              ) {
-                return;
-              }
-              if (e.key === 'Escape' && search) {
-                e.stopPropagation?.();
-                setSearch('');
-                return;
-              }
-              if (e.key !== 'Enter' || disabled) return;
-              // Typed or pasted barcode, or multiplier search (e.g. 3*latte)
-              const trimmed = search.trim();
-              if (!trimmed) return;
-              const rawMatch = resolveScannedProduct(trimmed, products);
-              const parsedQty = rawMatch ? null : parseQuantitySearch(trimmed);
-              const targetCode = parsedQty ? parsedQty.query : trimmed;
-              if (!targetCode) return;
-              const quantityToAdd = parsedQty ? parsedQty.quantity : 1;
-              const match = rawMatch ?? resolveScannedProduct(targetCode, products);
-              if (match) {
-                if (match.scaleBarcode) {
-                  const matchedQuantity = match.quantity * quantityToAdd;
-                  if (!validateSelectionQuantity(match.product, matchedQuantity)) return;
-                  onScaledProduct(match.product, matchedQuantity);
-                } else if (match.variant) {
-                  if (!validateSelectionQuantity(match.product, quantityToAdd)) return;
-                  onScannedVariant(match.product, match.variant, quantityToAdd);
-                } else {
-                  if (!validateSelectionQuantity(match.product, quantityToAdd)) return;
-                  onProductClick(match.product, quantityToAdd);
+      <div
+        className={
+          stickyToolbarClassName
+            ? `sticky top-0 z-20 shrink-0 ${stickyToolbarClassName}`
+            : 'contents'
+        }
+      >
+        <div className={`shrink-0 mb-3 ${flat ? 'flex items-center gap-2' : ''}`}>
+          <div
+            className={`relative ${flat ? `shrink-0 pb-1 ${searchCollapsed ? 'w-9' : 'w-40'}` : 'mb-2'}`}
+          >
+            <Search
+              size={searchCollapsed ? 18 : 16}
+              className={`absolute top-1/2 -translate-y-1/2 pointer-events-none ${searchCollapsed ? 'start-2.5 -mt-0.5 text-foreground' : 'start-3 text-muted-foreground'}`}
+            />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onFocus={() => setSearchOpen(true)}
+              onBlur={() => setSearchOpen(false)}
+              onKeyDown={(e) => {
+                if (
+                  e.nativeEvent?.isComposing ||
+                  (e as { isComposing?: boolean }).isComposing ||
+                  e.keyCode === 229
+                ) {
+                  return;
                 }
-                setSearch('');
-                return;
-              }
+                if (e.key === 'Escape' && search) {
+                  e.stopPropagation?.();
+                  setSearch('');
+                  return;
+                }
+                if (e.key !== 'Enter' || disabled) return;
+                // Typed or pasted barcode, or multiplier search (e.g. 3*latte)
+                const trimmed = search.trim();
+                if (!trimmed) return;
+                const rawMatch = resolveScannedProduct(trimmed, products);
+                const parsedQty = rawMatch ? null : parseQuantitySearch(trimmed);
+                const targetCode = parsedQty ? parsedQty.query : trimmed;
+                if (!targetCode) return;
+                const quantityToAdd = parsedQty ? parsedQty.quantity : 1;
+                const match = rawMatch ?? resolveScannedProduct(targetCode, products);
+                if (match) {
+                  if (match.scaleBarcode) {
+                    const matchedQuantity = match.quantity * quantityToAdd;
+                    if (!validateSelectionQuantity(match.product, matchedQuantity)) return;
+                    onScaledProduct(match.product, matchedQuantity);
+                  } else if (match.variant) {
+                    if (!validateSelectionQuantity(match.product, quantityToAdd)) return;
+                    onScannedVariant(match.product, match.variant, quantityToAdd);
+                  } else {
+                    if (!validateSelectionQuantity(match.product, quantityToAdd)) return;
+                    onProductClick(match.product, quantityToAdd);
+                  }
+                  setSearch('');
+                  return;
+                }
 
-              const matchedProduct =
-                filtered.find((p) => p.name.toLowerCase() === targetCode.toLowerCase()) ||
-                (filtered.length === 1 ? filtered[0] : null);
+                const matchedProduct =
+                  filtered.find((p) => p.name.toLowerCase() === targetCode.toLowerCase()) ||
+                  (filtered.length === 1 ? filtered[0] : null);
 
-              if (matchedProduct) {
-                if (!validateSelectionQuantity(matchedProduct, quantityToAdd)) return;
-                onProductClick(matchedProduct, quantityToAdd);
-                setSearch('');
-              }
-            }}
-            placeholder={searchPlaceholder ?? `${t('searchProducts')} [/]`}
-            data-testid="pos-product-search"
-            className={`w-full py-2 border outline-none transition-colors text-sm ${searchCollapsed ? 'px-0' : 'ps-9 pe-8'} ${
-              flat
-                ? `bg-muted/60 border-transparent rounded-full focus:border-brand/40 ${searchCollapsed ? 'cursor-pointer placeholder:text-transparent' : ''}`
-                : 'bg-card border-border rounded-xl focus:border-brand'
-            }`}
-          />
-          {search ? (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('');
-                searchInputRef.current?.focus();
+                if (matchedProduct) {
+                  if (!validateSelectionQuantity(matchedProduct, quantityToAdd)) return;
+                  onProductClick(matchedProduct, quantityToAdd);
+                  setSearch('');
+                }
               }}
-              aria-label={tCommon('clear')}
-              data-testid="pos-product-search-clear"
-              className="absolute end-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-            >
-              <X size={14} />
-            </button>
-          ) : (
-            !flat && (
-              <kbd className="hidden sm:inline-flex absolute end-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded border border-border bg-muted text-[10px] font-mono text-muted-foreground pointer-events-none">
-                /
-              </kbd>
-            )
+              placeholder={searchPlaceholder ?? `${t('searchProducts')} [/]`}
+              data-testid="pos-product-search"
+              className={`w-full py-2 border outline-none transition-colors text-sm ${searchCollapsed ? 'px-0' : 'ps-9 pe-8'} ${
+                flat
+                  ? `bg-muted/60 border-transparent rounded-full focus:border-brand/40 ${searchCollapsed ? 'cursor-pointer placeholder:text-transparent' : ''}`
+                  : 'bg-card border-border rounded-xl focus:border-brand'
+              }`}
+            />
+            {search ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  searchInputRef.current?.focus();
+                }}
+                aria-label={tCommon('clear')}
+                data-testid="pos-product-search-clear"
+                className="absolute end-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              >
+                <X size={14} />
+              </button>
+            ) : (
+              !flat && (
+                <kbd className="hidden sm:inline-flex absolute end-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded border border-border bg-muted text-[10px] font-mono text-muted-foreground pointer-events-none">
+                  /
+                </kbd>
+              )
+            )}
+          </div>
+          {flat && (
+            <CategoryMenu
+              label={t('categoryMenu')}
+              allLabel={t('allCategories')}
+              allSelected={!quickFilter && !selectedCategory}
+              setSelectedCategory={chooseCategory}
+              extraChips={quickFilters.map((filter) => ({
+                key: filter.key,
+                label: filter.label,
+                active: quickKey === filter.key,
+                onSelect: () => chooseQuickFilter(filter.key),
+              }))}
+            />
           )}
-        </div>
-        {flat && (
-          <CategoryMenu
-            label={t('categoryMenu')}
-            allLabel={t('allCategories')}
-            allSelected={!quickFilter && !selectedCategory}
+          {toolbarActions?.({ searchActive: !searchCollapsed })}
+          <CategoryRow
+            className={`pb-1 ${flat ? 'min-w-0 flex-1 ms-2' : ''}`}
+            collapse={collapseCategories}
+            categories={rowCategories}
+            selectedCategory={quickFilter ? null : scrollSpy ? selectedCategory : activeRootId}
             setSelectedCategory={chooseCategory}
+            allLabel={t('allCategories')}
+            flat={flat}
+            allSelected={!quickFilter && !selectedCategory}
             extraChips={quickFilters.map((filter) => ({
               key: filter.key,
               label: filter.label,
               active: quickKey === filter.key,
               onSelect: () => chooseQuickFilter(filter.key),
             }))}
+            resetKey={
+              collapseCategories
+                ? cart.customer?.id == null
+                  ? null
+                  : String(cart.customer.id)
+                : null
+            }
           />
-        )}
-        <CategoryRow
-          className={`pb-1 ${flat ? 'min-w-0 flex-1 ms-2' : ''}`}
-          collapse={collapseCategories}
-          categories={rowCategories}
-          selectedCategory={quickFilter ? null : scrollSpy ? selectedCategory : activeRootId}
-          setSelectedCategory={chooseCategory}
-          allLabel={t('allCategories')}
-          flat={flat}
-          allSelected={!quickFilter && !selectedCategory}
-          extraChips={quickFilters.map((filter) => ({
-            key: filter.key,
-            label: filter.label,
-            active: quickKey === filter.key,
-            onSelect: () => chooseQuickFilter(filter.key),
-          }))}
-          resetKey={
-            collapseCategories
-              ? cart.customer?.id == null
-                ? null
-                : String(cart.customer.id)
-              : null
-          }
-        />
-        {!scrollSpy && activeSubcategories.length > 0 && (
-          <div
-            data-testid="pos-subcategory-row"
-            className="mt-1.5 flex flex-nowrap gap-2 overflow-x-auto pb-1"
-          >
-            {activeSubcategories.map((sub) => (
-              <CategoryChip
-                key={sub.id}
-                categoryName={sub.name}
-                flat={flat}
-                categoryColor={sub.color}
-                isSelected={activeSubcategoryId === String(sub.id)}
-                onSelect={() =>
-                  setSelectedCategory(
-                    activeSubcategoryId === String(sub.id) ? activeRootId : String(sub.id),
-                  )
-                }
-              />
-            ))}
-          </div>
-        )}
+          {!scrollSpy && activeSubcategories.length > 0 && (
+            <div
+              data-testid="pos-subcategory-row"
+              className="mt-1.5 flex flex-nowrap gap-2 overflow-x-auto pb-1"
+            >
+              {activeSubcategories.map((sub) => (
+                <CategoryChip
+                  key={sub.id}
+                  categoryName={sub.name}
+                  flat={flat}
+                  categoryColor={sub.color}
+                  isSelected={activeSubcategoryId === String(sub.id)}
+                  onSelect={() =>
+                    setSelectedCategory(
+                      activeSubcategoryId === String(sub.id) ? activeRootId : String(sub.id),
+                    )
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </div>
+        {pinnedHeader}
       </div>
 
       {/* min-h-0 overrides the content-based automatic minimum size, so a long
@@ -1043,6 +1080,7 @@ export default function ProductGrid({
         // Looping shifts the scroll itself; the browser's own scroll anchoring would shift it twice.
         className={`flex-1 min-h-0 overflow-y-auto overscroll-contain pb-20 md:pb-0 ${looping ? '[overflow-anchor:none]' : ''}`}
       >
+        {catalogHeader}
         {quickFilter && filtered.length === 0 ? (
           <p
             data-testid="pos-quick-filter-empty"

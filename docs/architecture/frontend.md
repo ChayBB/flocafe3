@@ -232,6 +232,32 @@ The frames, the handshake, and the server-side conditions live in
 The KDS message bar detects table moves and merges from table and order identities, independently
 of translated labels. Loading the store language or renaming a table does not create a move notice.
 
+### The Server App's Quick Order strip
+
+Staff on `/server-standalone` get a Quick Order button (the orange lightning bolt) in the menu
+toolbar, between the category list button and the category tabs. It opens a strip with three tabs:
+the staff member's pinned dishes, the store's most ordered dishes over the last week, and the most
+recently ordered ones. The strip has three states. Closed hides it. Open puts it at the top of the
+menu list, so it scrolls away with the menu. Pinned (the chain button) keeps the toolbar and strip
+at the top while the menu scrolls; the store banner and table list still scroll. Closing also
+unpins. A Member button shows only while pinned. It is a disabled preview with no requests behind
+it.
+
+Each dish card in the strip shows the quantity on the table: the unsent ticket plus the items
+already sent. Adding a dish goes through the same path as tapping it in the menu. A dish with
+options, variants, a weight, or a kitchen-set price opens its options dialog. A sold-out dish
+cannot be added. Nothing is sent to the kitchen from the strip, and staff can add dishes before
+they choose a table. A tap is ignored only when it repeats the same dish within 120 ms.
+
+A pin on every menu card's photo, and the strip's edit drawer, pin, unpin, and reorder dishes, up
+to `maxPinnedItems` (24 by default). Staff who have not pinned anything see the store's pins, which
+a user with `catalog.manage` sets from the same drawer. The pins, panel state, and last tab are
+saved per staff member in `staff_quick_order_prefs` through `/api/quick-order`, so they follow the
+staff member to another phone. The strip reads names, prices, and stock from the menu the page
+already loaded and stores only product ids. The backend still prices every order.
+`ProductGrid` takes the toolbar buttons, the two strip positions, the sticky backdrop, and the
+card control as optional props. The POS and Cloud QR menus pass none of them and render as before.
+
 ## The permission model
 
 ### Two catalogs, and which one you are looking at

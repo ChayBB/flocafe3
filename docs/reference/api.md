@@ -250,6 +250,21 @@ In product create/update requests, each `variants` entry may include a positive 
 value. Product reads return the field on each variant; see [product invariants](product-invariants.md#supplies-stock-and-recipe-depletion)
 for its recipe-depletion behavior.
 
+### Quick order
+
+Router: `main/routes/quick-order.ts`. Full path: `/api/quick-order`. Feeds the Server App's Quick
+Order strip. Store settings live in the `quick_order_settings` setting
+(`shared/quick-order.ts` normalizes them); each staff member's pins and panel state live in
+`staff_quick_order_prefs`.
+
+| Method | Path | Authorization | Parameters | Response |
+| ------ | ------------- | ----------------- | ---------------------------------------------- | -------- |
+| `GET` | `/` | `catalog.view` | none | `{ settings, prefs, frequent, recent }` for the signed-in user. `frequent` ranks the store's items by quantity over `settings.frequent.lookbackDays` (default 7); `recent` lists the most recently ordered items of the last 30 days; both skip terminal items, cancelled orders and inactive products. `prefs.pins` is `null` until the user pins something, and the store's `settings.storePins` show until then. |
+| `PUT` | `/prefs` | `catalog.view` | body: `panelState` (`closed`, `open`, `pinned`), `lastTab` (`pinned`, `frequent`, `recent`), `pins` (product ids, or `null` to return to the store's pins) | `{ prefs }`; `400` `invalid_setting` with `field`. `pins` is ignored while `personalPinsEnabled` is off. |
+| `PUT` | `/store-pins` | `catalog.manage` | body: `product_ids` | `{ settings }` with the store's default pins. |
+| `GET` | `/settings` | `settings.view` | none | `{ settings }` |
+| `PUT` | `/settings` | `settings.manage` | body: partial settings | `{ settings }`; `400` `invalid_setting` with `field`. `member.enabled` always stays `false`. |
+
 ### Recipes
 
 Router: `main/routes/recipes.ts`. Full path: `/api/recipes`.
@@ -1231,7 +1246,7 @@ The Server App implements no business logic. It authenticates the caller, checks
 `http://127.0.0.1:<main port>/api/...`. [System overview](../architecture/overview.md#the-server-app-is-a-filtered-proxy-not-a-second-api)
 owns that boundary model; this section is the allowlist.
 
-Twenty-five routes in total, thirteen of which forward:
+The forwarding routes:
 
 | Method | Path | Forwards to |
 | ------ | ---------------------------- | -------------------------------------------------------------------------------------- |
@@ -1249,6 +1264,9 @@ Twenty-five routes in total, thirteen of which forward:
 | `POST` | `/api/printers/print-kot` | `POST /api/printers/print-kot` |
 | `POST` | `/api/printers/print-bill` | `POST /api/printers/print-bill`. Returns `403` `BILL_PRINTING_DISABLED` when the Server App setting is off, or `409` `served_unconfirmed` until the order has at least one live item and every live item is confirmed served. The same service confirmation applies when a user with the `server` role calls the main API directly. |
 | `GET` | `/api/products/popular` | `GET /api/products/popular` |
+| `GET` | `/api/quick-order` | `GET /api/quick-order` |
+| `PUT` | `/api/quick-order/prefs` | `PUT /api/quick-order/prefs` |
+| `PUT` | `/api/quick-order/store-pins` | `PUT /api/quick-order/store-pins` |
 
 Adding a route to `3001` does not expose it on `3003`. A path becomes reachable from the Server App
 only when a forwarding route is added to `main/server-app.ts`.
