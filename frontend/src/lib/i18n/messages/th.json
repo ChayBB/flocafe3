@@ -4750,10 +4750,16 @@
     "colStatus": "สถานะ",
     "rowStatus": {
       "badge": "ได้ป้าย",
+      "excluded": "ยกเว้นไว้",
       "below_minimum": "ต่ำกว่าขั้นต่ำ ({minimum})",
       "outside_top_n": "ไม่ติดอันดับ",
       "disabled": "ปิดป้ายอยู่"
-    }
+    },
+    "exclusionsHint": "เมนูพื้นฐานอย่างข้าวสวย น้ำแข็ง หรือผ้าเย็น ขายได้ทุกโต๊ะ จึงไม่ควรได้ป้าย",
+    "excludedProducts": "เมนูที่ไม่ให้ป้าย",
+    "excludedCategories": "หมวดที่ไม่ให้ป้าย",
+    "addExclusion": "+ เพิ่ม",
+    "removeExclusion": "เอาออก"
   },
   "smartMenu": {
     "title": "สั่งเพิ่มไหม",

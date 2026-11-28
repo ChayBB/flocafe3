@@ -14,6 +14,7 @@ export const BESTSELLER_MAXIMUM_RANKS = [3, 5, 10] as const;
 export const BESTSELLER_LOOKBACK_DAYS = { min: 1, max: 90 } as const;
 export const BESTSELLER_MINIMUM_QUANTITY = { min: 1, max: 100_000 } as const;
 export const BESTSELLER_LABEL_MAX_LENGTH = 24;
+export const BESTSELLER_EXCLUSION_MAX = 500;
 
 export interface BestsellerSettings {
   enabled: boolean;
@@ -31,6 +32,9 @@ export interface BestsellerSettings {
   showOnCustomerMenu: boolean;
   showOnQrOrdering: boolean;
   showOnStaffMenu: boolean;
+  /** Staples such as rice, ice or towels that should never get the badge. */
+  excludedProductIds: string[];
+  excludedCategoryIds: string[];
 }
 
 export const DEFAULT_BESTSELLER_SETTINGS: Readonly<BestsellerSettings> = Object.freeze({
@@ -49,6 +53,8 @@ export const DEFAULT_BESTSELLER_SETTINGS: Readonly<BestsellerSettings> = Object.
   showOnCustomerMenu: true,
   showOnQrOrdering: true,
   showOnStaffMenu: false,
+  excludedProductIds: [],
+  excludedCategoryIds: [],
 });
 
 /** What a menu needs to draw the badge; never carries sales quantities. */
@@ -74,6 +80,13 @@ function label(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed && Array.from(trimmed).length <= BESTSELLER_LABEL_MAX_LENGTH ? trimmed : null;
+}
+
+function idList(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > BESTSELLER_EXCLUSION_MAX) return null;
+  if (!value.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 128))
+    return null;
+  return [...new Set(value as string[])].sort();
 }
 
 /** Validates a full or partial update on top of `base`; the first invalid field is reported. */
@@ -144,6 +157,12 @@ export function normalizeBestsellerSettings(
   for (const key of ['badgeLabelTh', 'badgeLabelEn'] as const) {
     if (!has(key)) continue;
     const v = label(raw[key]);
+    if (v === null) return { ok: false, field: key };
+    next[key] = v;
+  }
+  for (const key of ['excludedProductIds', 'excludedCategoryIds'] as const) {
+    if (!has(key)) continue;
+    const v = idList(raw[key]);
     if (v === null) return { ok: false, field: key };
     next[key] = v;
   }

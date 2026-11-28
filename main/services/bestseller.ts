@@ -79,13 +79,25 @@ export function bestsellerWindow(db: Db, lookbackDays: number, today?: string) {
 }
 
 /** Top items per category (or store-wide) at or above the minimum; ties go to the lower item ID. */
+export function isExcludedFromBestseller(
+  row: { product_id: string; category_id: string | null },
+  settings: Partial<Pick<BestsellerSettings, 'excludedProductIds' | 'excludedCategoryIds'>>,
+): boolean {
+  return Boolean(
+    settings.excludedProductIds?.includes(row.product_id) ||
+    (row.category_id !== null && settings.excludedCategoryIds?.includes(row.category_id)),
+  );
+}
+
 export function rankBestsellers(
   rows: NetSalesRow[],
-  settings: Pick<BestsellerSettings, 'minimumQuantity' | 'maximumRank' | 'rankingScope'>,
+  settings: Pick<BestsellerSettings, 'minimumQuantity' | 'maximumRank' | 'rankingScope'> &
+    Partial<Pick<BestsellerSettings, 'excludedProductIds' | 'excludedCategoryIds'>>,
 ): RankedItem[] {
   const buckets = new Map<string, NetSalesRow[]>();
   for (const row of rows) {
     if (row.net_quantity < settings.minimumQuantity) continue;
+    if (isExcludedFromBestseller(row, settings)) continue;
     const key = settings.rankingScope === 'store' ? '' : (row.category_id ?? '');
     const bucket = buckets.get(key) ?? [];
     bucket.push(row);

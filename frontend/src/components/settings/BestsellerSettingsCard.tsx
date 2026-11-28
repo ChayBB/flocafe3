@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { LoaderCircle, RefreshCw } from 'lucide-react';
+import { LoaderCircle, RefreshCw, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -47,8 +47,73 @@ type PreviewRow = {
   category_name: string | null;
   net_quantity: number;
   rank: number | null;
-  status: 'badge' | 'below_minimum' | 'outside_top_n' | 'disabled';
+  status: 'badge' | 'excluded' | 'below_minimum' | 'outside_top_n' | 'disabled';
 };
+
+type Named = { id: string; name: string };
+
+/** Picks menu items or categories that never get the badge, e.g. rice, ice or towels. */
+function ExclusionList({
+  label,
+  placeholder,
+  options,
+  selected,
+  disabled,
+  onChange,
+  removeLabel,
+}: {
+  label: string;
+  placeholder: string;
+  options: Named[];
+  selected: string[];
+  disabled: boolean;
+  onChange: (ids: string[]) => void;
+  removeLabel: string;
+}) {
+  const nameOf = new Map(options.map((option) => [option.id, option.name]));
+  return (
+    <div className="grid gap-1.5">
+      <span className="text-sm text-muted-foreground">{label}</span>
+      <div className="flex flex-wrap gap-1.5">
+        {selected.map((id) => (
+          <span
+            key={id}
+            className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs"
+          >
+            {nameOf.get(id) ?? id}
+            {!disabled && (
+              <button
+                type="button"
+                aria-label={`${removeLabel} ${nameOf.get(id) ?? id}`}
+                onClick={() => onChange(selected.filter((item) => item !== id))}
+                className="rounded-full text-muted-foreground hover:text-foreground"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </span>
+        ))}
+        <select
+          value=""
+          disabled={disabled}
+          onChange={(event) => {
+            if (event.target.value) onChange([...selected, event.target.value].sort());
+          }}
+          className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+        >
+          <option value="">{placeholder}</option>
+          {options
+            .filter((option) => !selected.includes(option.id))
+            .map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.name}
+              </option>
+            ))}
+        </select>
+      </div>
+    </div>
+  );
+}
 
 const SWITCHES = [
   'showOnCustomerMenu',
@@ -66,6 +131,29 @@ export function BestsellerSettingsCard() {
   const [draft, setDraft] = useState<BestsellerSettings | null>(null);
   const [preview, setPreview] = useState<PreviewRow[] | null>(null);
   const [busy, setBusy] = useState<'save' | 'recalculate' | null>(null);
+  const [menuItems, setMenuItems] = useState<Named[]>([]);
+  const [menuCategories, setMenuCategories] = useState<Named[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const flat = (rows: unknown): { id?: unknown; name?: unknown }[] =>
+      (Array.isArray(rows) ? rows : []).flatMap((row) => [row, ...flat(row?.children)]);
+    const names = (rows: unknown): Named[] =>
+      flat(rows)
+        .filter((row): row is Named => Boolean(row?.id && row?.name))
+        .map(({ id, name }) => ({ id: String(id), name: String(name) }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'th'));
+    Promise.all([api.get('/products'), api.get('/categories')])
+      .then(([products, categories]) => {
+        if (cancelled) return;
+        setMenuItems(names(products.data?.products ?? products.data));
+        setMenuCategories(names(categories.data?.categories ?? categories.data));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const loadPreview = useCallback(() => {
     if (!canSeeSales) return;
@@ -313,6 +401,28 @@ export function BestsellerSettingsCard() {
         ))}
       </div>
 
+      <div className="grid gap-3 rounded-lg bg-muted/40 p-3">
+        <p className="text-xs text-muted-foreground">{t('exclusionsHint')}</p>
+        <ExclusionList
+          label={t('excludedProducts')}
+          placeholder={t('addExclusion')}
+          options={menuItems}
+          selected={draft.excludedProductIds}
+          disabled={!canManage}
+          onChange={(ids) => set('excludedProductIds', ids)}
+          removeLabel={t('removeExclusion')}
+        />
+        <ExclusionList
+          label={t('excludedCategories')}
+          placeholder={t('addExclusion')}
+          options={menuCategories}
+          selected={draft.excludedCategoryIds}
+          disabled={!canManage}
+          onChange={(ids) => set('excludedCategoryIds', ids)}
+          removeLabel={t('removeExclusion')}
+        />
+      </div>
+
       {!checked.ok && <p className="text-sm text-red-600">{t('invalid')}</p>}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -393,6 +503,7 @@ export function BestsellerSettingsCard() {
                       {t(
                         `rowStatus.${row.status}` as
                           | 'rowStatus.badge'
+                          | 'rowStatus.excluded'
                           | 'rowStatus.below_minimum'
                           | 'rowStatus.outside_top_n'
                           | 'rowStatus.disabled',

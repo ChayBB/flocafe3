@@ -4750,10 +4750,16 @@
     "colStatus": "Status",
     "rowStatus": {
       "badge": "Badge",
+      "excluded": "Excluded",
       "below_minimum": "Below minimum ({minimum})",
       "outside_top_n": "Outside the top",
       "disabled": "Badge switched off"
-    }
+    },
+    "exclusionsHint": "Staples such as rice, ice or towels sell to every table, so they should not get the badge",
+    "excludedProducts": "Items without the badge",
+    "excludedCategories": "Categories without the badge",
+    "addExclusion": "+ Add",
+    "removeExclusion": "Remove"
   },
   "smartMenu": {
     "title": "Goes well with",

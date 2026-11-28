@@ -11,6 +11,7 @@ import {
   lastSuccessfulBestsellerRun,
   latestBestsellerRun,
   nextScheduledBestsellerRun,
+  isExcludedFromBestseller,
   rankBestsellers,
   readBestsellerSettings,
   recalculateBestsellers,
@@ -26,6 +27,8 @@ const RANKING_INPUTS: (keyof BestsellerSettings)[] = [
   'minimumQuantity',
   'maximumRank',
   'rankingScope',
+  'excludedProductIds',
+  'excludedCategoryIds',
 ];
 
 function actorId(req: Request): string | null {
@@ -68,7 +71,9 @@ router.put('/settings', requirePermission('settings.manage'), (req, res) => {
     }
     writeBestsellerSettings(db, result.settings);
     invalidateGuestMenu();
-    const rankingChanged = RANKING_INPUTS.some((key) => current[key] !== result.settings[key]);
+    const rankingChanged = RANKING_INPUTS.some(
+      (key) => JSON.stringify(current[key]) !== JSON.stringify(result.settings[key]),
+    );
     if (rankingChanged && result.settings.enabled) {
       try {
         recalculateBestsellers(db, { trigger: 'settings', actorUserId: actorId(req) });
@@ -120,9 +125,11 @@ router.get('/preview', requirePermission('reports.view'), (_req, res) => {
             ? 'disabled'
             : item
               ? 'badge'
-              : row.net_quantity < settings.minimumQuantity
-                ? 'below_minimum'
-                : 'outside_top_n',
+              : isExcludedFromBestseller(row, settings)
+                ? 'excluded'
+                : row.net_quantity < settings.minimumQuantity
+                  ? 'below_minimum'
+                  : 'outside_top_n',
           active_rank: active[row.product_id] ?? null,
         };
       }),

@@ -115,11 +115,48 @@ function checkValidator() {
     [{ badgeLabelTh: '   ' }, 'badgeLabelTh'],
     [{ badgeLabelEn: 'x'.repeat(25) }, 'badgeLabelEn'],
     [{ enabled: 'yes' }, 'enabled'],
+    [{ excludedProductIds: 'rice' }, 'excludedProductIds'],
+    [{ excludedProductIds: [''] }, 'excludedProductIds'],
+    [
+      { excludedCategoryIds: Array.from({ length: 501 }, (_, i) => `c${i}`) },
+      'excludedCategoryIds',
+    ],
   ];
   for (const [input, field] of bad) {
     const result = normalizeBestsellerSettings(input);
     assertOrThrow(!result.ok && result.field === field, `${JSON.stringify(input)} is refused`);
   }
+  const lists = normalizeBestsellerSettings({ excludedProductIds: ['rice', 'ice', 'rice'] });
+  assertOrThrow(lists.ok, 'exclusion lists are accepted');
+  assertEqualOrThrow(
+    lists.settings.excludedProductIds.join(),
+    'ice,rice',
+    'de-duplicated and sorted',
+  );
+  assertEqualOrThrow(
+    DEFAULT_BESTSELLER_SETTINGS.excludedCategoryIds.length,
+    0,
+    'nothing is excluded by default',
+  );
+  const rows = [
+    { product_id: 'rice', category_id: 'staple', net_quantity: 500 },
+    { product_id: 'ice', category_id: 'drink', net_quantity: 400 },
+    { product_id: 'beer', category_id: 'drink', net_quantity: 300 },
+    { product_id: 'towel', category_id: 'other', net_quantity: 200 },
+    { product_id: 'pork', category_id: 'fried', net_quantity: 100 },
+  ];
+  const ranked = rankBestsellers(rows, {
+    minimumQuantity: 50,
+    maximumRank: 3,
+    rankingScope: 'store',
+    excludedProductIds: ['ice', 'rice'],
+    excludedCategoryIds: ['other'],
+  });
+  assertEqualOrThrow(
+    ranked.map((item: any) => `${item.rank}:${item.product_id}`).join(),
+    '1:beer,2:pork',
+    'excluded items and categories never rank, and the rest move up',
+  );
   const stored = parseStoredBestsellerSettings('{"lookbackDays":30,"maximumRank":7,"x":1}');
   assertEqualOrThrow(stored.lookbackDays, 30, 'valid stored values are kept');
   assertEqualOrThrow(stored.maximumRank, 5, 'an invalid stored value falls back to its default');
@@ -563,6 +600,15 @@ async function checkApi(db: any, authHeader: Record<string, string>) {
     const a4 = res.data.rows.find((row: any) => row.product_id === 'a4');
     assertEqualOrThrow(a4.status, 'below_minimum', 'with the reason an item has no badge');
     assertEqualOrThrow(a4.net_quantity, 9, 'and its sold quantity');
+
+    res = await call('/settings', 'PUT', { excludedProductIds: ['a1'] });
+    assertEqualOrThrow(res.status, 200, 'an item can be excluded');
+    res = await call('/preview');
+    const a1 = res.data.rows.find((row: any) => row.product_id === 'a1');
+    assertEqualOrThrow(a1.status, 'excluded', 'the preview says why it has no badge');
+    assertEqualOrThrow(a1.rank, null, 'and it has no rank');
+    res = await call('/settings', 'PUT', { excludedProductIds: [] });
+    assertEqualOrThrow(res.status, 200, 'and switched back');
 
     res = await call('/settings', 'PUT', { enabled: false }, cashier);
     assertEqualOrThrow(res.status, 403, 'cashiers cannot change the settings');
