@@ -155,6 +155,8 @@ function resolveCloudOrder(raw: unknown, expectedId: unknown, db: ReturnType<typ
       ),
       product: product ?? null,
       variant_id: variantId,
+      recommendation_id:
+        typeof line.recommendation_id === 'string' ? line.recommendation_id : undefined,
     };
   });
   if (
@@ -173,6 +175,7 @@ function resolveCloudOrder(raw: unknown, expectedId: unknown, db: ReturnType<typ
       quantity: line.quantity,
       addons: line.addons,
       special_instructions: line.note,
+      recommendation_id: line.recommendation_id,
     })),
   );
   return {

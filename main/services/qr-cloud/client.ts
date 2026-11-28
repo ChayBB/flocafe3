@@ -392,6 +392,25 @@ export function connectorBestsellers(
   return requestConnectorJson(options, '/api/v1/connectors/bestsellers', JSON.stringify(body));
 }
 
+export interface ConnectorSmartMenuBody {
+  badges: { pos_product_id: string; badge: string }[];
+  meta: Record<string, unknown> | null;
+}
+
+export function connectorSmartMenu(
+  options: FetchEventsOptions,
+  body: ConnectorSmartMenuBody,
+): Promise<unknown> {
+  return requestConnectorJson(options, '/api/v1/connectors/smart-menu', JSON.stringify(body));
+}
+
+export function connectorRecommendationEvents(
+  options: FetchEventsOptions,
+  after: number,
+): Promise<unknown> {
+  return requestConnectorJson(options, `/api/v1/connectors/recommendation-events?after=${after}`);
+}
+
 export function connectorCatalog(
   options: FetchEventsOptions,
   catalog?: {

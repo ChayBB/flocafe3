@@ -1211,6 +1211,7 @@ router.get('/', requirePermission('catalog.view'), (req: Request, res: Response)
       p.sale_unit, p.allow_fractional_quantity, p.weight_precision, p.variant_group_name,
       p.inventory_product_id, p.inventory_deduction_quantity,
       p.is_active, p.sort_order, p.track_inventory, p.stock_quantity, p.low_stock_threshold,
+      p.manager_badge, p.sold_out_at,
       p.tax_type, p.tax_rate, p.tax_category_id, p.tax_behavior, p.cb_percent, p.tags, p.dietary_tags, p.deleted_at, p.created_at, p.updated_at,
       CASE WHEN p.image_url IS NULL OR p.image_url = '' THEN 0 ELSE 1 END AS has_image
       FROM products p

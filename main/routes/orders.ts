@@ -46,6 +46,7 @@ import {
   normalizeChargeAmount,
   type Customer,
 } from '../services/tax';
+import { isProductSoldOut, tagRecommendedLine } from '../services/smart-menu';
 import { applyPayableRounding } from '../services/tax-engine';
 import { maskNote, readProfanityWords } from '../services/profanity-filter';
 import {
@@ -1151,6 +1152,22 @@ function requireExpectedCloudItemPrices(item: OrderItemInput, unitPrice: number)
       0,
     );
     requireExpectedCloudPrice(item.expected_cloud_addon_satang, addonPrice);
+  }
+}
+
+/** A sold-out menu item cannot be ordered again until staff switch it back on. */
+function assertItemsNotSoldOut(
+  db: ReturnType<typeof getDatabase>,
+  items: { product_id?: unknown }[],
+): void {
+  for (const item of items) {
+    if (typeof item?.product_id === 'string' && isProductSoldOut(db, item.product_id)) {
+      throw Object.assign(new Error('This menu item is sold out'), {
+        statusCode: 409,
+        code: 'product_sold_out',
+        diagnosticCode: 'PRODUCT_SOLD_OUT',
+      });
+    }
   }
 }
 
@@ -2624,6 +2641,7 @@ router.post(
               diagnosticCode: 'PRODUCT_NOT_FOUND',
             });
           }
+          assertItemsNotSoldOut(db, [item]);
 
           const quantity = item.quantity;
           // Item discounts are applied via dedicated discount routes, not creation.
@@ -2816,6 +2834,7 @@ router.post(
             itemCreatedAt,
           );
           insertOrderItemAddons(db, insertItemResult.lastInsertRowid, item.addons, itemCreatedAt);
+          tagRecommendedLine(db, insertItemResult.lastInsertRowid, item.recommendation_id);
           if (priceOverride) {
             markItemPriceOverridden(db, insertItemResult.lastInsertRowid, {
               originalUnitPrice: menuUnitPrice,
@@ -3355,6 +3374,7 @@ router.post(
           : null;
         const isOnlineOrder = !!currentOrder.online_platform;
 
+        assertItemsNotSoldOut(db, items);
         const insertedItemIds = insertOrderItems(db, req.params.id as string, items, {
           tenantInfo,
           customer,
@@ -3364,6 +3384,9 @@ router.post(
           canOverridePrice: hasPermission(idempotencyUserId, ITEM_PRICE_OVERRIDE_PERMISSION),
           deferStockDeduction: deferUnreleased,
         });
+        insertedItemIds.forEach((itemId, index) =>
+          tagRecommendedLine(db, itemId, items[index]?.recommendation_id),
+        );
 
         // BUG #3 FIX: Filter out terminal items from total recalculation.
         const totals = calculateOrderTotals(db, req.params.id as string);
@@ -7462,6 +7485,11 @@ router.patch(
             deferStockDeduction: deferUnreleased,
           });
           newItemId = insertedId;
+          tagRecommendedLine(
+            db,
+            insertedId,
+            (oldItem as { recommendation_id?: unknown }).recommendation_id,
+          );
           if (preserveUnitPrice) carryPriceOverride(db, oldItem.id, insertedId);
           if (
             carriedDiscountDetails &&

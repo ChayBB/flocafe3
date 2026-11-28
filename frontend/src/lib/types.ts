@@ -96,6 +96,10 @@ export interface Product {
   id: string;
   /** Rank in the store's bestseller snapshot; only present on menus that show the badge. */
   bestseller_rank?: number | null;
+  /** The one smart-menu badge this item shows; only on guest menus. */
+  smart_badge?: import('@shared/smart-menu').SmartBadgeType | null;
+  manager_badge?: 'signature' | 'chef_choice' | null;
+  sold_out_at?: string | null;
   category_id: string | null;
   name: string;
   sku: string | null;
@@ -505,6 +509,8 @@ export interface CartItem {
   variant?: ProductVariant | null;
   /** Owner-set selling price for this line, sent to the server when the order is placed. */
   price_override?: { price: number; reason: string } | null;
+  /** The suggestion that put this line in the cart, if any. */
+  recommendation_id?: string;
 }
 
 export interface Counter {

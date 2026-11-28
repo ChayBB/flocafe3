@@ -36,7 +36,7 @@ export interface BestsellerSettings {
 export const DEFAULT_BESTSELLER_SETTINGS: Readonly<BestsellerSettings> = Object.freeze({
   enabled: true,
   lookbackDays: 7,
-  minimumQuantity: 10,
+  minimumQuantity: 50,
   maximumRank: 5,
   rankingScope: 'category',
   dataSource: 'paid_bills',

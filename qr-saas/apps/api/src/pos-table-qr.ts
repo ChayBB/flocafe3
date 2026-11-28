@@ -58,7 +58,7 @@ export function posTableQr({ sql, authorize, publicOrigin }: Options) {
               THEN NULL ELSE d.bill_requested_at END,
             pos_active_order_numbers = coalesce(s.active_order_numbers, d.pos_active_order_numbers),
             pos_active_orders_synced_at = CASE WHEN s.active_order_numbers IS NOT NULL THEN now() ELSE d.pos_active_orders_synced_at END,
-            qr_ordering_until = CASE WHEN s.active THEN (date_trunc('day', now() AT TIME ZONE 'Asia/Bangkok') + CASE WHEN (now() AT TIME ZONE 'Asia/Bangkok')::time < time '07:00' THEN interval '7 hours' ELSE interval '1 day 7 hours' END) AT TIME ZONE 'Asia/Bangkok' ELSE NULL END,
+            qr_ordering_until = CASE WHEN s.active THEN timestamptz '9999-12-31 00:00:00+00' ELSE NULL END,
             qr_session_generation = CASE WHEN NOT s.active THEN NULL
               WHEN d.qr_ordering_until > now() THEN coalesce(d.qr_session_generation, gen_random_uuid())
               ELSE gen_random_uuid() END
@@ -159,7 +159,7 @@ export function posTableQr({ sql, authorize, publicOrigin }: Options) {
         INSERT INTO dining_tables (tenant_id, branch_id, name, pos_table_id, pos_installation_id,
           qr_ordering_until, qr_session_generation, bill_awaiting_payment)
         VALUES (${tenantId}, ${branchId}, ${body.name}, ${body.pos_table_id}, ${installationId},
-          (date_trunc('day', now() AT TIME ZONE 'Asia/Bangkok') + CASE WHEN (now() AT TIME ZONE 'Asia/Bangkok')::time < time '07:00' THEN interval '7 hours' ELSE interval '1 day 7 hours' END) AT TIME ZONE 'Asia/Bangkok', gen_random_uuid(), ${body.awaiting_payment ?? false})
+          timestamptz '9999-12-31 00:00:00+00', gen_random_uuid(), ${body.awaiting_payment ?? false})
         ON CONFLICT (tenant_id, branch_id, pos_table_id) DO UPDATE
         SET name = excluded.name, pos_installation_id = excluded.pos_installation_id,
           qr_ordering_until = excluded.qr_ordering_until,
@@ -203,16 +203,19 @@ export function posTableQr({ sql, authorize, publicOrigin }: Options) {
           await enterTenant(tx, { tenantId: table.tenant_id, branchId: table.branch_id });
           if (!(await moduleEnabled(tx, table.tenant_id, table.branch_id, 'qr_ordering')))
             return reply(403, { error: 'qr_ordering_disabled', code: 'qr_ordering_disabled' });
-          const [active] = await tx`
-          SELECT COUNT(*)::int AS count FROM table_sessions
-          WHERE table_id = ${table.id} AND revoked_at IS NULL AND expires_at > now()
+          // Phones stay signed in while the table is open; past 20, the longest-joined phone signs out.
+          await tx`
+          UPDATE table_sessions SET revoked_at = now() WHERE id IN (
+            SELECT id FROM table_sessions
+            WHERE table_id = ${table.id} AND revoked_at IS NULL AND expires_at > now()
+            ORDER BY created_at DESC OFFSET 19)
         `;
-          if (active.count >= 20) return reply(429, { error: 'table device limit' });
           const secret = token();
           await tx`
           INSERT INTO table_sessions (tenant_id, branch_id, table_id, token_hash, expires_at, qr_generation)
           VALUES (${table.tenant_id}, ${table.branch_id}, ${table.id}, ${sha256(secret)},
-            ${table.qr_ordering_until}, ${table.qr_session_generation})
+            ${table.qr_ordering_until},
+            ${table.qr_session_generation})
         `;
           return reply(200, { table_token: secret });
         });

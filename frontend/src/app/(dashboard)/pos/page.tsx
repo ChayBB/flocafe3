@@ -1,7 +1,7 @@
 'use client';
 
 import { classifyTransportFailure } from '@/lib/transport-failure';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import api from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
 import { useCartStore } from '@/store/cart';
@@ -31,6 +31,19 @@ import { Drawer, DrawerContent, DrawerTrigger } from '@/components/ui/drawer';
 
 import ProductGrid from '@/components/pos/ProductGrid';
 import { bestsellerLabel, type BestsellerBadgeConfig } from '@shared/bestseller';
+import { SuggestionStrip } from '@/components/smart-menu/SuggestionStrip';
+import {
+  createEventQueue,
+  eventFields,
+  markPendingRecommendation,
+  newRecommendationId,
+  newSessionKey,
+  readSmartMenuMeta,
+  smartBadgesGrid,
+  suggestFor,
+  type SmartMenuMeta,
+  type Suggestion,
+} from '@/lib/smart-menu-client';
 import CartPanel from '@/components/pos/CartPanel';
 import AddonModal from '@/components/pos/AddonModal';
 import CustomerSearch from '@/components/pos/CustomerSearch';
@@ -318,6 +331,44 @@ export default function POSPage() {
       cancelled = true;
     };
   }, []);
+  const [smartMeta, setSmartMeta] = useState<SmartMenuMeta | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const load = () =>
+      api
+        .get('/smart-menu/menu-meta')
+        .then(({ data }) => !cancelled && setSmartMeta(readSmartMenuMeta(data)))
+        .catch(() => undefined);
+    load();
+    const timer = setInterval(load, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
+  const smartSessionRef = useRef(newSessionKey('pos'));
+  const smartEvents = useMemo(
+    () =>
+      createEventQueue((events) =>
+        api.post('/smart-menu/events', {
+          events: events.map((event) => ({
+            session_key: smartSessionRef.current,
+            surface: 'pos',
+            ...event,
+          })),
+        }),
+      ),
+    [],
+  );
+  /** One exposure per new order; each order starts a new A/B session. */
+  const recordSuggestionExposure = (orderId: string | number) => {
+    smartEvents.push(
+      { kind: 'exposure', order_id: String(orderId), session_key: smartSessionRef.current },
+      `exposure:${orderId}`,
+    );
+    smartSessionRef.current = newSessionKey('pos');
+  };
+  const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -1706,6 +1757,39 @@ export default function POSPage() {
     [t],
   );
 
+  const suggestionIdMap = useRef(new Map<string, string>());
+  const suggestionIds = (suggestion: Suggestion) => {
+    const key = suggestion.recommendation.key;
+    let id = suggestionIdMap.current.get(key);
+    if (!id) {
+      id = newRecommendationId();
+      suggestionIdMap.current.set(key, id);
+    }
+    return id;
+  };
+  const posSuggestions = useMemo(
+    () =>
+      suggestFor({
+        meta: smartMeta,
+        products,
+        cart: cart.items.map((item) => ({
+          productId: item.product.id,
+          variantId: item.variant?.id ?? null,
+          addonIds: item.addons.map((addon) => addon.id),
+        })),
+        channel: 'pos',
+        sessionKey: smartSessionRef.current,
+        dismissed: dismissedSuggestions,
+      }),
+    [smartMeta, products, cart.items, dismissedSuggestions],
+  );
+  const pickSuggestion = (suggestion: Suggestion) => {
+    const recommendationId = suggestionIds(suggestion);
+    smartEvents.push({ kind: 'accepted', ...eventFields(suggestion, recommendationId) });
+    markPendingRecommendation(suggestion.product.id, recommendationId);
+    handleProductClick(suggestion.product);
+  };
+
   const handleProductClick = (product: Product, quantity = 1) => {
     if (!productNeedsCustomizer(product)) {
       cart.addItem(product, quantity);
@@ -2151,6 +2235,7 @@ export default function POSPage() {
               },
             });
         const confirmedAttempt = { ...attemptWithOperationId, order: data.order as Order };
+        recordSuggestionExposure((data.order as Order).id);
         if (!attemptWithOperationId.order && !savePostpaidAttempt(confirmedAttempt, originUserId)) {
           console.error('The confirmed order could not be copied into retry storage');
           if (originUserId === activeUserId) {
@@ -2428,6 +2513,7 @@ export default function POSPage() {
         },
       });
       const createdOrder = data.order as Order;
+      recordSuggestionExposure(createdOrder.id);
 
       let isLatestAttempt = false;
       let cleanupFailed = false;
@@ -2786,6 +2872,7 @@ export default function POSPage() {
         );
         orderData = data;
         committedOrder = data.order as Order;
+        recordSuggestionExposure(committedOrder.id);
         requirePrepaidAttemptSaved({ ...attempt, order: data.order }, originUserId);
         if (!isSessionCurrent()) {
           // Order succeeded on the server while session changed.
@@ -4033,6 +4120,25 @@ export default function POSPage() {
                 ranks: bestsellers.ranks,
               }
             }
+            smartBadges={smartBadgesGrid(smartMeta, uiLanguage)}
+          />
+          <SuggestionStrip
+            suggestions={posSuggestions}
+            formatPrice={currencyFmt}
+            onShown={(suggestion) =>
+              smartEvents.push(
+                { kind: 'impression', ...eventFields(suggestion, suggestionIds(suggestion)) },
+                `${smartSessionRef.current}:${suggestion.recommendation.key}`,
+              )
+            }
+            onPick={pickSuggestion}
+            onDismiss={(suggestion) => {
+              smartEvents.push({
+                kind: 'dismissed',
+                ...eventFields(suggestion, suggestionIds(suggestion)),
+              });
+              setDismissedSuggestions((keys) => [...keys, suggestion.recommendation.key]);
+            }}
           />
         </div>
 

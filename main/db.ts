@@ -13,6 +13,7 @@ import { resolveContainedPath } from './lib/path-containment';
 import { serializeMerchantTemplatePayload, validateMerchantTemplateText } from '../shared/print';
 import { ROLE_KEYS } from '../shared/role-permissions';
 import { BESTSELLER_SETTINGS_KEY, DEFAULT_BESTSELLER_SETTINGS } from '../shared/bestseller';
+import { DEFAULT_SMART_MENU_SETTINGS, SMART_MENU_SETTINGS_KEY } from '../shared/smart-menu';
 import {
   businessDateForInstant,
   dateTimeFormat,
@@ -10786,6 +10787,122 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
         );
       `);
       insertSettingIfMissing(BESTSELLER_SETTINGS_KEY, JSON.stringify(DEFAULT_BESTSELLER_SETTINGS));
+    },
+  },
+  {
+    version: 153,
+    name: 'add_smart_menu_engine',
+    up: () => {
+      const productColumns = getColumns(db, 'products');
+      for (const [column, ddl] of [
+        ['first_activated_at', 'TEXT DEFAULT NULL'],
+        [
+          'manager_badge',
+          "TEXT DEFAULT NULL CHECK (manager_badge IS NULL OR manager_badge IN ('signature', 'chef_choice'))",
+        ],
+        ['sold_out_at', 'TEXT DEFAULT NULL'],
+        ['sold_out_by', 'TEXT DEFAULT NULL'],
+      ] as const) {
+        if (!productColumns.includes(column)) {
+          db.exec(`ALTER TABLE products ADD COLUMN ${column} ${ddl}`);
+        }
+      }
+      if (!getColumns(db, 'order_items').includes('recommendation_id')) {
+        db.exec('ALTER TABLE order_items ADD COLUMN recommendation_id TEXT DEFAULT NULL');
+      }
+      const runColumns = getColumns(db, 'bestseller_runs');
+      for (const column of ['basket_count', 'trending_count', 'fbt_count']) {
+        if (!runColumns.includes(column)) {
+          db.exec(`ALTER TABLE bestseller_runs ADD COLUMN ${column} INTEGER DEFAULT NULL`);
+        }
+      }
+      // Existing menu items are not "new"; only items created or switched on from now on are.
+      db.exec(`
+        CREATE TRIGGER IF NOT EXISTS products_first_activated_on_insert
+        AFTER INSERT ON products
+        WHEN NEW.is_active = 1 AND NEW.first_activated_at IS NULL
+        BEGIN
+          UPDATE products SET first_activated_at = CURRENT_TIMESTAMP WHERE id = NEW.id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS products_first_activated_on_update
+        AFTER UPDATE OF is_active ON products
+        WHEN NEW.is_active = 1 AND OLD.is_active = 0 AND NEW.first_activated_at IS NULL
+        BEGIN
+          UPDATE products SET first_activated_at = CURRENT_TIMESTAMP WHERE id = NEW.id;
+        END;
+        CREATE INDEX IF NOT EXISTS idx_order_items_recommendation
+          ON order_items(recommendation_id) WHERE recommendation_id IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS trending_rankings (
+          run_id INTEGER NOT NULL REFERENCES bestseller_runs(id) ON DELETE CASCADE,
+          product_id TEXT NOT NULL,
+          category_id TEXT,
+          rank INTEGER NOT NULL,
+          current_quantity REAL NOT NULL,
+          previous_quantity REAL NOT NULL,
+          growth_percent REAL NOT NULL,
+          PRIMARY KEY (run_id, product_id)
+        );
+        CREATE TABLE IF NOT EXISTS fbt_pairs (
+          run_id INTEGER NOT NULL REFERENCES bestseller_runs(id) ON DELETE CASCADE,
+          product_id TEXT NOT NULL,
+          related_product_id TEXT NOT NULL,
+          rank INTEGER NOT NULL,
+          pair_count INTEGER NOT NULL,
+          support REAL NOT NULL,
+          confidence REAL NOT NULL,
+          lift REAL NOT NULL,
+          PRIMARY KEY (run_id, product_id, related_product_id)
+        );
+        CREATE TABLE IF NOT EXISTS upsell_rules (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          type TEXT NOT NULL CHECK (type IN ('addon', 'cross_sell', 'upgrade', 'complementary', 'basket_completion')),
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused')),
+          priority INTEGER NOT NULL DEFAULT 50,
+          sources_json TEXT NOT NULL,
+          targets_json TEXT NOT NULL,
+          channels_json TEXT,
+          schedule_json TEXT,
+          starts_at TEXT,
+          ends_at TEXT,
+          created_by TEXT,
+          updated_by TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS upsell_rule_audit (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          rule_id TEXT NOT NULL,
+          action TEXT NOT NULL CHECK (action IN ('create', 'update', 'delete')),
+          actor_user_id TEXT,
+          before_json TEXT,
+          after_json TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS recommendation_events (
+          event_id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL CHECK (kind IN ('exposure', 'impression', 'click', 'accepted', 'dismissed', 'removed')),
+          recommendation_id TEXT,
+          source TEXT NOT NULL CHECK (source IN ('staff', 'guest', 'cloud')),
+          surface TEXT,
+          session_key TEXT,
+          experiment_bucket INTEGER,
+          treatment INTEGER,
+          recommendation_type TEXT,
+          rule_id TEXT,
+          source_product_id TEXT,
+          target_product_id TEXT,
+          order_id TEXT,
+          actor_user_id TEXT,
+          occurred_at TEXT NOT NULL,
+          received_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_recommendation_events_time
+          ON recommendation_events(occurred_at);
+        CREATE INDEX IF NOT EXISTS idx_recommendation_events_recommendation
+          ON recommendation_events(recommendation_id);
+      `);
+      insertSettingIfMissing(SMART_MENU_SETTINGS_KEY, JSON.stringify(DEFAULT_SMART_MENU_SETTINGS));
     },
   },
 ];

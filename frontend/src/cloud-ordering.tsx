@@ -38,6 +38,39 @@ import {
   bestsellerLabel,
   type BestsellerBadgeConfig,
 } from '@shared/bestseller';
+import { SuggestionStrip } from '@/components/smart-menu/SuggestionStrip';
+import {
+  createEventQueue,
+  eventFields,
+  mayShowPopup,
+  newRecommendationId,
+  newSessionKey,
+  readSmartMenuMeta,
+  recordPopup,
+  smartBadgesGrid,
+  suggestFor,
+  type SmartMenuMeta,
+  type Suggestion,
+  type SuggestionEvent,
+} from '@/lib/smart-menu-client';
+
+/** Only the fields the Cloud accepts; session keys come from the table session there. */
+function cloudEvent(event: SuggestionEvent) {
+  const fields = [
+    'recommendation_id',
+    'recommendation_type',
+    'rule_id',
+    'source_product_id',
+    'target_product_id',
+  ] as const;
+  return {
+    event_id: event.event_id,
+    kind: event.kind,
+    ...Object.fromEntries(
+      fields.filter((field) => event[field]).map((field) => [field, event[field]]),
+    ),
+  };
+}
 import messages from '@/lib/i18n/messages/th.json';
 
 interface Line {
@@ -45,6 +78,7 @@ interface Line {
   quantity: number;
   note?: string;
   addons?: { id: string; quantity: number }[];
+  recommendation_id?: string;
 }
 
 interface Attempt {
@@ -178,6 +212,7 @@ async function readMenu(response: Response): Promise<{
   scrollPercent: number;
   branding?: Branding;
   bestsellerBadge: BestsellerBadgeConfig | null;
+  smartMeta: SmartMenuMeta | null;
 }> {
   if (!response.ok) throw new Error('โหลดเมนูไม่สำเร็จ กรุณาลองอีกครั้ง');
   const data = await response.json();
@@ -207,6 +242,7 @@ async function readMenu(response: Response): Promise<{
         : DEFAULT_SCROLL_PERCENT,
     branding: cloudBranding(data.branding),
     bestsellerBadge: cloudBestsellerBadge(data.bestseller_badge),
+    smartMeta: readSmartMenuMeta(data.smart_menu),
   };
 }
 
@@ -304,6 +340,26 @@ function Ordering({
   const [bakedBranding, setBakedBranding] = useState<Branding>({});
   const [liveBranding, setLiveBranding] = useState<Branding>();
   const [bestsellerBadge, setBestsellerBadge] = useState<BestsellerBadgeConfig | null>(null);
+  const [smartMeta, setSmartMeta] = useState<SmartMenuMeta | null>(null);
+  const smartSession = useRef(newSessionKey('cloud'));
+  const suggestionIdMap = useRef(new Map<string, string>());
+  const pendingSuggestion = useRef<{ productId: string; id: string } | null>(null);
+  const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]);
+  const [suggestionSheet, setSuggestionSheet] = useState(false);
+  const [suggestionOffer, setSuggestionOffer] = useState(0);
+  const smartEvents = useMemo(
+    () =>
+      createEventQueue((events) => {
+        const current = context.current;
+        if (!current) return Promise.resolve();
+        return request('/api/v1/recommendation-events', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${current.token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ events: events.map(cloudEvent) }),
+        });
+      }),
+    [],
+  );
   const branding = liveBranding ?? bakedBranding;
   const [tableName, setTableName] = useState('');
   const [qrOpen, setQrOpen] = useState(false);
@@ -367,6 +423,7 @@ function Ordering({
         setScrollPercent(data.scrollPercent);
         if (data.branding) setLiveBranding(data.branding);
         setBestsellerBadge(data.bestsellerBadge);
+        setSmartMeta(data.smartMeta);
         setReady(true);
         setExpired(true);
         setCanReload(true);
@@ -411,6 +468,7 @@ function Ordering({
       setScrollPercent(data.scrollPercent);
       if (data.branding) setLiveBranding(data.branding);
       setBestsellerBadge(data.bestsellerBadge);
+      setSmartMeta(data.smartMeta);
       setReady(true);
       setCanReload(false);
       setExpired(false);
@@ -609,8 +667,12 @@ function Ordering({
     );
   }
 
-  function add(line: Line) {
+  function add(input: Line) {
     if (pending || flight.current || expired) return;
+    const picked = pendingSuggestion.current;
+    pendingSuggestion.current = null;
+    const fromSuggestion = Boolean(picked && lineInfo(input).product?.id === picked.productId);
+    const line = fromSuggestion && picked ? { ...input, recommendation_id: picked.id } : input;
     const key = lineKey(line);
     const index = cart.findIndex((item) => lineKey(item) === key);
     const quantity = (cart[index]?.quantity ?? 0) + line.quantity;
@@ -634,7 +696,58 @@ function Ordering({
         ? [...cart, line]
         : cart.map((item, i) => (i === index ? { ...line, quantity } : item)),
     );
+    if (!fromSuggestion) setSuggestionOffer((offer) => offer + 1);
   }
+
+  const suggestions = suggestFor({
+    meta: smartMeta,
+    products: presentation.products,
+    cart: cart.flatMap((line) => {
+      const info = lineInfo(line);
+      return info.product
+        ? [{ productId: info.product.id, addonIds: line.addons?.map((addon) => addon.id) }]
+        : [];
+    }),
+    channel: 'qr',
+    sessionKey: smartSession.current,
+    dismissed: dismissedSuggestions,
+  });
+  const suggestionId = (suggestion: Suggestion) => {
+    const key = suggestion.recommendation.key;
+    let id = suggestionIdMap.current.get(key);
+    if (!id) {
+      id = newRecommendationId();
+      suggestionIdMap.current.set(key, id);
+    }
+    return id;
+  };
+  const pickSuggestion = (suggestion: Suggestion) => {
+    const id = suggestionId(suggestion);
+    smartEvents.push({ kind: 'accepted', ...eventFields(suggestion, id) });
+    setSuggestionSheet(false);
+    pendingSuggestion.current = { productId: suggestion.product.id, id };
+    if (productNeedsCustomizer(suggestion.product)) {
+      setCustomize({ product: suggestion.product, quantity: 1 });
+    } else {
+      add({ menu_item_id: presentation.orderItemIds.get(suggestion.product.id)!, quantity: 1 });
+    }
+  };
+  const dismissSuggestion = (suggestion: Suggestion) => {
+    smartEvents.push({ kind: 'dismissed', ...eventFields(suggestion, suggestionId(suggestion)) });
+    setDismissedSuggestions((keys) => [...keys, suggestion.recommendation.key]);
+  };
+  const showSuggestion = (suggestion: Suggestion) =>
+    smartEvents.push(
+      { kind: 'impression', ...eventFields(suggestion, suggestionId(suggestion)) },
+      suggestion.recommendation.key,
+    );
+  useEffect(() => {
+    if (!suggestionOffer || !suggestions.length) return;
+    if (!mayShowPopup(smartMeta, smartSession.current)) return;
+    recordPopup(smartSession.current);
+    setSuggestionSheet(true);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggestionOffer]);
 
   async function send(confirmed = false) {
     const current = context.current;
@@ -879,6 +992,7 @@ function Ordering({
                   label: bestsellerLabel(bestsellerBadge, language),
                 }
               }
+              smartBadges={smartBadgesGrid(smartMeta, language)}
               scrollSpy
               disabled={disabled}
               onProductClick={(product, quantity) => {
@@ -890,6 +1004,24 @@ function Ordering({
               }
               onScaledProduct={() => {}}
             />
+            {suggestionSheet && !disabled && suggestions.length > 0 && (
+              <SuggestionStrip
+                variant="sheet"
+                suggestions={suggestions}
+                formatPrice={(amount) => money.format(amount)}
+                imageFor={(suggestion) => {
+                  const file = presentation.images.get(suggestion.product.id);
+                  return file && menuImageFile.test(file) ? assetUrl(file) : undefined;
+                }}
+                onShown={showSuggestion}
+                onPick={pickSuggestion}
+                onDismiss={(suggestion) => {
+                  dismissSuggestion(suggestion);
+                  setSuggestionSheet(false);
+                }}
+                onClose={() => setSuggestionSheet(false)}
+              />
+            )}
           </div>
         )}
         {((ready && !expired) || pending) && (

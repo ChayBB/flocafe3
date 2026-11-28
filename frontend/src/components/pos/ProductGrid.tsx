@@ -11,7 +11,8 @@ import {
   useState,
 } from 'react';
 import type { BestsellerBadgeStyle } from '@shared/bestseller';
-import { BestsellerBadge } from './BestsellerBadge';
+import type { SmartBadgeType } from '@shared/smart-menu';
+import { BestsellerBadge, SmartMenuBadge } from './BestsellerBadge';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { categoryMenuButton, type CategoryMenuProps } from './CategoryMenuButton';
 import toast from 'react-hot-toast';
@@ -397,6 +398,14 @@ interface Props {
   flingScale?: number;
   /** Bestseller badge look; ranks come from `ranks` or each product's own `bestseller_rank`. */
   bestseller?: BestsellerGridBadge | null;
+  /** One badge per item (sold out, limited, signature, new, trending, bestseller); replaces `bestseller` ranks. */
+  smartBadges?: SmartGridBadges | null;
+}
+
+export interface SmartGridBadges {
+  types?: Readonly<Record<string, SmartBadgeType>>;
+  label: (type: SmartBadgeType) => string;
+  bestsellerStyle: BestsellerBadgeStyle;
 }
 
 export interface BestsellerGridBadge {
@@ -441,6 +450,7 @@ export default function ProductGrid({
   quickFilters = [],
   flingScale,
   bestseller = null,
+  smartBadges = null,
   categorySort = 'saved',
   itemSort = 'saved',
   currency,
@@ -731,18 +741,31 @@ export default function ProductGrid({
     const inCartQty = cartQuantities.get(product.id) || 0;
     const stockFlagged =
       !!product.track_inventory && product.stock_quantity <= (product.low_stock_threshold || 0);
-    const bestsellerBadge =
-      bestseller && !stockFlagged && (bestseller.ranks?.[product.id] ?? product.bestseller_rank) ? (
-        <BestsellerBadge style={bestseller.style} label={bestseller.label} />
-      ) : null;
+    const smartType = smartBadges
+      ? (smartBadges.types?.[product.id] ?? product.smart_badge ?? null)
+      : null;
+    const soldOut = smartType === 'sold_out';
+    const bestsellerBadge = smartBadges ? (
+      smartType && !stockFlagged ? (
+        <SmartMenuBadge
+          type={smartType}
+          label={smartBadges.label(smartType)}
+          bestsellerStyle={smartBadges.bestsellerStyle}
+        />
+      ) : null
+    ) : bestseller &&
+      !stockFlagged &&
+      (bestseller.ranks?.[product.id] ?? product.bestseller_rank) ? (
+      <BestsellerBadge style={bestseller.style} label={bestseller.label} />
+    ) : null;
     return (
       <button
         key={product.id}
         data-testid="pos-product-card"
         type="button"
-        disabled={disabled}
+        disabled={disabled || soldOut}
         onClick={() => {
-          if (disabled) return;
+          if (disabled || soldOut) return;
           const quantity = parsedSearch?.quantity ?? 1;
           if (!validateSelectionQuantity(product, quantity)) return;
           onProductClick(product, quantity);

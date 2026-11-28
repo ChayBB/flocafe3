@@ -389,7 +389,11 @@ function checkAggregation(db: any) {
 }
 
 function checkSnapshots(db: any) {
-  writeBestsellerSettings(db, { ...DEFAULT_BESTSELLER_SETTINGS, maximumRank: 3 });
+  writeBestsellerSettings(db, {
+    ...DEFAULT_BESTSELLER_SETTINGS,
+    minimumQuantity: 10,
+    maximumRank: 3,
+  });
   const run = recalculateBestsellers(db, {
     trigger: 'manual',
     actorUserId: 'owner-test-001',

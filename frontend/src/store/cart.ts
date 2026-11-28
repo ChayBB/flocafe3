@@ -3,6 +3,12 @@ import type { Customer, Product, Addon, CartItem, ProductVariant } from '@/lib/t
 import { generateCartItemId, normalizeCartItems } from '@/lib/cart-identity';
 import { cartLineUnitPrice, normalizeOverridePrice } from '@/lib/cart-price';
 import { onSessionBoundary } from './session-events';
+import { takePendingRecommendation } from '@/lib/smart-menu-client';
+
+function recommendationFor(productId: string): { recommendation_id?: string } {
+  const id = takePendingRecommendation(productId);
+  return id ? { recommendation_id: id } : {};
+}
 
 export { generateCartItemId, normalizeCartItems } from '@/lib/cart-identity';
 
@@ -147,6 +153,7 @@ export const useCartStore = create<CartState>((set, get) => ({
             addons,
             special_instructions: specialInstructions,
             variant,
+            ...recommendationFor(product.id),
           },
         ],
       });

@@ -12,6 +12,7 @@ import { kitchenStatuses, recordKitchenStatus } from './connector-kitchen-status
 import { connectorAuthorizer, issueConnectorToken, revokeInstallation } from './connector-auth';
 import { publishCatalog } from './catalog-sync';
 import { BESTSELLER_STYLES, publishBestsellers } from './menu-bestsellers';
+import { EVENT_KINDS, SMART_BADGES, publishSmartMenu, pullEvents, recordGuestEvents } from './smart-menu';
 import { MENU_IMAGE_NAME, menuImages, postgresMenuImageStore } from './menu-images';
 import { postgresBrandingStore, storeBranding } from './store-branding';
 import { AddonGroups, AddonSelection, resolveCatalogAddons, type AddonGroup } from './catalog-addons';
@@ -193,6 +194,34 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
  })]),
  items:t.Array(t.Object({pos_product_id:t.String({minLength:1,maxLength:128}),rank:t.Integer({minimum:1,maximum:10})}),{maxItems:1000}),
 })})
+.post('/api/v1/connectors/smart-menu',async({request,body})=>{
+ const scope=await authorizeConnector(request,'catalog.write');
+ if(!scope)return err(401,'unauthorized');
+ const outcome=await publishSmartMenu(sql,scope,body);
+ if(outcome==='invalid')return err(400,'invalid smart menu');
+ if(outcome==='missing')return err(404,'branch not found');
+ return {count:body.badges.length};
+},{body:t.Object({
+ badges:t.Array(t.Object({pos_product_id:t.String({minLength:1,maxLength:128}),badge:t.Union(SMART_BADGES.map((badge)=>t.Literal(badge)))}),{maxItems:2000}),
+ meta:t.Union([t.Null(),t.Record(t.String(),t.Unknown())]),
+})})
+.get('/api/v1/connectors/recommendation-events',async({request,query})=>{
+ const scope=await authorizeConnector(request,'catalog.write');
+ if(!scope)return err(401,'unauthorized');
+ const after=Number(query.after??0);
+ if(!Number.isSafeInteger(after)||after<0)return err(400,'invalid cursor');
+ return {events:await pullEvents(sql,scope,after)};
+})
+.post('/api/v1/recommendation-events',async({request,body})=>{
+ const secret=bearer(request);if(!secret)return err(401,'missing session');
+ const [session]=await sql<{tenant_id:string;branch_id:string;id:string}[]>`SELECT tenant_id,branch_id,id FROM table_sessions WHERE token_hash=${sha256(secret)} AND expires_at>now() AND revoked_at IS NULL`;
+ if(!session)return err(401,'invalid session');
+ return {accepted:await recordGuestEvents(sql,session,body.events)};
+},{body:t.Object({events:t.Array(t.Object({
+ event_id:t.String({minLength:8,maxLength:64}),kind:t.Union(EVENT_KINDS.map((kind)=>t.Literal(kind))),
+ recommendation_id:t.Optional(t.String({minLength:8,maxLength:64})),recommendation_type:t.Optional(t.String({maxLength:32})),
+ rule_id:t.Optional(t.String({maxLength:128})),source_product_id:t.Optional(t.String({maxLength:128})),target_product_id:t.Optional(t.String({maxLength:128})),
+}),{minItems:1,maxItems:50})})})
 .get('/api/v1/connectors/guest-settings',async({request})=>{
  const scope=await authorizeConnector(request,'catalog.write');
  if(!scope)return err(401,'unauthorized');
@@ -225,9 +254,9 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
          ))`;
   if(!scope)return secret ? err(401,'invalid session') : err(404,'table not found');
   await enterTenant(tx,{tenantId:scope.tenant_id,branchId:scope.branch_id});
-  const [branch]=await tx`SELECT menu_revision,guest_scroll_percent,store_logo,store_cover,branding_updated_at,bestseller_badge FROM branches WHERE tenant_id=${scope.tenant_id} AND id=${scope.branch_id} FOR SHARE`;
-  const items=await tx`SELECT id,name,price_satang,price_unit,category,addon_groups,image,bestseller_rank FROM menu_items WHERE tenant_id=${scope.tenant_id} AND branch_id=${scope.branch_id} AND available=true ORDER BY category,name,id`;
-  return Response.json({items,menu_revision:branch?.menu_revision??null,scroll_percent:branch?.guest_scroll_percent??null,branding:branch?.branding_updated_at?{logo:branch.store_logo,cover:branch.store_cover}:null,bestseller_badge:branch?.bestseller_badge??null},{headers:{'Cache-Control':'no-store'}});
+  const [branch]=await tx`SELECT menu_revision,guest_scroll_percent,store_logo,store_cover,branding_updated_at,bestseller_badge,smart_menu FROM branches WHERE tenant_id=${scope.tenant_id} AND id=${scope.branch_id} FOR SHARE`;
+  const items=await tx`SELECT id,name,price_satang,price_unit,category,addon_groups,image,bestseller_rank,smart_badge FROM menu_items WHERE tenant_id=${scope.tenant_id} AND branch_id=${scope.branch_id} AND available=true ORDER BY category,name,id`;
+  return Response.json({items,menu_revision:branch?.menu_revision??null,scroll_percent:branch?.guest_scroll_percent??null,branding:branch?.branding_updated_at?{logo:branch.store_logo,cover:branch.store_cover}:null,bestseller_badge:branch?.bestseller_badge??null,smart_menu:branch?.smart_menu??null},{headers:{'Cache-Control':'no-store'}});
  });
 })
 .post('/api/v1/orders',async({request,body})=>{
@@ -262,7 +291,7 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
    if(branch?.menu_revision && branch.menu_revision!==body.menu_revision)return err(409,'menu revision changed');
    if(body.items.reduce((sum,line)=>sum+line.quantity,0)>100)return err(400,'order exceeds quantity limit');
    const ids=[...new Set(body.items.map(x=>x.menu_item_id))];
-   const menu=await tx<{id:string;name:string;price_satang:number;price_unit:string|null;addon_groups:AddonGroup[]}[]>`SELECT id,name,price_satang,price_unit,addon_groups FROM menu_items WHERE tenant_id=${session.tenant_id} AND branch_id=${session.branch_id} AND available=true AND id IN ${tx(ids)}`;
+   const menu=await tx<{id:string;name:string;price_satang:number;price_unit:string|null;addon_groups:AddonGroup[]}[]>`SELECT id,name,price_satang,price_unit,addon_groups FROM menu_items WHERE tenant_id=${session.tenant_id} AND branch_id=${session.branch_id} AND available=true AND smart_badge IS DISTINCT FROM 'sold_out' AND id IN ${tx(ids)}`;
    if(menu.length!==ids.length)return err(400,'invalid menu item');
    const lines=[];
    const combinations=new Set<string>();
@@ -281,13 +310,13 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
    const total=lines.reduce((n,x)=>n+x.line,0);
    if(total>2147483647)return err(400,'order total exceeds limit');
    const [order]=await tx`INSERT INTO orders(tenant_id,branch_id,table_session_id,total_satang,note) VALUES (${session.tenant_id},${session.branch_id},${session.id},${total},${body.note?.trim()??''}) RETURNING id`;
-   for(const x of lines)await tx`INSERT INTO order_items(order_id,menu_item_id,name_snapshot,unit_price_satang,quantity,line_total_satang,note,addons_snapshot) VALUES (${order.id},${x.menu_item_id},${x.name},${x.unit},${x.quantity},${x.line},${x.note??''},${tx.json(x.addons)})`;
+   for(const x of lines)await tx`INSERT INTO order_items(order_id,menu_item_id,name_snapshot,unit_price_satang,quantity,line_total_satang,note,addons_snapshot,recommendation_id) VALUES (${order.id},${x.menu_item_id},${x.name},${x.unit},${x.quantity},${x.line},${x.note??''},${tx.json(x.addons)},${x.recommendation_id??null})`;
    await tx`INSERT INTO idempotency_records(tenant_id,branch_id,key,request_hash,order_id) VALUES (${session.tenant_id},${session.branch_id},${key},${hash},${order.id})`;
    await tx`INSERT INTO outbox_events(tenant_id,branch_id,kind,payload) VALUES (${session.tenant_id},${session.branch_id},'order.created',${tx.json({version:1,order_id:order.id,cloud_table_id:session.table_id,menu_revision:branch?.menu_revision??null})})`;
    return {order_id:order.id,total_satang:total,status:'created',replayed:false};
  });
  }catch(e){console.error(e);return err(500,'order creation failed');}
-},{body:t.Object({menu_revision:t.Optional(t.String({format:'uuid'})),note:t.Optional(t.String({maxLength:200})),items:t.Array(t.Object({menu_item_id:t.String({format:'uuid'}),quantity:t.Integer({minimum:1,maximum:50}),note:t.Optional(t.String({maxLength:160})),addons:t.Optional(t.Array(AddonSelection,{maxItems:20}))}),{minItems:1,maxItems:30})})})
+},{body:t.Object({menu_revision:t.Optional(t.String({format:'uuid'})),note:t.Optional(t.String({maxLength:200})),items:t.Array(t.Object({menu_item_id:t.String({format:'uuid'}),quantity:t.Integer({minimum:1,maximum:50}),note:t.Optional(t.String({maxLength:160})),addons:t.Optional(t.Array(AddonSelection,{maxItems:20})),recommendation_id:t.Optional(t.String({pattern:'^[A-Za-z0-9_-]{8,64}$'}))}),{minItems:1,maxItems:30})})})
 .get('/api/v1/table-session/orders',async({request})=>{
  const secret=bearer(request);if(!secret)return err(401,'missing session');
  const [session]=await sql`SELECT tenant_id,branch_id,table_id,qr_generation,id FROM table_sessions WHERE token_hash=${sha256(secret)} AND expires_at>now() AND revoked_at IS NULL`;
@@ -311,11 +340,11 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
          AND NOT (d.pos_active_order_numbers ? cd.pos_order_number)
      ))
    ORDER BY o.created_at DESC LIMIT 20`;
- const [table]=await tx`SELECT bill_awaiting_payment,bill_requested_at,pos_bill FROM dining_tables
+ const [table]=await tx`SELECT bill_awaiting_payment,bill_requested_at,pos_bill,name FROM dining_tables
    WHERE id=${session.table_id} AND tenant_id=${session.tenant_id} AND branch_id=${session.branch_id}`;
  return Response.json({orders,bill_awaiting_payment:table?.bill_awaiting_payment===true,
    bill_requested:table?.bill_awaiting_payment===true||!!table?.bill_requested_at,bill:table?.pos_bill??null,
-   as_of:new Date().toISOString()},{headers:{'Cache-Control':'no-store'}});
+   as_of:new Date().toISOString(),table_name:table?.name??null},{headers:{'Cache-Control':'no-store'}});
  });
 })
 .post('/api/v1/table-session/bill-request',async({request})=>{

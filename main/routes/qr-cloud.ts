@@ -32,6 +32,7 @@ import {
 } from '../services/qr-cloud/client';
 import { buildCloudCatalog, uploadCatalogImages } from '../services/qr-cloud/catalog';
 import { markBestsellersUnsynced } from '../services/qr-cloud/bestsellers';
+import { markSmartMenuUnsynced } from '../services/qr-cloud/smart-menu';
 import {
   acceptCloudOrder,
   CloudOrderError,
@@ -234,6 +235,7 @@ router.post(
         return res.status(502).json({ code: 'invalid_catalog_revision' });
       }
       markBestsellersUnsynced();
+      markSmartMenuUnsynced();
       return res.json({
         revision: published.revision,
         count: published.count,

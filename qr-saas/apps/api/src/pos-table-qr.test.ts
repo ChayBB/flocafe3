@@ -26,6 +26,7 @@ test.skipIf(!testUrl)(
       UNIQUE(tenant_id, branch_id, pos_table_id)
     )`;
       await sql`CREATE TEMP TABLE table_sessions (
+      id uuid DEFAULT gen_random_uuid(), created_at timestamptz DEFAULT clock_timestamp(),
       tenant_id uuid, branch_id uuid, table_id uuid, token_hash text,
       expires_at timestamptz, revoked_at timestamptz, qr_generation uuid
     )`;
@@ -72,10 +73,13 @@ test.skipIf(!testUrl)(
       expect(saved.token_hash).toBe(sha256(token));
       expect(saved.tenant_id).toBe(tenantId);
       expect(saved.branch_id).toBe(branchId);
-      expect(Date.parse(sticker.expires_at)).toBeLessThanOrEqual(saved.expires_at.getTime());
-      for (let index = 0; index < 19; index++)
+      expect(new Date(sticker.expires_at).getUTCFullYear()).toBe(9999);
+      expect(saved.expires_at.getUTCFullYear()).toBe(9999);
+      for (let index = 0; index < 20; index++)
         expect((await call(guest, { table_key: key })).status).toBe(200);
-      expect((await call(guest, { table_key: key })).status).toBe(429);
+      const sessions = await sql`SELECT token_hash FROM table_sessions WHERE revoked_at IS NULL`;
+      expect(sessions.length).toBe(20);
+      expect(sessions.map((row) => row.token_hash)).not.toContain(sha256(token));
       expect((await call(connector, { ...table, action: 'close' }, true)).status).toBe(200);
       expect((await call(guest, { table_key: key })).status).toBe(409);
       const [active] =

@@ -1,4 +1,5 @@
 import type { AddonGroup, Category, Product, ProductVariant } from '@/lib/types';
+import type { SmartBadgeType } from '@shared/smart-menu';
 
 export interface CloudMenuItem {
   id: string;
@@ -8,6 +9,7 @@ export interface CloudMenuItem {
   price_unit?: 'kg' | null;
   image?: string;
   bestseller_rank?: number | null;
+  smart_badge?: SmartBadgeType | null;
   addon_groups?: {
     name: string;
     kitchen_price?: true;
@@ -107,10 +109,12 @@ export function presentCloudMenu(items: CloudMenuItem[], snapshot?: PosMenuPrese
     const bestsellerRank = lines.find((item) =>
       Number.isInteger(item.bestseller_rank),
     )?.bestseller_rank;
+    const smartBadge = lines.find((item) => item.smart_badge)?.smart_badge;
     products.push({
       id,
       name,
       ...(bestsellerRank ? { bestseller_rank: bestsellerRank } : {}),
+      ...(smartBadge ? { smart_badge: smartBadge } : {}),
       category_id: categoryId,
       price: base.price_satang / 100,
       price_unit: base.price_unit ?? null,

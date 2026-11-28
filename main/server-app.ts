@@ -75,6 +75,7 @@ import {
 import { guestMenu } from './lib/guest-menu-cache';
 import { attachMenuTranslations, menuLanguageSettings } from './services/menu-translations';
 import { attachBestsellers } from './services/bestseller';
+import { attachSmartMenu, recordRecommendationEvents } from './services/smart-menu';
 import {
   effectivePermissionRevision,
   hasPermission,
@@ -1002,6 +1003,42 @@ export function startServerApp(): Promise<void> {
       res.json({ order: guestTableOrder(db, row.id), as_of: new Date().toISOString() });
     });
 
+    // Suggestion events from a guest phone; staff-only fields such as the order are never taken from it.
+    app.post(
+      '/api/guest/smart-menu/events',
+      serverAppApiRateLimit,
+      (req: Request, res: Response) => {
+        if (!isServerAppEnabled()) return res.status(404).json({ error: 'Not found' });
+        if (!isGuestQrOrderingEnabled()) return guestOrderingClosed(res);
+        const db = getDatabase();
+        const row = guestTableRow(req.body?.table_id);
+        if (!row) return res.status(404).json({ error: 'Table not found' });
+        const guest = findGuestDevice(db, row.id, req.body?.d);
+        if (!guest) return guestQrExpired(res);
+        const events = Array.isArray(req.body?.events) ? req.body.events.slice(0, 50) : [];
+        try {
+          res.json(
+            recordRecommendationEvents(
+              db,
+              events.map((event: Record<string, unknown>) => ({
+                ...event,
+                session_key:
+                  typeof event.session_key === 'string' && event.session_key.startsWith('guest_')
+                    ? event.session_key
+                    : `guest_${guest.session.id}`,
+                order_id: undefined,
+              })),
+              'guest',
+              null,
+            ),
+          );
+        } catch (error) {
+          console.error('[Server App] Suggestion events failed:', error);
+          res.status(500).json({ error: 'Internal server error' });
+        }
+      },
+    );
+
     // A guest asks for the table's bill: staff get the same alert as a tableside request, nothing prints.
     app.post(
       '/api/guest/bill-request',
@@ -1055,12 +1092,15 @@ export function startServerApp(): Promise<void> {
           );
           if (categories.status >= 400 || products.status >= 400) return null;
           const db = getDatabase();
-          return attachBestsellers(
+          return attachSmartMenu(
             db,
-            attachMenuTranslations(db, {
-              categories: categories.data?.categories ?? [],
-              products: (products.data?.products ?? []).map(sanitizeGuestProduct),
-            }),
+            attachBestsellers(
+              db,
+              attachMenuTranslations(db, {
+                categories: categories.data?.categories ?? [],
+                products: (products.data?.products ?? []).map(sanitizeGuestProduct),
+              }),
+            ),
           );
         });
         if (!menu) return res.status(502).json({ error: 'Could not load the menu' });
@@ -1163,6 +1203,12 @@ export function startServerApp(): Promise<void> {
     );
     app.get('/api/bestseller/badges', serverAppApiRateLimit, requireServerAppAuth, (req, res) =>
       forwardToMainApi(req, res, '/bestseller/badges'),
+    );
+    app.get('/api/smart-menu/menu-meta', serverAppApiRateLimit, requireServerAppAuth, (req, res) =>
+      forwardToMainApi(req, res, '/smart-menu/menu-meta'),
+    );
+    app.post('/api/smart-menu/events', serverAppApiRateLimit, requireServerAppAuth, (req, res) =>
+      forwardToMainApi(req, res, '/smart-menu/events'),
     );
     app.get('/api/products/:id/image', assetRateLimit, (req, res) => {
       if (!isServerAppEnabled()) return res.status(404).json({ error: 'Not found' });

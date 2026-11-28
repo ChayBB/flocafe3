@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { BestsellerBadgeStyle } from '@shared/bestseller';
+import type { SmartBadgeType } from '@shared/smart-menu';
 
 const RED_ORANGE = 'linear-gradient(135deg, #E51E36 0%, #FF8B28 100%)';
 const GOLD = 'linear-gradient(135deg, #B8860B 0%, #F5D76E 55%, #C9971C 100%)';
@@ -109,4 +110,42 @@ export function BestsellerBadge({ style, label }: { style: BestsellerBadgeStyle;
     default:
       return <Ribbon label={label} background={RED_ORANGE} color="#fff" />;
   }
+}
+
+const SMART_BADGE_COLORS: Record<
+  Exclude<SmartBadgeType, 'bestseller'>,
+  { background: string; color: string }
+> = {
+  sold_out: { background: 'rgba(23,23,23,0.86)', color: '#fff' },
+  limited: { background: '#F59E0B', color: '#1F1300' },
+  signature: { background: '#1F1A17', color: '#F5D76E' },
+  chef_choice: { background: '#0F766E', color: '#fff' },
+  new: { background: '#2563EB', color: '#fff' },
+  trending: { background: 'linear-gradient(135deg, #DB2777 0%, #F97316 100%)', color: '#fff' },
+};
+
+/** The one badge a menu image shows; bestseller keeps the look chosen in its settings. */
+export function SmartMenuBadge({
+  type,
+  label,
+  bestsellerStyle,
+}: {
+  type: SmartBadgeType;
+  label: string;
+  bestsellerStyle: BestsellerBadgeStyle;
+}) {
+  if (type === 'bestseller') return <BestsellerBadge style={bestsellerStyle} label={label} />;
+  const look = SMART_BADGE_COLORS[type];
+  return (
+    <span data-smart-badge={type} className="contents">
+      <Pill
+        label={label}
+        icon={
+          type === 'trending' ? <FlameIcon /> : type === 'signature' ? <CrownIcon /> : undefined
+        }
+        background={look.background}
+        color={look.color}
+      />
+    </span>
+  );
 }

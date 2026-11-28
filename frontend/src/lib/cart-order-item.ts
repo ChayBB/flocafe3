@@ -23,6 +23,7 @@ export interface OrderItemPayload {
   addons: OrderItemAddonPayload[] | null;
   special_instructions: string | null;
   price_override?: { price: number; reason: string };
+  recommendation_id?: string;
 }
 
 /** The cart-item fields a payload is built from; callers holding a staged or
@@ -30,7 +31,8 @@ export interface OrderItemPayload {
 export type OrderItemSource = Pick<
   CartItem,
   'product' | 'quantity' | 'addons' | 'special_instructions' | 'variant' | 'price_override'
->;
+> &
+  Partial<Pick<CartItem, 'recommendation_id'>>;
 
 export function cartItemToOrderItem(item: OrderItemSource): OrderItemPayload {
   return {
@@ -47,6 +49,7 @@ export function cartItemToOrderItem(item: OrderItemSource): OrderItemPayload {
           }))
         : null,
     special_instructions: item.special_instructions || null,
+    ...(item.recommendation_id ? { recommendation_id: item.recommendation_id } : {}),
     ...(item.price_override
       ? {
           price_override: {

@@ -52,6 +52,7 @@ export interface GuestOrderItem {
   quantity: number;
   addons: { id: string; name: string; price: number; quantity: number }[] | null;
   special_instructions: string | null;
+  recommendation_id?: string;
 }
 
 export type GuestItemsResult = { ok: true; items: GuestOrderItem[] } | { ok: false; error: string };
@@ -83,7 +84,9 @@ export function sanitizeGuestOrderItems(db: Database.Database, raw: unknown): Gu
       return { ok: false, error: 'Invalid product' };
     }
     const product = db
-      .prepare('SELECT id FROM products WHERE id = ? AND is_active = 1 AND deleted_at IS NULL')
+      .prepare(
+        'SELECT id FROM products WHERE id = ? AND is_active = 1 AND deleted_at IS NULL AND sold_out_at IS NULL',
+      )
       .get(line.product_id);
     if (!product) return { ok: false, error: 'A product is no longer available' };
 
@@ -154,6 +157,10 @@ export function sanitizeGuestOrderItems(db: Database.Database, raw: unknown): Gu
       quantity: quantity as number,
       addons,
       special_instructions: note,
+      ...(typeof line.recommendation_id === 'string' &&
+      /^[A-Za-z0-9_-]{8,64}$/.test(line.recommendation_id)
+        ? { recommendation_id: line.recommendation_id }
+        : {}),
     });
   }
   return { ok: true, items };
@@ -165,6 +172,7 @@ export function sanitizeGuestOrderNote(value: unknown): string | null | false {
 
 const PRODUCT_PRIVATE_KEYS = [
   'cost',
+  'sold_out_by',
   'low_stock_threshold',
   'inventory_product_id',
   'inventory_deduction_quantity',

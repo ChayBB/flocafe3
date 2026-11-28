@@ -101,6 +101,23 @@ import { blockLongPressMenu } from '@/lib/block-long-press-menu';
 import { lockPageZoom } from '@/lib/lock-page-zoom';
 import { pickMenuLocale } from '@shared/menu-translations';
 import { bestsellerLabel, type BestsellerBadgeConfig } from '@shared/bestseller';
+import { SuggestionStrip } from '@/components/smart-menu/SuggestionStrip';
+import {
+  createEventQueue,
+  eventFields,
+  markPendingRecommendation,
+  mayShowPopup,
+  newRecommendationId,
+  newSessionKey,
+  readSmartMenuMeta,
+  recordPopup,
+  smartBadgesGrid,
+  suggestFor,
+  takePendingRecommendation,
+  type SmartMenuMeta,
+  type Suggestion,
+  type SuggestionEvent,
+} from '@/lib/smart-menu-client';
 import {
   guestMenuLocaleOptions,
   localizeMenu,
@@ -635,6 +652,8 @@ export default function ServerStandalonePage() {
     badge: BestsellerBadgeConfig;
     ranks: Record<string, number>;
   } | null>(null);
+  const [guestSmartMeta, setGuestSmartMeta] = useState<SmartMenuMeta | null>(null);
+  const [staffSmartMeta, setStaffSmartMeta] = useState<SmartMenuMeta | null>(null);
   const [tables, setTables] = useState<Table[]>([]);
   const [tablesLoaded, setTablesLoaded] = useState(false);
   const staffTables = ownedOrAllTables(tables, user?.id, staffAreaOnly);
@@ -793,6 +812,16 @@ export default function ServerStandalonePage() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<DraftLine[]>([]);
+  const smartSession = useRef(newSessionKey('staff'));
+  const suggestionIdMap = useRef(new Map<string, string>());
+  const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]);
+  const [suggestionSheet, setSuggestionSheet] = useState(false);
+  const [suggestionOffer, setSuggestionOffer] = useState(0);
+  const offerSuggestions = () => setSuggestionOffer((count) => count + 1);
+  const smartSender = useRef<(events: SuggestionEvent[]) => Promise<unknown>>(() =>
+    Promise.resolve(),
+  );
+  const smartEvents = useMemo(() => createEventQueue((events) => smartSender.current(events)), []);
   const [orderNotes, setOrderNotes] = useState('');
   const [addonModalProduct, setAddonModalProduct] = useState<Product | null>(null);
   const [addonModalQuantity, setAddonModalQuantity] = useState(1);
@@ -1293,6 +1322,10 @@ export default function ServerStandalonePage() {
       .get('/api/bestseller/badges')
       .then((res) => !cancelled && setStaffBestsellers(res.data?.badge ? res.data : null))
       .catch(() => !cancelled && setStaffBestsellers(null));
+    api
+      .get('/api/smart-menu/menu-meta')
+      .then((res) => !cancelled && setStaffSmartMeta(readSmartMenuMeta(res.data)))
+      .catch(() => !cancelled && setStaffSmartMeta(null));
     return () => {
       cancelled = true;
     };
@@ -1473,6 +1506,7 @@ export default function ServerStandalonePage() {
         setCategories(menuRes.data.categories || []);
         setProducts(menuRes.data.products || []);
         setGuestBestsellerBadge(menuRes.data.bestseller_badge ?? null);
+        setGuestSmartMeta(readSmartMenuMeta(menuRes.data.smart_menu));
         selectedTableIdRef.current = table.id;
         setSelectedTableId(table.id);
         orderLoadedTableIdRef.current = table.id;
@@ -1970,6 +2004,7 @@ export default function ServerStandalonePage() {
     variant: ProductVariant | null = null,
   ) {
     if (sendInFlightRef.current) return;
+    const recommendationId = takePendingRecommendation(product.id);
     setDraft((lines) => {
       const lineId = generateCartItemId(
         product.id,
@@ -1992,9 +2027,11 @@ export default function ServerStandalonePage() {
           addons,
           special_instructions: specialInstructions,
           variant,
+          ...(recommendationId ? { recommendation_id: recommendationId } : {}),
         },
       ];
     });
+    if (!recommendationId) offerSuggestions();
   }
 
   function updateDraftLine(
@@ -2400,6 +2437,11 @@ export default function ServerStandalonePage() {
         loadAll({ allowWhileSending: true }),
         loadOrder(snapshot.tableId, { allowWhileSending: true }),
       ]).catch(() => {});
+      smartEvents.push(
+        { kind: 'exposure', order_id: String(orderId), session_key: smartSession.current },
+        `exposure:${orderId}`,
+      );
+      smartSession.current = newSessionKey('staff');
       if (!isCurrent()) return;
       toast.success(t('orderSent'));
       if (user && !guestTable) clearSelectedTable();
@@ -2495,6 +2537,90 @@ export default function ServerStandalonePage() {
   useReloadOnNewBuild('/api/server-app/info', draft.length === 0 && !sending);
 
   const guestMode = !user && !!guestTable && !showLogin;
+  const smartMeta = guestMode ? guestSmartMeta : user ? staffSmartMeta : null;
+  const smartGrid = smartBadgesGrid(
+    smartMeta,
+    guestMode ? menuLocale || language : language,
+    guestMode ? undefined : smartMeta?.badges,
+  );
+  const suggestions = useMemo(
+    () =>
+      suggestFor({
+        meta: smartMeta,
+        products,
+        cart: draft.map((line) => ({
+          productId: line.product.id,
+          variantId: line.variant?.id ?? null,
+          addonIds: line.addons.map((addon) => addon.id),
+        })),
+        confirmed: (currentOrder?.items ?? [])
+          .filter((item) => item.product_id && !isCancelledItem(String(item.status)))
+          .map((item) => ({ productId: String(item.product_id) })),
+        channel: guestMode ? 'qr' : 'pos',
+        sessionKey: smartSession.current,
+        dismissed: dismissedSuggestions,
+      }),
+    [smartMeta, products, draft, currentOrder, guestMode, dismissedSuggestions],
+  );
+  const suggestionId = (suggestion: Suggestion) => {
+    const key = suggestion.recommendation.key;
+    let id = suggestionIdMap.current.get(key);
+    if (!id) {
+      id = newRecommendationId();
+      suggestionIdMap.current.set(key, id);
+    }
+    return id;
+  };
+  const pickSuggestion = (suggestion: Suggestion) => {
+    const id = suggestionId(suggestion);
+    smartEvents.push({ kind: 'accepted', ...eventFields(suggestion, id) });
+    markPendingRecommendation(suggestion.product.id, id);
+    setSuggestionSheet(false);
+    if (productNeedsCustomizer(suggestion.product)) openAddonModal(suggestion.product, 1, null);
+    else addDraftLine(suggestion.product, 1, [], '');
+  };
+  const dismissSuggestion = (suggestion: Suggestion) => {
+    smartEvents.push({ kind: 'dismissed', ...eventFields(suggestion, suggestionId(suggestion)) });
+    setDismissedSuggestions((keys) => [...keys, suggestion.recommendation.key]);
+  };
+  useEffect(() => {
+    if (guestMode && guestTable) {
+      const key = `flocafe-suggestion-session:${guestTable.id}`;
+      const stored = sessionStorage.getItem(key);
+      smartSession.current = stored ?? newSessionKey('guest');
+      if (!stored) sessionStorage.setItem(key, smartSession.current);
+    }
+  }, [guestMode, guestTable]);
+  useEffect(() => {
+    smartSender.current = (events) => {
+      if (!api) return Promise.resolve();
+      const stamped = events.map((event) => ({
+        session_key: smartSession.current,
+        surface: guestMode ? 'server_app_guest' : 'server_app_staff',
+        ...(!guestMode && currentOrder ? { order_id: String(currentOrder.id) } : {}),
+        ...event,
+      }));
+      return guestMode
+        ? api.post('/api/guest/smart-menu/events', {
+            table_id: guestTable?.id,
+            d: guestDeviceToken,
+            events: stamped,
+          })
+        : api.post('/api/smart-menu/events', { events: stamped });
+    };
+  }, [api, guestMode, guestTable, guestDeviceToken, currentOrder]);
+  useEffect(() => {
+    if (!suggestionOffer || !guestMode || !suggestions.length) return;
+    if (!mayShowPopup(smartMeta, smartSession.current)) return;
+    recordPopup(smartSession.current);
+    setSuggestionSheet(true);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggestionOffer]);
+  const showSuggestion = (suggestion: Suggestion) =>
+    smartEvents.push(
+      { kind: 'impression', ...eventFields(suggestion, suggestionId(suggestion)) },
+      `${smartSession.current}:${suggestion.recommendation.key}`,
+    );
   const bestsellerGrid: BestsellerGridBadge | null = guestMode
     ? guestBestsellerBadge && {
         style: guestBestsellerBadge.style,
@@ -2848,6 +2974,14 @@ export default function ServerStandalonePage() {
           </div>
         )}
       </div>
+
+      <SuggestionStrip
+        suggestions={suggestions}
+        formatPrice={(amount) => money(amount, regional)}
+        onShown={showSuggestion}
+        onPick={pickSuggestion}
+        onDismiss={dismissSuggestion}
+      />
 
       {draft.length > 0 && (
         <div className="mt-3">
@@ -3431,9 +3565,24 @@ export default function ServerStandalonePage() {
               searchPlaceholder={t('searchMenu')}
               quickFilters={shownQuickFilters}
               bestseller={bestsellerGrid}
+              smartBadges={smartGrid}
               scrollSpy
               flat
             />
+            {suggestionSheet && guestMode && suggestions.length > 0 && (
+              <SuggestionStrip
+                variant="sheet"
+                suggestions={suggestions}
+                formatPrice={(amount) => money(amount, regional)}
+                onShown={showSuggestion}
+                onPick={pickSuggestion}
+                onDismiss={(suggestion) => {
+                  dismissSuggestion(suggestion);
+                  setSuggestionSheet(false);
+                }}
+                onClose={() => setSuggestionSheet(false)}
+              />
+            )}
           </section>
 
           <section

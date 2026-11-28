@@ -1,10 +1,5 @@
 import type { getDatabase } from '../db';
-import {
-  dayBoundsInTimezone,
-  getDatabase as database,
-  now,
-  tenantBusinessDayStartTime,
-} from '../db';
+import { getDatabase as database, now } from '../db';
 import { formatStoreLocalDateTime } from '../../shared/business-date';
 import {
   BESTSELLER_SETTINGS_KEY,
@@ -15,7 +10,11 @@ import {
 } from '../../shared/bestseller';
 import { clockNow } from '../lib/clock';
 import { invalidateGuestMenu } from '../lib/guest-menu-cache';
-import { currentBusinessDate, storeTimezone } from './attendance';
+import { storeTimezone } from './attendance';
+import { addDays, aggregateNetSales, salesWindow, type NetSalesRow } from './sales-analytics';
+import { writeSmartSnapshots } from './smart-menu-analytics';
+
+export { aggregateNetSales, type NetSalesRow };
 
 type Db = ReturnType<typeof getDatabase>;
 
@@ -26,14 +25,6 @@ export const LAST_SCHEDULED_DATE_KEY = 'bestseller_last_scheduled_date';
 const CHECK_INTERVAL_MS = 60_000;
 const FAILURE_RETRY_MS = 15 * 60_000;
 const KEPT_RUNS = 30;
-
-export interface NetSalesRow {
-  product_id: string;
-  product_name: string;
-  category_id: string | null;
-  category_name: string | null;
-  net_quantity: number;
-}
 
 export interface RankedItem {
   product_id: string;
@@ -82,61 +73,9 @@ export function writeBestsellerSettings(db: Db, settings: BestsellerSettings): v
   writeSetting(db, BESTSELLER_SETTINGS_KEY, JSON.stringify(settings));
 }
 
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
 /** The last `lookbackDays` complete business days, as dates and as half-open UTC bounds. */
-export function bestsellerWindow(
-  db: Db,
-  lookbackDays: number,
-  today: string = currentBusinessDate(db),
-) {
-  const timezone = storeTimezone(db);
-  const startTime = tenantBusinessDayStartTime(db);
-  const startDate = addDays(today, -lookbackDays);
-  const endDate = addDays(today, -1);
-  return {
-    startDate,
-    endDate,
-    start: dayBoundsInTimezone(startDate, timezone, startTime)[0],
-    end: dayBoundsInTimezone(endDate, timezone, startTime)[1],
-  };
-}
-
-/**
- * Net quantity per menu item on bills paid in `[start, end)`. Voided and refunded lines are
- * already flipped to a terminal status and their mirror `void_adjustment` rows are skipped, so
- * nothing is subtracted twice. Split bills count each line through its `bill_items` share.
- */
-export function aggregateNetSales(db: Db, start: string, end: string): NetSalesRow[] {
-  return db
-    .prepare(
-      `WITH paid AS MATERIALIZED (
-         SELECT b.id, b.order_id, b.split_group_id FROM bills b
-         JOIN orders o ON o.id = b.order_id
-         WHERE b.payment_status IN ('paid', 'partially_refunded')
-           AND b.paid_at >= ? AND b.paid_at < ?
-           AND o.status != 'cancelled'
-       )
-       SELECT oi.product_id, p.name AS product_name, p.category_id, c.name AS category_name,
-         SUM(CASE WHEN paid.split_group_id IS NULL OR paid.split_group_id = ''
-                  THEN oi.quantity ELSE bi.quantity END) AS net_quantity
-       FROM paid
-       JOIN order_items oi ON oi.order_id = paid.order_id
-       LEFT JOIN bill_items bi ON bi.bill_id = paid.id AND bi.order_item_id = oi.id
-       JOIN products p ON p.id = oi.product_id AND p.is_active = 1 AND p.deleted_at IS NULL
-       LEFT JOIN categories c ON c.id = p.category_id
-       WHERE COALESCE(oi.status, 'pending') NOT IN ('cancelled', 'voided', 'void_adjustment', 'refunded')
-         AND (paid.split_group_id IS NULL OR paid.split_group_id = '' OR bi.bill_id IS NOT NULL)
-         AND (p.category_id IS NULL OR (c.is_active = 1 AND c.deleted_at IS NULL))
-       GROUP BY oi.product_id
-       HAVING net_quantity > 0
-       ORDER BY net_quantity DESC, oi.product_id`,
-    )
-    .all(start, end) as NetSalesRow[];
+export function bestsellerWindow(db: Db, lookbackDays: number, today?: string) {
+  return salesWindow(db, lookbackDays, today);
 }
 
 /** Top items per category (or store-wide) at or above the minimum; ties go to the lower item ID. */
@@ -217,6 +156,7 @@ export function recalculateBestsellers(
         ).run(ranked.length, now(), runId);
         writeSetting(db, ACTIVE_RUN_KEY, String(runId));
         db.prepare('DELETE FROM bestseller_rankings WHERE run_id != ?').run(runId);
+        writeSmartSnapshots(db, runId, options.today);
         db.prepare(
           `DELETE FROM bestseller_runs WHERE id NOT IN
              (SELECT id FROM bestseller_runs ORDER BY id DESC LIMIT ?)`,

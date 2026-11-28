@@ -35,7 +35,8 @@ export async function readConnectorOrder(
       (SELECT jsonb_agg(jsonb_build_object(
         'external_id', coalesce(m.pos_product_id, m.external_id), 'pos_variant_id', m.pos_variant_id,
         'name', i.name_snapshot, 'quantity', i.quantity,
-        'unit_price_satang', i.unit_price_satang, 'note', i.note, 'addons', i.addons_snapshot
+        'unit_price_satang', i.unit_price_satang, 'note', i.note, 'addons', i.addons_snapshot,
+        'recommendation_id', i.recommendation_id
       ) ORDER BY i.id)
       FROM order_items i JOIN menu_items m ON m.id = i.menu_item_id
         AND m.tenant_id = o.tenant_id AND m.branch_id = o.branch_id
