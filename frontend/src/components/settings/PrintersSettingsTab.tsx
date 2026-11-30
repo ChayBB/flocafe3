@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import axios from 'axios';
 import {
   Printer,
   RefreshCw,
@@ -33,6 +32,7 @@ import { PrinterPaperCalibrationSection } from '@/components/settings/PrinterPap
 import { resolveThermalPrintArea } from '@/lib/printer/web-print';
 import { printFailureHint } from '@/lib/printer/print-failure-help';
 import { extractPrintErrorToastOptions } from '@/lib/printer/warnings';
+import { formatPrinterSettingsErrorMessage } from '@/lib/printer/warnings';
 import { LANGUAGES, type Language } from '@/lib/i18n';
 import {
   isTemplateCardSelected,
@@ -40,6 +40,7 @@ import {
 } from '@/lib/bill-template-picker';
 import { type PaperSize, type BillTemplate } from '@/store/pos-settings';
 import { type KotPrintLayout, usePrinterStore } from '@/hooks/usePrinter';
+import { printerService } from '@/lib/printer/PrinterService';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import type { PrinterTextSize } from '@print/text-size';
@@ -191,6 +192,7 @@ export interface PrintersSettingsTabProps {
   billForm: BillTemplateForm;
   setBillForm: React.Dispatch<React.SetStateAction<BillTemplateForm>>;
   billTemplateCards: TemplateCard[];
+  onDesignInvoice?: () => void;
   kotPrintingEnabledSetting: boolean;
   saveKotPrintingEnabled: (enabled: boolean) => Promise<void>;
   savingKotPrintingEnabled: boolean;
@@ -218,6 +220,7 @@ export function PrintersSettingsTab({
   billForm,
   setBillForm,
   billTemplateCards,
+  onDesignInvoice,
   kotPrintingEnabledSetting,
   saveKotPrintingEnabled,
   savingKotPrintingEnabled,
@@ -282,18 +285,10 @@ export function PrintersSettingsTab({
     return t('printColumnsShort', { cols });
   };
 
-  const printerErrorMessage = (err: unknown, fallback: string): string => {
-    const hint = printFailureHint(
-      { ...extractPrintErrorToastOptions(err), platform: window.electronAPI?.platform },
-      tAll,
-    );
-    if (hint) return hint;
-    if (axios.isAxiosError(err)) {
-      const apiError = err.response?.data?.error;
-      if (typeof apiError === 'string' && apiError.trim()) return `${fallback}: ${apiError}`;
-    }
-    return fallback;
-  };
+  const printerErrorMessage = (err: unknown, fallback: string, includePlainError = false): string =>
+    formatPrinterSettingsErrorMessage(err, fallback, tAll, window.electronAPI?.platform, {
+      includePlainError,
+    });
 
   const fetchPrinters = async (signal?: AbortSignal) => {
     try {
@@ -464,8 +459,8 @@ export function PrintersSettingsTab({
       fetchPrinters();
       refreshHardwarePrinter();
       setDiscoveryVersion((version) => version + 1);
-    } catch {
-      toast.error(t('printerDeleteFailed'));
+    } catch (err) {
+      toast.error(printerErrorMessage(err, t('printerDeleteFailed')));
     }
   };
 
@@ -483,16 +478,23 @@ export function PrintersSettingsTab({
 
   const testPrinterHw = async (printer: HwPrinter) => {
     if (!canManagePrinters) return;
-    if (printer.connection_type === 'webusb') {
-      toast(t('webusbTestHint'));
-      return;
-    }
     setTestingPrinterId(printer.id);
     try {
-      await api.post(`/printers/${printer.id}/test`);
+      const response = await api.post<{ webusb?: boolean; bytes?: number[]; printerName?: string }>(
+        `/printers/${printer.id}/test`,
+      );
+      if (response.data.webusb) {
+        if (!Array.isArray(response.data.bytes) || !response.data.printerName) {
+          throw new Error(t('webusbTestHint'));
+        }
+        await printerService.printToConfiguredDevice(
+          Uint8Array.from(response.data.bytes),
+          response.data.printerName,
+        );
+      }
       toast.success(t('testPrintSent'));
     } catch (err) {
-      toast.error(printerErrorMessage(err, t('testPrintFailed')));
+      toast.error(printerErrorMessage(err, t('testPrintFailed'), true));
     } finally {
       setTestingPrinterId(null);
       setStatusVersion((version) => version + 1);
@@ -1780,6 +1782,15 @@ export function PrintersSettingsTab({
           <div className="flex items-center gap-2 mb-4">
             <FileText size={20} className="text-muted-foreground" />
             <h2 className="font-semibold text-foreground">{t('billTemplate')}</h2>
+            {onDesignInvoice && (
+              <button
+                type="button"
+                className="ms-auto rounded-md border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                onClick={onDesignInvoice}
+              >
+                {t('invoiceDesigner')}
+              </button>
+            )}
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             {billTemplateCards.map((card) => {

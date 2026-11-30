@@ -12,7 +12,6 @@ function sentCoffee(scope: Page | Locator, quantity: number): Locator {
     .filter({ hasText: 'E2E Coffee' })
     .filter({ hasText: `x ${quantity}` });
 }
-
 async function openServerApp(page: Page, serverToken: string): Promise<void> {
   await page.goto(`${E2E_SERVER_APP_BASE_URL}/server-standalone`);
   await page.evaluate(
@@ -223,6 +222,7 @@ test.describe('Server App tableside ordering', () => {
     expect(tableRes.ok()).toBeTruthy();
 
     await page.addInitScript(() => {
+      localStorage.setItem('flocafe:server-app-language', 'en');
       const win = window as unknown as { __browserPrintCalls?: number };
       win.__browserPrintCalls = 0;
       window.print = () => {

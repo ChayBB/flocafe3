@@ -53,12 +53,14 @@ function CategoryChip({
   isSelected,
   onSelect,
   flat,
+  wrap = false,
 }: {
   categoryName: string;
   categoryColor: string | null;
   isSelected: boolean;
   onSelect: () => void;
   flat: boolean;
+  wrap?: boolean;
 }) {
   const colorClasses = getCategoryColorClasses(categoryColor);
   if (flat) {
@@ -78,7 +80,7 @@ function CategoryChip({
       onClick={onSelect}
       title={categoryName}
       aria-pressed={isSelected}
-      className={`max-w-56 truncate px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-colors ${
+      className={`${wrap ? `${isSelected ? 'max-w-80' : 'max-w-56'} shrink-0 line-clamp-2 break-words text-start leading-tight` : 'max-w-56 truncate whitespace-nowrap'} px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
         isSelected
           ? colorClasses
             ? `${colorClasses.activeBg} ${colorClasses.activeText}`
@@ -165,6 +167,7 @@ function CategoryRow({
           isSelected={selectedCategory != null && String(selectedCategory) === String(cat.id)}
           onSelect={() => setSelectedCategory(cat.id)}
           flat={flat}
+          wrap={!collapse}
         />
       ),
     }));
@@ -190,7 +193,7 @@ function CategoryRow({
           </button>
         ))}
         {categoryChips.map((chip) => (
-          <div key={chip.key} data-chip-key={chip.key}>
+          <div key={chip.key} className="shrink-0" data-chip-key={chip.key}>
             {chip.render()}
           </div>
         ))}
@@ -222,6 +225,21 @@ function isValidProductQuantity(product: Product, quantity: number): boolean {
   if (Number.isInteger(quantity)) return true;
   const step = fractionalQuantityStep(product);
   return step !== null && Math.abs(quantity / step - Math.round(quantity / step)) <= 1e-8;
+}
+
+function filterProductsByCategoryAndQuery(
+  products: Product[],
+  filterCategoryId: string | null,
+  query: string,
+): Product[] {
+  const normalizedQuery = query.toLowerCase();
+  return products.filter((p) => {
+    const matchCat =
+      filterCategoryId === null ||
+      (p.category_id != null && String(p.category_id) === filterCategoryId);
+    const matchSearch = !normalizedQuery || p.name.toLowerCase().includes(normalizedQuery);
+    return matchCat && matchSearch;
+  });
 }
 
 const CATEGORY_COLORS: Record<
@@ -912,10 +930,10 @@ export default function ProductGrid({
             showShortcut={!flat}
             placeholder={searchPlaceholder ?? `${t('searchProducts')} [/]`}
             testId="pos-product-search"
-            onSubmit={() => {
+            onSubmit={(currentSearch) => {
               if (disabled) return;
               // Typed or pasted barcode, or multiplier search (e.g. 3*latte)
-              const trimmed = search.trim();
+              const trimmed = currentSearch.trim();
               if (!trimmed) return;
               const rawMatch = resolveScannedProduct(trimmed, products);
               const parsedQty = rawMatch ? null : parseQuantitySearch(trimmed);
@@ -939,9 +957,13 @@ export default function ProductGrid({
                 return;
               }
 
+              const liveFiltered =
+                currentSearch === search
+                  ? filtered
+                  : filterProductsByCategoryAndQuery(sortedProducts, filterCategoryId, targetCode);
               const matchedProduct =
-                filtered.find((p) => p.name.toLowerCase() === targetCode.toLowerCase()) ||
-                (filtered.length === 1 ? filtered[0] : null);
+                liveFiltered.find((p) => p.name.toLowerCase() === targetCode.toLowerCase()) ||
+                (liveFiltered.length === 1 ? liveFiltered[0] : null);
 
               if (matchedProduct) {
                 if (!validateSelectionQuantity(matchedProduct, quantityToAdd)) return;

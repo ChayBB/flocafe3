@@ -241,9 +241,9 @@ the callout banner.
 | --- | --- |
 | Network | Raw socket (`printViaNetwork()` in `main/printers/thermal.ts`). `validateNetworkPrinterTarget()` (enforced on `/api/printers` configuration, `/:id/status` probes, LAN discovery in `main/printers/lan-discovery.ts`, and `printViaNetwork()` dispatch) rejects cloud metadata endpoints, unspecified/broadcast addresses, and FloCafe's own local listening ports across canonical and non-canonical IPv4 forms. Jobs for one printer are queued (`main/printers/print-queue.ts`) and hold the endpoint lock in `main/printers/network-port-lock.ts`, so status probes and discovery never open a socket mid-job. Each job first sends `DLE EOT 4` (paper sensor) and `DLE EOT 2` (offline cause) and waits up to 300 ms for the replies; paper out, a paper-end stop, or an open cover fails the job before any data is sent, and no reply prints anyway. Data is sent in 4096-byte chunks (`NETWORK_PRINT_CHUNK_SIZE`) with a 10 ms delay between chunks (`NETWORK_PRINT_CHUNK_DELAY_MS`), so a large receipt does not overrun the printer's buffer. A refused, reset, or timed-out connection is tried twice more (after 500 ms, then 1 s; `networkPrintPolicy` in `main/printers/network-status.ts`), but only while none of the job's data was sent, so a retry never prints twice. |
 | CUPS | `lp -d <printer> -o raw <tmpfile>`, using an exclusive (`wx`, `0600`) temporary file with a per-job UUID suffix that is unlinked only if created. |
-| Windows | `OpenPrinterW` with `pDataType` set to `RAW`, reading an exclusive (`wx`, `0600`) temporary file with a per-job UUID suffix that is unlinked only if created. A PDF, XPS, OneNote, or fax printer is refused with the `Document printer` marker, and the POS prints through the system dialog instead. Before `StartDocPrinter`, the helper refuses a queue that is set to Use Printer Offline, offline, or not available. For those three refusals only, when the queue's port is a Standard TCP/IP port in RAW mode, `main/printers/windows-queue-bypass.ts` sends the same bytes once to that port with `printViaNetwork()`. No job exists in the spool at that point, so the bypass cannot print a ticket twice. When the port has SNMP status enabled, the failure detail says so and the POS shows how to turn it off. |
+| Windows | `OpenPrinterW` with `pDataType` set to `RAW`, reading an exclusive (`wx`, `0600`) temporary file with a per-job UUID suffix that is unlinked only if created. Before `StartDocPrinter`, the helper refuses a queue that reports out of paper, paper jam, cover open, Use Printer Offline, offline, not available, or needs attention. The generic error status flag alone does not block the job; `StartDocPrinter`, `StartPagePrinter`, and `WritePrinter` failures still fail it. For the Use Printer Offline, offline, and not-available refusals only, when the queue's port is a Standard TCP/IP port in RAW mode, `main/printers/windows-queue-bypass.ts` sends the same bytes once to that port with `printViaNetwork()`. No job exists in the spool at that point, so the bypass cannot print a ticket twice. When the port has SNMP status enabled, the failure detail says so and the POS shows how to turn it off. |
 | macOS Mac App Store | IPP over the local CUPS UNIX domain socket `/private/var/run/cupsd` (with loopback HTTP fallback on `127.0.0.1:631`) using `main/printers/ipp-client.ts` and `document-format` `application/vnd.cups-raw`, because the macOS App Sandbox blocks shelling out to `lp` and blocks outbound TCP to `localhost:631` while permitting `/private/var/run/cupsd` under `com.apple.security.print`. |
-| WebUSB | The browser WebUSB API through the frontend bridge. |
+| WebUSB | The browser WebUSB API through the frontend bridge. A browser terminal needs a secure origin, so it opens FloCafe over the [Secure Network](overview.md#secure-network-https-for-lan-devices) HTTPS address; the desktop app uses `localhost`, which is already secure. Permissions are per origin. |
 
 Dispatch failures are classified by `classifyPrintFailure()` into a stable, privacy-safe set:
 `not_configured`, `offline`, `needs_attention`, `queue_unavailable`, `spooler_error`, `driver_error`,
@@ -257,7 +257,9 @@ socket and decodes the answer into online, cover open, paper out, paper near end
 The probe never throws, and it returns when the first query gets no answer, so a printer that does
 not implement `DLE EOT` costs one timeout. `statusToFailureCause()` maps the result to one cause:
 `paper_out`, `cover_open`, `printer_error`, `offline`, or `unreachable`. USB queues report
-`queue_offline` or `queue_missing` from OS detection. After a test print to a network printer, the
+`queue_offline` or `queue_missing` from OS detection. On Windows a queue is offline only when
+`Win32_Printer.WorkOffline` is true or `PrinterStatus` is 6 (Stopped Printing) or 7 (Offline);
+Other and Unknown count as not offline. After a test print to a network printer, the
 route probes that printer and treats `paper_out`, `cover_open`, `printer_error`, and `offline` as
 failures (preserving `failure_class` from dispatch when more specific, such as `timeout`), because a
 raw socket can accept bytes that an offline or faulted printer drops. The frontend turns the cause,
@@ -424,11 +426,16 @@ prints only the entry's items that are still pending, then clears the entry.
 
 ## KOT item eligibility
 
-`isKotItemPending()` in `shared/print/document.ts` returns false for `served` and `ready`. Every
-KOT path applies it, so an item that has left the kitchen does not reappear on a reprinted ticket:
+`isKotItemPending()` in `shared/print/document.ts` returns false for `served` and `ready`, and
+`isKitchenItem()` in `shared/order-item-status.ts` excludes ready-made (`requires_kitchen = 0`)
+lines. Every KOT path applies these checks so an item that never goes to the kitchen or has already
+left it does not print on a ticket, and orders with no pending kitchen items skip KOT printing
+without failing (`{ success: true, skipped: true, warnings: [] }` on `/api/printers/print-kot` and
+`[]` in `usePrinter.ts`):
 
 - `shared/print/document.ts`, in `buildKotDocument`
-- `main/routes/printers.ts`, the backend KOT print route
+- `main/routes/printers.ts`, the backend KOT print route and scheduled-order auto-print helper
+- `frontend/src/hooks/usePrinter.ts`, the frontend `printKOT` entry point
 - `frontend/src/lib/printer/print-document.ts`, the browser KOT normalizer
 - `frontend/src/lib/printer/kot-web-print.ts`, the browser KOT HTML path
 - `frontend/src/lib/printer/kot-encoder.ts`, the browser KOT encoder

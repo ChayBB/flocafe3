@@ -36,6 +36,7 @@ import { qrRelayRoutes } from './qr-relay';
 import { qrCloudRoutes } from './qr-cloud';
 import { posInfoRoutes } from './pos-info';
 import { serverAppInfoRoutes } from './server-app-info';
+import { secureNetworkRoutes } from './secure-network';
 import { moreAppsRoutes } from './more-apps';
 import { printerRoutes } from './printers';
 import { printerCalibrationRoutes } from './printer-calibration';
@@ -163,6 +164,7 @@ export function registerRoutes(app: Express): void {
   app.use('/api/qr-cloud', qrCloudRoutes);
   app.use('/api/pos-info', posInfoRoutes);
   app.use('/api/server-app-info', serverAppInfoRoutes);
+  app.use('/api/secure-network', secureNetworkRoutes);
   app.use('/api/more-apps', moreAppsRoutes);
   app.use('/api/printers', printerRoutes);
   app.use('/api/printer-calibration', printerCalibrationRoutes);

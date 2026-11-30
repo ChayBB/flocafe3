@@ -298,7 +298,7 @@ restart. Tickets printed from the browser or WebUSB path report their failure on
 
 1. Use **Settings > Printers > Test Print** to verify printer connectivity before live service.
 2. Keep FloCafe's local API and network printers confined to your private business network. The
-   local API is unencrypted; see
+   plain-HTTP local API is unencrypted; see
    [authentication and authorization](architecture/authentication-and-authorization.md).
 
 ### Adding a printer manually
@@ -372,9 +372,33 @@ WebUSB printers are paired through the POS toolbar's **Connect** button, in the 
 supported browser. The saved printer entry retains formatting preferences, but browser permissions,
 or Electron permissions in the desktop app, control physical device access. If more than one matching
 USB device is connected at once, the desktop app connects to the first one it finds, so a single USB
-thermal printer per terminal is the supported configuration. The connection is re-established
-automatically on the next app start once granted. If the printer is not detected after a fresh
-install or a permissions reset, click **Connect** again to re-grant access.
+thermal printer per terminal is the supported configuration. In a browser, the last connected
+printer is re-attached on reload and when it is plugged back in; with no remembered printer it
+reconnects only if exactly one granted device exists. In a browser terminal, a WebUSB printer connected
+in that browser takes priority over the host's configured printer for receipts and delivery slips.
+These local prints do not send the cash drawer pulse. Kitchen tickets keep using the host's printers
+and kitchen stations, and the desktop app always uses the host's printers.
+If the printer is not detected after a fresh install or a permissions reset, click **Connect** again
+to re-grant access.
+
+Browsers expose WebUSB only on secure origins (HTTPS or `localhost`). A terminal reaches the host
+over HTTPS through **Settings > Server App > Secure Network**, which shows the HTTPS address (for
+example `https://flo.local`, with the numeric address as a fallback). Each terminal must trust the
+FloCafe certificate once, by following the setup guide at `/trust`; no browser flag is needed and you
+should not click through a certificate warning. Sessions, print settings, and USB permissions are
+stored per origin, so `localhost`, the host's IP address, its `.local` name, and the HTTP and HTTPS
+forms of each are separate sessions: grant the printer again after you move a terminal to the HTTPS
+address, and again if the host's IP address changes and the terminal uses the numeric address.
+Network thermal printers on port `9100` are unrelated to the HTTPS ports.
+
+On Windows, a printer whose vendor driver owns the USB interface cannot be claimed by the browser;
+switch it to the WinUSB driver.
+
+### Browser Print
+
+Browser Print shows the browser's print dialog for each job. Start Chrome with `--kiosk-printing`
+to print silently to the default printer. If the popup is blocked, bills fall back to a hidden
+in-page frame, and popup windows close after printing.
 
 ### Diagnostic logs
 

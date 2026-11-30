@@ -10930,6 +10930,34 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       }
     },
   },
+  {
+    version: 156,
+    name: 'add_requires_kitchen',
+    up: () => {
+      if (!getColumns(db, 'products').includes('requires_kitchen')) {
+        db.exec('ALTER TABLE products ADD COLUMN requires_kitchen INTEGER NOT NULL DEFAULT 1');
+      }
+      if (!getColumns(db, 'order_items').includes('requires_kitchen')) {
+        db.exec('ALTER TABLE order_items ADD COLUMN requires_kitchen INTEGER NOT NULL DEFAULT 1');
+      }
+    },
+  },
+  {
+    version: 157,
+    name: 'add_bill_retention',
+    up: () => {
+      const columns = getColumns(db, 'bills');
+      if (!columns.includes('archived_at')) {
+        db.exec('ALTER TABLE bills ADD COLUMN archived_at TEXT');
+      }
+      if (!columns.includes('loyalty_reversed_at')) {
+        db.exec('ALTER TABLE bills ADD COLUMN loyalty_reversed_at TEXT');
+      }
+      db.exec(
+        'CREATE TABLE IF NOT EXISTS retired_bill_numbers (bill_number TEXT PRIMARY KEY NOT NULL)',
+      );
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [
@@ -12644,10 +12672,14 @@ function allocateUniqueNumber(
   headParts: string[],
 ): string {
   const head = headParts.length ? `${headParts.join('-')}-` : '';
-  const isIssued = db.prepare(`SELECT 1 FROM ${table} WHERE ${column} = ?`);
+  const issued =
+    table === 'bills'
+      ? '(SELECT bill_number FROM bills UNION ALL SELECT bill_number FROM retired_bill_numbers)'
+      : table;
+  const isIssued = db.prepare(`SELECT 1 FROM ${issued} WHERE ${column} = ?`);
   const highestIssued = db.prepare(`
     SELECT MAX(CAST(substr(${column}, ?) AS INTEGER)) AS highest
-    FROM ${table}
+    FROM ${issued}
     WHERE ${column} GLOB ? AND substr(${column}, ?) NOT GLOB '*[^0-9]*'
       AND length(${column}) - ? <= ${MAX_COUNTER_DIGITS}
   `);
@@ -12965,13 +12997,28 @@ export const KDS_MOVED_FROM_TABLE_SQL = `(
   ORDER BY move.id DESC LIMIT 1
 ) AS moved_from_table`;
 
+/** An order made only of ready-made lines has no kitchen work and never appears on kitchen boards. */
+export function orderHasKitchenWorkSql(orderAlias: string): string {
+  return `(
+      EXISTS (SELECT 1 FROM order_items kitchen_oi WHERE kitchen_oi.order_id = ${orderAlias}.id AND kitchen_oi.requires_kitchen = 1)
+      OR NOT EXISTS (SELECT 1 FROM order_items ready_oi WHERE ready_oi.order_id = ${orderAlias}.id AND ready_oi.requires_kitchen = 0)
+    )`;
+}
+
 export const ACTIVE_RELEASED_KDS_ORDER_IDS_SQL = `
   SELECT id FROM orders
   WHERE release_status = 'released' AND status IN ('pending', 'preparing', 'ready', 'served')
+    AND ${orderHasKitchenWorkSql('orders')}
   UNION
   SELECT active_o.id FROM orders active_o
   JOIN order_items active_oi ON active_oi.order_id = active_o.id
-    AND active_oi.status NOT IN ('served', 'cancelled')
+    AND active_oi.requires_kitchen = 1
+    AND active_oi.status NOT IN ('served', 'completed', 'cancelled', 'void_adjustment', 'refunded')
+    AND (
+      active_oi.status != 'voided'
+      OR active_oi.voided_at IS NULL
+      OR active_oi.voided_at > datetime('now', '-${Math.floor(KDS_VOIDED_ITEM_VISIBILITY_MS / 60000)} minutes')
+    )
   WHERE active_o.release_status = 'released'
     AND active_o.status NOT IN ('pending', 'preparing', 'ready', 'served', 'cancelled')
   UNION

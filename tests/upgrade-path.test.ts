@@ -1438,6 +1438,100 @@ function main() {
   );
   closeDatabase();
 
+  // ── v156: add_requires_kitchen on products and order_items ────────────────
+  const requiresKitchenMigrationIndex = MIGRATIONS.findIndex(
+    (migration: any) => migration.name === 'add_requires_kitchen',
+  );
+  assert.ok(requiresKitchenMigrationIndex > 0, 'the add_requires_kitchen migration is registered');
+  assert.equal(
+    MIGRATIONS[requiresKitchenMigrationIndex].version,
+    156,
+    'the add_requires_kitchen migration is v156',
+  );
+  const v155SnapDb = buildIdealSchemaDb(155);
+  try {
+    const preV156ProductCols = (
+      v155SnapDb.prepare('PRAGMA table_info(products)').all() as Array<{ name: string }>
+    ).map((col) => col.name);
+    assert.ok(
+      !preV156ProductCols.includes('requires_kitchen'),
+      'v155 products schema must not include requires_kitchen',
+    );
+    v155SnapDb
+      .prepare(
+        `INSERT INTO products (id, name, price, created_at, updated_at)
+         VALUES ('prod-pre-v156', 'Legacy Dish', 9.5, '2026-11-01 09:00:00', '2026-11-01 09:00:00')`,
+      )
+      .run();
+    fs.writeFileSync(upgradeDbPath, v155SnapDb.serialize());
+  } finally {
+    v155SnapDb.close();
+  }
+
+  initDatabase();
+  const postRequiresKitchenDb = getDatabase();
+  assert.equal(getCurrentSchemaVersion(), latestSchemaVersion);
+  for (const table of ['products', 'order_items']) {
+    const columns = postRequiresKitchenDb.prepare(`PRAGMA table_info(${table})`).all() as Array<{
+      name: string;
+      dflt_value: string | null;
+      notnull: number;
+    }>;
+    const column = columns.find((col) => col.name === 'requires_kitchen');
+    assert.ok(column, `v156 adds ${table}.requires_kitchen during upgrade from v155`);
+    assert.equal(column?.notnull, 1, `${table}.requires_kitchen is NOT NULL`);
+    assert.equal(String(column?.dflt_value), '1', `${table}.requires_kitchen defaults to 1`);
+  }
+  const migratedProduct = postRequiresKitchenDb
+    .prepare(`SELECT id, requires_kitchen FROM products WHERE id = 'prod-pre-v156'`)
+    .get();
+  assert.deepEqual(
+    migratedProduct,
+    { id: 'prod-pre-v156', requires_kitchen: 1 },
+    'existing pre-v156 products keep going to the kitchen',
+  );
+  assert.equal(
+    runHealthCheck().findings.length,
+    0,
+    'runHealthCheck() reports zero drift after v156',
+  );
+  console.log(
+    '   ✓ v156 adds requires_kitchen and keeps every existing product on the kitchen path',
+  );
+  closeDatabase();
+
+  const preRetentionDb = buildIdealSchemaDb(156);
+  try {
+    preRetentionDb
+      .prepare(
+        "INSERT INTO orders (id, order_number, type, status) VALUES (101, 'LEGACY-ORDER', 'takeaway', 'completed')",
+      )
+      .run();
+    preRetentionDb
+      .prepare(
+        "INSERT INTO bills (bill_number, order_id, payment_status, paid_amount) VALUES ('LEGACY-BILL', 101, 'paid', 25)",
+      )
+      .run();
+    fs.writeFileSync(upgradeDbPath, preRetentionDb.serialize());
+  } finally {
+    preRetentionDb.close();
+  }
+  initDatabase();
+  assert.deepEqual(
+    getDatabase()
+      .prepare(
+        "SELECT paid_amount, archived_at, loyalty_reversed_at FROM bills WHERE bill_number = 'LEGACY-BILL'",
+      )
+      .get(),
+    { paid_amount: 25, archived_at: null, loyalty_reversed_at: null },
+  );
+  assert.equal(
+    getDatabase().prepare('SELECT COUNT(*) AS count FROM retired_bill_numbers').get().count,
+    0,
+  );
+  assert.equal(runHealthCheck().findings.length, 0);
+  closeDatabase();
+
   console.log('='.repeat(60));
   console.log('✅ Upgrade-path regression test passed');
 }

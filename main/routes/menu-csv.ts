@@ -1,7 +1,16 @@
-import { CsvImportError, parseCSV } from '../lib/menu-csv-parser';
 import { Router, Request, Response } from 'express';
 import { getDatabase, now, generateShortId, getSettingValue } from '../db';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import type {
+  MenuImportCategory,
+  MenuImportIssue,
+  MenuImportReview,
+} from '../../shared/menu-import';
+import {
+  loadMenuImportCategories,
+  menuCategoryKey,
+  parseMenuCategoryChanges,
+} from '../lib/menu-import-categories';
 import { requirePermission } from '../services/authorization';
 import { adjustProductStock } from '../services/inventory';
 import { cloudSync } from '../services/cloud-sync';
@@ -17,6 +26,8 @@ import {
 import { CURRENCY_ASCII_MAP } from '../../shared/print/currency';
 import { listSupportedCurrencyCodes } from '../../shared/currencies';
 import {
+  CsvImportError,
+  parseCSV,
   FLO_CSV_ENCODING_COLUMN,
   FLO_CSV_ENCODING_QUOTE_V1,
   decodeLegacyProvenField,
@@ -1060,7 +1071,16 @@ router.post(
   requirePermission('catalog.import-export'),
   (req: Request, res: Response) => {
     try {
-      const { csv } = req.body as { csv: string };
+      const { csv, mode, categoryChanges, reviewToken } = req.body ?? {};
+      if (
+        (mode !== undefined && mode !== 'preview' && mode !== 'confirm') ||
+        (mode === 'confirm' && typeof reviewToken !== 'string') ||
+        (mode === undefined && categoryChanges !== undefined)
+      ) {
+        throw new CsvImportError('Invalid menu import mode');
+      }
+      const reviewed = mode !== undefined;
+      const changes = parseMenuCategoryChanges(categoryChanges);
       if (typeof csv !== 'string' || !csv) {
         captureInvalidMenuCsvInput();
         return res.status(400).json({ error: 'No CSV data provided' });
@@ -1078,41 +1098,6 @@ router.post(
       }
 
       const db = getDatabase();
-
-      const rawCatRows = db
-        .prepare('SELECT id, name, parent_id, is_active FROM categories WHERE deleted_at IS NULL')
-        .all() as Array<{
-        id: string;
-        name: string;
-        parent_id: string | null;
-        is_active: number;
-      }>;
-      const liveCatIds = new Set(rawCatRows.map((c) => c.id));
-      const catRows = rawCatRows.map((c) => {
-        const rawParentId = c.parent_id ? c.parent_id.trim() || null : null;
-        const effectiveParentId = rawParentId && liveCatIds.has(rawParentId) ? rawParentId : null;
-        return {
-          id: c.id,
-          name: c.name,
-          raw_parent_id: rawParentId,
-          parent_id: effectiveParentId,
-          is_active: Boolean(c.is_active),
-        };
-      });
-      const catById = new Map(catRows.map((c) => [c.id, c]));
-      const isCategoryChainActive = (targetId: string): boolean => {
-        const target = catById.get(targetId);
-        if (!target || !target.is_active) return false;
-        const seen = new Set<string>([target.id]);
-        let nextParentId = target.raw_parent_id;
-        while (nextParentId && !seen.has(nextParentId)) {
-          seen.add(nextParentId);
-          const ancestor = catById.get(nextParentId);
-          if (!ancestor || !ancestor.is_active) return false;
-          nextParentId = ancestor.raw_parent_id;
-        }
-        return true;
-      };
 
       const country = getSettingValue('country') || '';
       const businessType = getSettingValue('business_type') || 'restaurant';
@@ -1140,7 +1125,18 @@ router.post(
          WHERE p.id = ? AND p.deleted_at IS NULL`,
       );
 
-      db.transaction(() => {
+      const findDuplicateProduct = db.prepare(
+        'SELECT id FROM products WHERE name = ? AND category_id IS ? AND deleted_at IS NULL',
+      );
+
+      const categoryGroups = new Map<string, MenuImportCategory>();
+      const categoryIssues = new Map<string, MenuImportIssue>();
+      const actions: Array<[number, string]> = [];
+      const updatedProductIds = new Set<string>();
+      const rollback = new Error('Discard unconfirmed menu import');
+      let review: MenuImportReview | undefined;
+      const applyImport = db.transaction(() => {
+        const catalog = loadMenuImportCategories(db);
         for (let i = 0; i < rows.length; i++) {
           const rawRow = rows[i];
           const encoding = resolveCsvRowEncoding(rawRow);
@@ -1246,128 +1242,38 @@ router.post(
           }
           const cost = costResult.value;
 
-          let categoryId: string | null = null;
-          const categoryRaw = (r.category ?? '').trim();
-          const categoryParentRaw = (r.category_parent ?? '').trim();
-          if (!categoryRaw && categoryParentRaw) {
+          const sourceName = (r.category ?? '').trim();
+          const sourceParent = (r.category_parent ?? '').trim();
+          const key = menuCategoryKey(sourceName, sourceParent);
+          const change = changes.get(key);
+          if (change && !categoryGroups.has(key)) {
+            categoryGroups.set(key, {
+              key,
+              sourceName,
+              sourceParent,
+              name: change.name,
+              parent: change.parent,
+              count: 0,
+            });
+          }
+          const resolution = catalog.resolve({
+            name: change?.name ?? sourceName,
+            parent: change?.parent ?? sourceParent,
+            hasParentColumn: hasCategoryParentColumn || Boolean(change),
+            createMissing: reviewed,
+            retainedCategoryId: existingProduct?.category_id?.trim(),
+            mappedId: change?.categoryId,
+          });
+          if ('error' in resolution) {
             failed++;
-            errors.push(
-              `Row ${i + 2} (${r.name}): category is required when category_parent is provided`,
-            );
-            continue;
-          }
-          if (categoryRaw) {
-            const catNorm = categoryRaw.toLowerCase();
-            if (categoryParentRaw) {
-              const parentNorm = categoryParentRaw.toLowerCase();
-              const rootMatches = catRows.filter(
-                (c) => c.parent_id === null && c.name.trim().toLowerCase() === parentNorm,
-              );
-              if (rootMatches.length > 1) {
-                failed++;
-                errors.push(
-                  `Row ${i + 2} (${r.name}): category_parent "${r.category_parent}" is ambiguous`,
-                );
-                continue;
-              }
-              if (rootMatches.length === 1) {
-                const childMatches = catRows.filter(
-                  (c) =>
-                    c.parent_id === rootMatches[0].id && c.name.trim().toLowerCase() === catNorm,
-                );
-                if (childMatches.length === 0) {
-                  failed++;
-                  errors.push(
-                    `Row ${i + 2} (${r.name}): category "${r.category}" under parent "${r.category_parent}" not found — import categories first`,
-                  );
-                  continue;
-                }
-                if (childMatches.length > 1) {
-                  failed++;
-                  errors.push(
-                    `Row ${i + 2} (${r.name}): category "${r.category}" under parent "${r.category_parent}" is ambiguous`,
-                  );
-                  continue;
-                }
-                categoryId = childMatches[0].id;
-              } else {
-                const nonRootParents = catRows.filter(
-                  (c) => c.parent_id !== null && c.name.trim().toLowerCase() === parentNorm,
-                );
-                if (nonRootParents.length === 0) {
-                  failed++;
-                  errors.push(
-                    `Row ${i + 2} (${r.name}): category_parent "${r.category_parent}" not found — import categories first`,
-                  );
-                  continue;
-                }
-                const nonRootParentIds = new Set(nonRootParents.map((p) => p.id));
-                const legacyPairMatches = catRows.filter(
-                  (c) =>
-                    c.parent_id !== null &&
-                    nonRootParentIds.has(c.parent_id) &&
-                    c.name.trim().toLowerCase() === catNorm,
-                );
-                if (legacyPairMatches.length === 0) {
-                  failed++;
-                  errors.push(
-                    `Row ${i + 2} (${r.name}): category_parent "${r.category_parent}" is not a root category`,
-                  );
-                  continue;
-                }
-                if (legacyPairMatches.length > 1) {
-                  failed++;
-                  errors.push(
-                    `Row ${i + 2} (${r.name}): category "${r.category}" under parent "${r.category_parent}" is ambiguous`,
-                  );
-                  continue;
-                }
-                categoryId = legacyPairMatches[0].id;
-              }
+            if (reviewed) {
+              const group = categoryIssues.get(key) ?? { message: resolution.error, rows: [] };
+              group.rows.push({ row: i + 2, item: r.name });
+              categoryIssues.set(key, group);
             } else {
-              const rootMatches = hasCategoryParentColumn
-                ? catRows.filter(
-                    (c) => c.parent_id === null && c.name.trim().toLowerCase() === catNorm,
-                  )
-                : [];
-              if (rootMatches.length === 1) {
-                categoryId = rootMatches[0].id;
-              } else if (rootMatches.length > 1) {
-                failed++;
-                errors.push(`Row ${i + 2} (${r.name}): category "${r.category}" is ambiguous`);
-                continue;
-              } else {
-                const matches = catRows.filter((c) => c.name.trim().toLowerCase() === catNorm);
-                if (matches.length === 0) {
-                  failed++;
-                  errors.push(
-                    `Row ${i + 2} (${r.name}): category "${r.category}" not found — import categories first`,
-                  );
-                  continue;
-                }
-                if (matches.length > 1) {
-                  failed++;
-                  errors.push(
-                    `Row ${i + 2} (${r.name}): category "${r.category}" is ambiguous — specify category_parent`,
-                  );
-                  continue;
-                }
-                categoryId = matches[0].id;
-              }
+              errors.push(`Row ${i + 2} (${r.name}): ${resolution.error}`);
             }
-          }
-
-          if (categoryId !== null) {
-            const retainedCategoryId = existingProduct?.category_id
-              ? existingProduct.category_id.trim() || null
-              : null;
-            if (categoryId !== retainedCategoryId && !isCategoryChainActive(categoryId)) {
-              failed++;
-              errors.push(
-                `Row ${i + 2} (${r.name}): category "${r.category}" is inactive or has an inactive parent`,
-              );
-              continue;
-            }
+            continue;
           }
 
           let tagsJson: string | null = null;
@@ -1437,6 +1343,37 @@ router.post(
             taxBehavior = r.tax_behavior;
           }
 
+          if (reviewed && existingProduct && updatedProductIds.has(existingProduct.id)) {
+            failed++;
+            errors.push(`Row ${i + 2} (${r.name}): duplicate product ID "${existingProduct.id}"`);
+            continue;
+          }
+
+          const { target, pending } = resolution;
+          const categoryId = target?.id ?? null;
+          if (!existingProduct && !pending.length && findDuplicateProduct.get(r.name, categoryId)) {
+            skipped++;
+            continue;
+          }
+
+          catalog.save(pending);
+          if (reviewed) {
+            actions.push([i + 2, existingProduct?.id ?? '']);
+            if (existingProduct) updatedProductIds.add(existingProduct.id);
+            const parent = catalog.byId.get(target?.parent_id ?? '');
+            if (target && (change || catalog.createdIds.has(target.id))) {
+              const group = categoryGroups.get(key);
+              categoryGroups.set(key, {
+                key,
+                sourceName: group?.sourceName ?? sourceName,
+                sourceParent: group?.sourceParent ?? sourceParent,
+                name: target.name,
+                parent: parent?.name ?? '',
+                count: (group?.count ?? 0) + 1,
+              });
+            }
+          }
+
           // If an id is provided and matches an existing product, update it.
           if (existingProduct) {
             db.prepare(
@@ -1472,17 +1409,6 @@ router.post(
             continue;
           }
 
-          // No id or unrecognized id — insert as new, skip if name+category duplicate.
-          const exists = db
-            .prepare(
-              'SELECT id FROM products WHERE name = ? AND category_id IS ? AND deleted_at IS NULL',
-            )
-            .get(r.name, categoryId);
-          if (exists) {
-            skipped++;
-            continue;
-          }
-
           db.prepare(
             `INSERT INTO products (id, name, category_id, price, description, cost, tax_type, tax_rate,
          tax_category_id, tax_behavior, cb_percent, tags, is_active, sku, sort_order, created_at, updated_at)
@@ -1511,10 +1437,55 @@ router.post(
           if (priceByWeight)
             warnings.push(`Row ${i + 2} (${r.name}): price "${r.price.trim()}" imported as 0`);
         }
-      })();
+        if (reviewed) {
+          const result = {
+            created,
+            updated,
+            reactivated,
+            skipped,
+            failed,
+            errors,
+            categoriesCreated: catalog.createdIds.size,
+            categories: [...categoryGroups.values()],
+            newCategories: [...catalog.createdIds].map((id) => {
+              const category = catalog.byId.get(id)!;
+              return {
+                name: category.name,
+                parent: catalog.byId.get(category.parent_id ?? '')?.name ?? '',
+              };
+            }),
+            choices: catalog.choices(),
+            categoryIssues: [...categoryIssues.values()],
+          };
+          const token = createHash('sha256')
+            .update(
+              JSON.stringify([
+                csv,
+                [...changes.values()],
+                catalog.entries,
+                regionalSnapshot,
+                actions,
+                result,
+              ]),
+            )
+            .digest('hex');
+          review = { ...result, reviewToken: token };
+          // Use the same writes for review and confirmation, then roll back unapproved changes.
+          if (mode === 'preview' || reviewToken !== token) throw rollback;
+        }
+      });
+
+      try {
+        applyImport.immediate();
+      } catch (error) {
+        if (error !== rollback || !review) throw error;
+        if (mode === 'preview') return res.json(review);
+        return res.status(409).json({ error: 'menu_import_changed', review });
+      }
 
       captureMenuCsvRowRejections(failed, changedRows);
-      res.json({
+      return res.json({
+        ...review,
         created,
         updated,
         reactivated,

@@ -211,7 +211,7 @@ All three HTTP listeners (`:3001` Main API, `:3002` Standalone KDS, and `:3003` 
 
 1. **Volume rate limiter (`loginAuthRateLimit`):** Used on all three default login endpoints, `loginAuthRateLimit()` reuses a shared singleton instance so total authentication request volume across listeners shares a single budget (default 10 requests per 15 minutes, configurable via `FLO_AUTH_RATE_LIMIT_MAX`). Non-login authentication routes (e.g. staff management, password and PIN changes) use independent rate-limiter instances.
 2. **Shared failed-login lockout (`checkLoginRateLimit` / `incrementFailedLogin`):** Keyed to the canonical client IP (`normalizeIpForRateLimit`, which lowers case, strips `::ffff:` IPv4-mapped IPv6 prefixes, and canonicalizes IPv6 loopback `::1` and `0:0:0:0:0:0:0:1` to `127.0.0.1` so IPv4 and IPv6 representations share the exact same bucket). Five failed credential attempts across any combination of the three listeners triggers a 15-minute lockout (HTTP `429`). During the lockout, any further login attempt on any listener is rejected before password evaluation.
-3. **Reset on success (`resetSuccessfulLogin`):** A successful login from any listener immediately clears the failed-attempt count for that client IP once role and permission checks pass.
+3. **Reset on success (`resetSuccessfulLogin` and `resetLoginAuthRateLimitForIp`):** A successful login from any listener immediately clears the failed-attempt count for that client IP once role and permission checks pass. Completing either [owner password recovery](#owner-password-recovery) path calls both `resetSuccessfulLogin` and `resetLoginAuthRateLimitForIp` for the client IP, clearing the failed-login lockout and resetting that client IP's shared `loginAuthRateLimit` volume budget (restoring the full default 10-request / 15-minute window across `:3001`, `:3002`, and `:3003`) so a locked-out owner can sign in immediately with the new password even if failed logins and locked retries exhausted the volume window. Failed recovery attempts leave both the failed-login lockout and the shared login volume budget untouched, and Master PIN throttling remains unchanged.
 4. **Role and permission decoupling:** Non-credential rejections (such as HTTP `403` when valid credentials lack `kitchen.use` on `:3002` or `server-app.use` on `:3003`) do not count as credential failures and do not clear previously accumulated failed-login attempts.
 
 ### PIN quick user switch and terminal lock
@@ -281,7 +281,10 @@ paths. The 4-digit Master PIN and 4-6 digit staff PINs are separate secrets with
 A locked-out owner has two recovery paths, both local-only requests (loopback) with no JWT, and
 both ending in the same write (`applyOwnerRecovery` in
 [`main/routes/auth.ts`](../../main/routes/auth.ts)): the new bcrypt hash, a bumped
-`tokens_valid_after`, and the `last_password_recovery_*` audit settings.
+`tokens_valid_after`, and the `last_password_recovery_*` audit settings, followed by
+`resetSuccessfulLogin` and `resetLoginAuthRateLimitForIp` to clear both the client IP's
+failed-login lockout and its shared `loginAuthRateLimit` volume budget (restoring the full
+default 10-request / 15-minute login window without altering Master PIN rate limiting).
 
 - **Master PIN:** `POST /api/auth/recover-password` with the owner email, the Master PIN, and the
   new password. Works offline.
@@ -436,11 +439,21 @@ depletion instead of guessing at quantities.
 These are deliberate product decisions, not gaps that were overlooked. Each one is a place where
 FloCafe relies on the deployment environment rather than on the application.
 
-**LAN traffic is unencrypted.** The API server binds `0.0.0.0` and speaks HTTP and unencrypted
-WebSocket. The CORS origin check restricts which browser origins may call the API, and CORS is not
-transport security: it does not stop an attacker on the same network from reading a bearer token
-from the wire. The deployment rule is to treat the LAN as trusted. Do not expose the API or KDS
-port to a guest or shared network.
+**Plain-HTTP LAN traffic is unencrypted.** The API servers bind `0.0.0.0` and answer HTTP and
+unencrypted WebSocket. The CORS origin check restricts which browser origins may call the API, and
+CORS is not transport security: it does not stop an attacker on the same network from reading a
+bearer token from the wire. Secure Network adds HTTPS and `wss` listeners for LAN devices (see
+[system overview](overview.md#secure-network-https-for-lan-devices)), but it does not close the HTTP
+listeners, so the deployment rule is unchanged: treat the LAN as trusted and do not expose the API,
+KDS, or HTTPS ports to a guest or shared network. Secure Network never opens a public listener, adds
+no port forwarding or UPnP, and does not change authentication: every request, over either scheme, is
+authorized by the backend.
+
+**HTTPS keeps the real client address.** The HTTPS fronts terminate TLS inside the process and hand
+the same socket to the same handlers, so the loopback-only checks (initial setup and password
+recovery in `main/routes/auth.ts`, the `x-flo-maintenance-handoff` admission ticket in `main/db.ts`) and the
+per-IP login, Master PIN, and PIN-switch limits see the LAN device's own address. Nothing in front of
+the API may rewrite the source address; `docs/reference/product-invariants.md` records this rule.
 
 **The GPU process sandbox is relaxed on Windows.** The Windows build appends Chromium's
 `disable-gpu-sandbox` switch as a compatibility workaround. The main window itself runs with

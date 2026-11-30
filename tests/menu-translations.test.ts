@@ -527,6 +527,54 @@ async function main() {
       'Large',
       'blank CSV does not delete existing translation',
     );
+    seedProduct(db, 'p-other', 'cat-1', 'อาหารอีกจาน', 80);
+    db.prepare("UPDATE product_variants SET name = 'จานพิเศษ' WHERE id = 'v-1'").run();
+    db.prepare("UPDATE addons SET name = 'เผ็ดพิเศษ' WHERE id = 'a-1'").run();
+    db.prepare(
+      `INSERT INTO product_variants (id, product_id, name, price, created_at, updated_at)
+       VALUES ('v-other', 'p-other', 'จานพิเศษ', 120, ?, ?)`,
+    ).run(now(), now());
+    const portableCsv = [
+      'entity,id,parent_id,locale,source_name,name,status',
+      'variant,foreign-variant,foreign-product,en,จานพิเศษ,Family size,published',
+      'modifier_option,foreign-addon,foreign-group,en,เผ็ดพิเศษ,Very spicy,published',
+      'product,foreign-product,foreign-category,en,ตีนไก่ตุ๋นยาจีน,Chicken feet,published',
+      'modifier_group,foreign-group,,en,ความเผ็ด,,draft',
+      'category,foreign-category,,en,ของทอด,,draft',
+      'variant,unmatched,unknown-product,en,จานใหญ่,Wrong size,published',
+      'variant,second-variant,foreign-product,en,จานพิเศษ,Duplicate size,published',
+    ].join('\n');
+    const portable = await call('/import?locale=en', 'POST', { csv: portableCsv });
+    assertEqualOrThrow(portable.status, 200, 'cross-device CSV imports');
+    assertEqualOrThrow(portable.data.created, 3, 'unique rows match without local IDs');
+    assertEqualOrThrow(portable.data.skipped, 4, 'blank, unknown and duplicate rows are skipped');
+    assertEqualOrThrow(
+      db
+        .prepare(
+          "SELECT name FROM product_variant_translations WHERE variant_id = 'v-1' AND locale = 'en'",
+        )
+        .get().name,
+      'Family size',
+      'same-name variants are matched under their mapped parent',
+    );
+    assertEqualOrThrow(
+      db
+        .prepare(
+          "SELECT name FROM product_variant_translations WHERE variant_id = 'v-other' AND locale = 'en'",
+        )
+        .get(),
+      undefined,
+      'same-name variant under another parent receives no translation',
+    );
+    assertEqualOrThrow(
+      db
+        .prepare(
+          "SELECT name FROM modifier_option_translations WHERE addon_id = 'a-1' AND locale = 'en'",
+        )
+        .get().name,
+      'Very spicy',
+      'modifier option matches a group with a different ID and no translation',
+    );
     imported = await call('/import?locale=en', 'POST', {
       csv: 'entity,id,locale,name\nproduct,p-1,en,"unterminated',
     });

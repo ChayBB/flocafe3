@@ -17,6 +17,7 @@
   --font-sans: "Tahoma", "Noto Sans Devanagari", "Nirmala UI", "Kohinoor Devanagari", "Devanagari Sangam MN", "Noto Sans Gurmukhi", "Raavi", "Kohinoor Gurmukhi", "Gurmukhi Sangam MN", "Noto Sans Telugu", "Kohinoor Telugu", "Telugu Sangam MN", system-ui, sans-serif;
   --font-mono: "Geist Mono", monospace;
   --radius: 0.625rem;
+  --flo-brand-surface: var(--flo-accent-tint, #e8ebff);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -39,7 +40,7 @@
    * utilities. Existing raw-color usage migrates only when that page is
    * already being touched, not as a standalone sweep. */
   --panel: var(--card);
-  --selected-row: #fff1e6;
+  --selected-row: var(--flo-accent-tint, #fff1e6);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -47,12 +48,12 @@
   --chart-5: oklch(0.769 0.188 70.08);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: #ea580c;
+  --sidebar-primary: var(--flo-accent-solid, #ea580c);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: #ffedd5;
-  --sidebar-accent-foreground: #ea580c;
+  --sidebar-accent: var(--flo-accent-tint, #ffedd5);
+  --sidebar-accent-foreground: var(--flo-accent-solid, #ea580c);
   --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: #ea580c;
+  --sidebar-ring: var(--flo-accent-solid, #ea580c);
 
   /* Hoisted to :root so fixed app chrome can offset below the title bar;
    * consumed by both .flo-title-bar and the sidebar inset rules below. */
@@ -493,10 +494,10 @@ div:hover > .flo-toast-drain,
 
 /* Brand colors stay variable-backed (not inlined) so a page can retheme them. */
 @theme {
-  --color-brand: #ea580c;
-  --color-brand-light: #ffedd5;
-  --color-brand-hover: #c2410c;
-  --color-brand-ring: #ea580c80;
+  --color-brand: var(--flo-accent-solid, #ea580c);
+  --color-brand-light: var(--flo-accent-tint, #ffedd5);
+  --color-brand-hover: var(--flo-accent-hover, #c2410c);
+  --color-brand-ring: var(--flo-accent-ring, #ea580c80);
 }
 
 /* The Server App uses an orange brand; the class is set on <html> so dialogs and drawers match. */
@@ -571,7 +572,7 @@ div:hover > .flo-toast-drain,
   --input: oklch(1 0 0 / 18%);
   --ring: oklch(0.556 0 0);
   --panel: var(--card);
-  --selected-row: oklch(0.24 0.03 50);
+  --selected-row: var(--flo-accent-dark-tint, oklch(0.24 0.03 50));
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
@@ -579,14 +580,14 @@ div:hover > .flo-toast-drain,
   --chart-5: oklch(0.645 0.246 16.439);
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: #f97316;
+  --sidebar-primary: var(--flo-accent-solid, #f97316);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.28 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-accent: var(--flo-accent-dark-tint, oklch(0.28 0 0));
+  --sidebar-accent-foreground: var(--flo-accent-dark-text, oklch(0.985 0 0));
   --sidebar-border: oklch(1 0 0 / 12%);
-  --sidebar-ring: #f97316;
+  --sidebar-ring: var(--flo-accent-dark-text, #f97316);
   /* Brand surface for bg-brand-light in dark mode. */
-  --color-brand-light: oklch(0.24 0.05 50);
+  --color-brand-light: var(--flo-accent-dark-tint, oklch(0.24 0.05 50));
 }
 
 .theme-kds.dark {

@@ -64,7 +64,7 @@ import { buildMenuDocument } from '../printers/document-menu';
 import { detectPrintLanguageDirection } from '../printers/document-classic';
 import type { DeliverySlipPaymentBill } from '../../shared/print';
 import { PRINTER_TEXT_SIZES, normalizePrinterTextSize } from '../../shared/print/text-size';
-import { isTerminalItemStatus } from '../../shared/order-item-status';
+import { isKitchenItem, isTerminalItemStatus } from '../../shared/order-item-status';
 import {
   BILL_LANGUAGE_POLICY_KEY,
   KOT_LANGUAGE_POLICY_KEY,
@@ -612,6 +612,9 @@ router.put('/:id', requirePermission('printers.manage'), (req: Request, res: Res
     const printer = db.prepare('SELECT * FROM printers WHERE id = ?').get(req.params.id);
     res.json({ printer: printerShape(printer) });
   } catch (error: any) {
+    if (error?.statusCode && error.statusCode >= 400 && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
     res.locals.postHogError = error;
     console.error('[API] Internal error:', error);
     if (error?.statusCode) return res.status(error.statusCode).json({ error: error.message });
@@ -647,6 +650,9 @@ router.delete('/:id', requirePermission('printers.manage'), (req: Request, res: 
     })();
     res.json({ message: 'Printer deleted' });
   } catch (error: any) {
+    if (error?.statusCode && error.statusCode >= 400 && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
     res.locals.postHogError = error;
     console.error('[API] Internal error:', error);
     if (error?.statusCode) return res.status(error.statusCode).json({ error: error.message });
@@ -729,7 +735,12 @@ router.post(
           break;
         case 'webusb':
           // WebUSB is handled entirely in the browser; return the bytes for the frontend to send
-          return res.json({ success: true, webusb: true, bytes: Array.from(testData) });
+          return res.json({
+            success: true,
+            webusb: true,
+            printerName: printer.name,
+            bytes: Array.from(testData),
+          });
       }
 
       // A network printer that answers with a fault that drops bytes did not print.
@@ -1696,22 +1707,6 @@ export async function printOrderKot(
       };
     }
 
-    const printer = db
-      .prepare(
-        `SELECT * FROM printers
-       WHERE connection_type != 'webusb'
-       ORDER BY is_default DESC, name
-       LIMIT 1`,
-      )
-      .get();
-
-    if (!printer) {
-      return {
-        status: 400,
-        body: { error: 'No default printer configured. Add a printer in Settings.' },
-      };
-    }
-
     if (!order) {
       return { status: 404, body: { error: 'Order not found' } };
     }
@@ -1751,8 +1746,32 @@ export async function printOrderKot(
       : orderItems;
     const kotSourceItems = requestedItems.filter(
       (item: any) =>
-        isKotItemPending(item?.status) && (!retryIds || retryIds.has(Number(item?.id))),
+        isKitchenItem(item) &&
+        isKotItemPending(item?.status) &&
+        (!retryIds || retryIds.has(Number(item?.id))),
     );
+
+    if (kotSourceItems.length === 0) {
+      return { status: 200, body: { success: true, skipped: true, warnings: [] } };
+    }
+    const printer = db
+      .prepare(
+        `SELECT * FROM printers
+       WHERE connection_type != 'webusb'
+       ORDER BY is_default DESC, name
+       LIMIT 1`,
+      )
+      .get();
+
+    if (!printer) {
+      return {
+        status: 400,
+        body: { error: 'No default printer configured. Add a printer in Settings.' },
+      };
+    }
+
+    order.show_large_order_number =
+      tenantSettingValue(db, 'bill_show_large_order_number') !== 'false';
 
     const tickets = (ticketItems: any[], ticketPrinter: any) => {
       const layout = printerKotLayout(ticketPrinter);
@@ -2412,7 +2431,8 @@ export async function autoPrintReleasedOrderKot(
       arabicShapingSetting !== undefined ? arabicShapingSetting === 'true' : undefined;
 
     const kotSourceItems = getEffectiveOrderItems(db, String(orderId)).filter(
-      (item: { status?: string | null }) => isKotItemPending(item?.status),
+      (item: { status?: string | null; requires_kitchen?: unknown }) =>
+        isKitchenItem(item) && isKotItemPending(item?.status),
     );
     if (kotSourceItems.length === 0) return false;
 

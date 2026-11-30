@@ -23,6 +23,7 @@ import {
   loginAuthRateLimit,
   checkLoginRateLimit,
   incrementFailedLogin,
+  resetLoginAuthRateLimitForIp,
   resetSuccessfulLogin,
   FAILED_LOGIN_LOCKOUT_MINUTES,
   normalizeIpForPinRateLimit,
@@ -42,6 +43,7 @@ import {
   type RegionalSnapshot,
 } from '../countries';
 import { countryConfirmationPatch } from '../services/country-provenance';
+import { VALID_SERVICE_MODELS } from '../services/service-model';
 import {
   cloudSync,
   CloudRequestError,
@@ -115,7 +117,6 @@ export function signFreshSessionToken(
 const INITIAL_ADMIN_ROLE = 'owner';
 const VALID_BUSINESS_TYPES = new Set(['restaurant']);
 const VALID_SETUP_PROFILES = new Set(['empty', 'express', 'demo']);
-const VALID_SERVICE_MODELS = new Set(['qsr', 'finedine']);
 const LOCAL_SETUP_HOSTS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 // The secret itself now lives in main/security/jwt-secret.ts, which is the only
@@ -1433,6 +1434,8 @@ router.post('/recover-password', authRateLimit(), (req: Request, res: Response) 
     if (!recovery.ok) {
       return res.status(409).json({ error: 'Owner access changed during recovery. Try again.' });
     }
+    resetSuccessfulLogin(ip);
+    resetLoginAuthRateLimitForIp(req);
     const { restoredOwnerAccess } = recovery;
 
     res.json({
@@ -1599,6 +1602,9 @@ router.post(
           'Owner access changed during recovery. This reset approval was used and cannot be reused. Request a new password reset.',
       });
     }
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    resetSuccessfulLogin(ip);
+    resetLoginAuthRateLimitForIp(req);
     res.json({
       message: recovery.restoredOwnerAccess
         ? 'Owner access restored. You can now log in with your new password.'
@@ -1857,7 +1863,7 @@ router.post('/setup/initialize', (req: Request, res: Response) => {
         state_code,
         tax_registered,
         billing_type: billing_type || (normalizedServiceModel === 'qsr' ? 'prepaid' : 'postpaid'),
-        tables_required: normalizedServiceModel === 'finedine' ? 'true' : 'false',
+        tables_required: normalizedServiceModel === 'qsr' ? 'false' : 'true',
         service_model: normalizedServiceModel,
         setup_profile: pendingCurrencyReset ? 'empty' : normalizedSetupProfile,
         onboarding_completed: 'true',
@@ -1886,7 +1892,7 @@ router.post('/setup/initialize', (req: Request, res: Response) => {
         seedSetupProfile(
           db,
           normalizedSetupProfile,
-          normalizedServiceModel,
+          normalizedServiceModel === 'qsr' ? 'qsr' : 'finedine',
           language,
           resolvedCountry.code,
         );

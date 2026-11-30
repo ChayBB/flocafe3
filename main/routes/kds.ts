@@ -204,7 +204,7 @@ router.get('/orders', requireKdsEnabled, (req: Request, res: Response) => {
       const stationPlaceholders = userStationIds.map(() => '?').join(',');
       const categoryRoute =
         stationRoutingCategoryIds.length > 0
-          ? ` OR EXISTS (SELECT 1 FROM order_items routed_oi JOIN products routed_p ON routed_p.id = routed_oi.product_id WHERE routed_oi.order_id = o.id AND t.kitchen_station_id IS NULL AND routed_p.category_id IN (${stationRoutingCategoryIds.map(() => '?').join(',')}))`
+          ? ` OR EXISTS (SELECT 1 FROM order_items routed_oi JOIN products routed_p ON routed_p.id = routed_oi.product_id WHERE routed_oi.order_id = o.id AND routed_oi.requires_kitchen = 1 AND t.kitchen_station_id IS NULL AND routed_p.category_id IN (${stationRoutingCategoryIds.map(() => '?').join(',')}))`
           : '';
       query += ` AND (t.kitchen_station_id IN (${stationPlaceholders})${categoryRoute}${requestedScope.hasUnrestrictedStation ? ' OR t.kitchen_station_id IS NULL' : ''})`;
       params.push(...userStationIds, ...stationRoutingCategoryIds);
@@ -212,7 +212,7 @@ router.get('/orders', requireKdsEnabled, (req: Request, res: Response) => {
     if (stationId) {
       const categoryRoute =
         requestedRoutingCategoryIds.length > 0
-          ? ` OR EXISTS (SELECT 1 FROM order_items requested_oi JOIN products requested_p ON requested_p.id = requested_oi.product_id WHERE requested_oi.order_id = o.id AND t.kitchen_station_id IS NULL AND requested_p.category_id IN (${requestedRoutingCategoryIds.map(() => '?').join(',')}))`
+          ? ` OR EXISTS (SELECT 1 FROM order_items requested_oi JOIN products requested_p ON requested_p.id = requested_oi.product_id WHERE requested_oi.order_id = o.id AND requested_oi.requires_kitchen = 1 AND t.kitchen_station_id IS NULL AND requested_p.category_id IN (${requestedRoutingCategoryIds.map(() => '?').join(',')}))`
           : '';
       query += ` AND (t.kitchen_station_id = ?${categoryRoute}${requestedScope.hasUnrestrictedStation ? ' OR t.kitchen_station_id IS NULL' : ''})`;
       params.push(stationId, ...requestedRoutingCategoryIds);
@@ -235,7 +235,7 @@ router.get('/orders', requireKdsEnabled, (req: Request, res: Response) => {
         FROM order_items oi
         LEFT JOIN products p ON oi.product_id = p.id
         LEFT JOIN categories c ON p.category_id = c.id
-        WHERE oi.order_id IN (${placeholders})
+        WHERE oi.order_id IN (${placeholders}) AND oi.requires_kitchen = 1
         ORDER BY oi.order_id, oi.created_at ASC
       `)
         .all(...orderIds) as any[];
@@ -460,6 +460,7 @@ router.get('/display', requireKdsEnabled, (req: Request, res: Response) => {
       JOIN orders o ON oi.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
       WHERE oi.status NOT IN ('completed', 'cancelled', 'served', 'void_adjustment', 'refunded')
+        AND oi.requires_kitchen = 1
         AND (oi.status != 'voided' OR oi.voided_at IS NULL OR oi.voided_at > ?)
         AND o.status != 'cancelled'
         AND o.release_status = 'released'
@@ -661,6 +662,9 @@ router.patch(
             throw new Error('STATION_FORBIDDEN');
           }
         }
+        if (Number(item.requires_kitchen ?? 1) === 0) {
+          throw new Error('NON_KITCHEN_KDS_ITEM');
+        }
 
         if (outOfStock !== undefined) {
           setKdsItemOutOfStock(
@@ -751,6 +755,11 @@ router.patch(
       }
       if (error.message === 'TERMINAL_KDS_ITEM') {
         return res.status(400).json({ error: 'This terminal item cannot be updated from KDS' });
+      }
+      if (error.message === 'NON_KITCHEN_KDS_ITEM') {
+        return res.status(400).json({
+          error: 'Ready-made items do not go through the kitchen and cannot be updated from KDS',
+        });
       }
       if (error.message === 'ORPHANED_ORDER_ITEM') {
         return res.status(404).json({ error: 'Order item is not attached to an order' });

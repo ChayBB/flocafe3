@@ -11,6 +11,7 @@ export type SettingsTabValue =
   | 'whatsapp'
   | 'qr-menu'
   | 'counters'
+  | 'customers'
   | 'loyalty'
   | 'discounts'
   | 'mobile-access'
@@ -28,6 +29,7 @@ export interface SettingsPermissions {
   canManageQrMenu: boolean;
   canManageMobileAccess: boolean;
   canManageDatabase: boolean;
+  canImportCustomers: boolean;
 }
 
 export const DEFAULT_SETTINGS_PERMISSIONS: SettingsPermissions = {
@@ -37,6 +39,7 @@ export const DEFAULT_SETTINGS_PERMISSIONS: SettingsPermissions = {
   canManageQrMenu: true,
   canManageMobileAccess: true,
   canManageDatabase: true,
+  canImportCustomers: true,
 };
 
 export type SettingsPermissionKey = keyof SettingsPermissions;
@@ -64,6 +67,7 @@ export interface SettingsTranslatorMap {
   settings: SettingsTranslateFn;
   pos?: SettingsTranslateFn;
   customerDisplay?: SettingsTranslateFn;
+  secureNetwork?: SettingsTranslateFn;
   tax?: SettingsTranslateFn;
   qrMenu?: SettingsTranslateFn;
   update?: SettingsTranslateFn;
@@ -102,6 +106,10 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsSearchEntry[] = [
       'phoneDigits',
       'email',
       'address',
+      'serviceModel',
+      'serviceModelQsr',
+      'serviceModelFinedine',
+      'serviceModelHybrid',
       'billingType',
       'billingTypePostpaid',
       'billingTypePrepaid',
@@ -129,6 +137,10 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsSearchEntry[] = [
       'street',
       'city',
       'location',
+      'service model',
+      'quick service',
+      'fine dining',
+      'hybrid',
       'billing type',
       'prepaid',
       'postpaid',
@@ -1288,6 +1300,30 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsSearchEntry[] = [
     ],
   },
   {
+    id: 'secure-network',
+    permission: 'isAdmin',
+    tab: 'server-app',
+    groupLabelKey: 'navGroupOperations',
+    tabLabelKey: 'tablesideOrdering',
+    titleKey: 'secureNetwork:title',
+    hintKey: 'secureNetwork:hint',
+    extraKeys: ['secureNetwork:trustTitle'],
+    keywords: [
+      'secure network',
+      'https',
+      'ssl',
+      'certificate',
+      'secure connection',
+      'webusb',
+      'usb printer browser',
+      'trust certificate',
+      'qr code connect device',
+      'flo.local',
+      'lan address',
+      'wifi connect',
+    ],
+  },
+  {
     id: 'server-app-printing',
     fallbackSectionId: 'server-app-enable',
     tab: 'server-app',
@@ -1415,6 +1451,17 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsSearchEntry[] = [
       'payment counter',
       'combined counter',
     ],
+  },
+
+  {
+    id: 'customer-csv-import',
+    tab: 'customers',
+    groupLabelKey: 'navGroupCustomers',
+    tabLabelKey: 'navGroupCustomers',
+    titleKey: 'customerCsvImport',
+    hintKey: 'customerCsvHelp',
+    keywords: ['customer import', 'import contacts', 'bulk contacts', 'google contacts', 'csv'],
+    permission: 'canImportCustomers',
   },
 
   // ─── Customers: Loyalty ────────────────────────────────────────────────────

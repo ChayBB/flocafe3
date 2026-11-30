@@ -22,7 +22,7 @@ export function ProductSearchInput({
   placeholder: string;
   inputRef?: RefObject<HTMLInputElement | null>;
   onFocusChange?: (focused: boolean) => void;
-  onSubmit?: () => void;
+  onSubmit?: (value: string) => void;
   flat?: boolean;
   collapsed?: boolean;
   showShortcut?: boolean;
@@ -62,7 +62,7 @@ export function ProductSearchInput({
             onChange('');
             return;
           }
-          if (event.key === 'Enter') onSubmit?.();
+          if (event.key === 'Enter') onSubmit?.(event.currentTarget.value);
         }}
         placeholder={placeholder}
         data-testid={testId}

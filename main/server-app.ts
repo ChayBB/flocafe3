@@ -142,6 +142,11 @@ function normalizeEmail(email: unknown): string {
     .toLowerCase();
 }
 
+/** The live HTTP listener, so the HTTPS front can reuse its request and upgrade handlers. */
+export function getHttpServer(): http.Server | null {
+  return serverApp;
+}
+
 export function isServerAppRunning(): boolean {
   return serverApp !== null;
 }
@@ -1515,6 +1520,7 @@ export function startServerApp(): Promise<void> {
           if (attempts >= 10) {
             const errorMsg = `[Server App] Failed to bind to any port after 10 attempts starting from ${baseServerAppPort}`;
             console.error(errorMsg);
+            if (serverApp === listeningServer) serverApp = null;
             reject(new Error(errorMsg));
             return;
           }
@@ -1525,6 +1531,7 @@ export function startServerApp(): Promise<void> {
           tryListen();
           return;
         }
+        if (serverApp === listeningServer) serverApp = null;
         reject(err);
       };
 

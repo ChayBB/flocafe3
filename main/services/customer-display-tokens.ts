@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { getDatabase, isKdsEnabled, now } from '../db';
+import { getDatabase, isKdsEnabled, now, orderHasKitchenWorkSql } from '../db';
 import {
   CUSTOMER_DISPLAY_DEFAULTS,
   CUSTOMER_DISPLAY_KEY,
@@ -260,7 +260,7 @@ function collectProjectedCompletedRows(
     const idPlaceholders = batch.map(() => '?').join(', ');
     const itemRows = db
       .prepare(
-        `SELECT order_id, status, quantity
+        `SELECT order_id, status, quantity, requires_kitchen
            FROM order_items
            WHERE order_id IN (${idPlaceholders})`,
       )
@@ -268,10 +268,11 @@ function collectProjectedCompletedRows(
       order_id: number;
       status: string | null;
       quantity: number | null;
+      requires_kitchen: number | null;
     }>;
     const itemsByOrderId = new Map<
       number,
-      Array<{ status: string | null; quantity: number | null }>
+      Array<{ status: string | null; quantity: number | null; requires_kitchen: number | null }>
     >();
     for (const item of itemRows) {
       let bucket = itemsByOrderId.get(item.order_id);
@@ -347,6 +348,7 @@ export function selectBoardEligibleOrderPage(
             `${selectColumns}
              WHERE o.release_status = 'released'
                AND o.status IN (${placeholders})
+               AND ${orderHasKitchenWorkSql('o')}
                AND +o.type IN (${orderTypePlaceholders})
                AND o.created_at <= ?
                AND (o.created_at < ? OR (o.created_at = ? AND o.id < ?))
@@ -367,6 +369,7 @@ export function selectBoardEligibleOrderPage(
             `${selectColumns}
              WHERE o.release_status = 'released'
                AND o.status IN (${placeholders})
+               AND ${orderHasKitchenWorkSql('o')}
                AND +o.type IN (${orderTypePlaceholders})
              ORDER BY o.created_at DESC, o.id DESC
              LIMIT ?`,

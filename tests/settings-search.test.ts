@@ -39,6 +39,7 @@ function createTranslatorsForLocale(bundle: LocaleBundle): SettingsTranslatorMap
     settings: makeNamespaceTranslator('settings'),
     pos: makeNamespaceTranslator('pos'),
     customerDisplay: makeNamespaceTranslator('customerDisplay'),
+    secureNetwork: makeNamespaceTranslator('secureNetwork'),
     tax: makeNamespaceTranslator('tax'),
     qrMenu: makeNamespaceTranslator('qrMenu'),
     update: makeNamespaceTranslator('update'),
@@ -192,7 +193,14 @@ const enTranslators = createTranslatorsForLocale(enBundle);
     canManageQrMenu: false,
     canManageMobileAccess: false,
     canManageDatabase: false,
+    canImportCustomers: false,
   };
+
+  assert.equal(searchSettingsCatalog('google contacts', enTranslators)[0]?.tab, 'customers');
+  assert.deepEqual(
+    searchSettingsCatalog('google contacts', enTranslators, restrictedPermissions),
+    [],
+  );
 
   assert.deepEqual(
     searchSettingsCatalog('dark mode', enTranslators, restrictedPermissions),

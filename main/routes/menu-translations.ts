@@ -18,10 +18,77 @@ import {
   saveMenuLocales,
   saveMenuTranslation,
   type MenuEntity,
+  type MenuTranslationRow,
 } from '../services/menu-translations';
 import { canonicalMenuLocale } from '../../shared/menu-translations';
 
 const router = Router();
+
+const PARENT_ENTITY: Partial<Record<MenuEntity, MenuEntity>> = {
+  category: 'category',
+  product: 'category',
+  variant: 'product',
+  modifier_option: 'modifier_group',
+};
+
+const menuIdentity = (entity: MenuEntity, id: string) => JSON.stringify([entity, id]);
+const sourceName = (name: string | null | undefined) => (name ?? '').trim().normalize('NFC');
+
+function menuImportResolver(
+  sources: Record<MenuEntity, MenuTranslationRow[]>,
+  rows: Record<string, string>[],
+  locale: string,
+) {
+  const byId = new Map<string, MenuTranslationRow>();
+  const byName = new Map<string, MenuTranslationRow[]>();
+  for (const [entity, entries] of Object.entries(sources)) {
+    for (const entry of entries) {
+      byId.set(menuIdentity(entity as MenuEntity, entry.id), entry);
+      const key = menuIdentity(entity as MenuEntity, sourceName(entry.source.name));
+      const matches = byName.get(key) ?? [];
+      matches.push(entry);
+      byName.set(key, matches);
+    }
+  }
+  const csvById = new Map<string, Record<string, string>>();
+  for (const row of rows) {
+    if (!isMenuEntity(row.entity) || canonicalMenuLocale(row.locale) !== locale) continue;
+    const key = menuIdentity(row.entity, row.id);
+    if (!csvById.has(key)) csvById.set(key, row);
+  }
+  const resolved = new Map<Record<string, string>, MenuTranslationRow | null>();
+  function match(entity: MenuEntity, row: Record<string, string>): MenuTranslationRow | null {
+    if (resolved.has(row)) return resolved.get(row) ?? null;
+    resolved.set(row, null);
+    const exact = byId.get(menuIdentity(entity, row.id));
+    const name = sourceName(row.source_name);
+    if (!name) {
+      if (exact) resolved.set(row, exact);
+      return exact ?? null;
+    }
+    const parentEntity = PARENT_ENTITY[entity];
+    let parentId: string | null | undefined;
+    if (parentEntity && row.parent_id !== undefined) {
+      if (!row.parent_id) parentId = null;
+      else {
+        const key = menuIdentity(parentEntity, row.parent_id);
+        const csvParent = csvById.get(key);
+        parentId = (csvParent ? match(parentEntity, csvParent) : byId.get(key))?.id;
+        if (parentId === undefined) return null;
+      }
+    }
+    const inParent = (entry: MenuTranslationRow) =>
+      parentId === undefined || entry.parent_id === parentId;
+    if (exact && sourceName(exact.source.name) === name && inParent(exact)) {
+      resolved.set(row, exact);
+      return exact;
+    }
+    const matches = (byName.get(menuIdentity(entity, name)) ?? []).filter(inParent);
+    if (matches.length === 1) resolved.set(row, matches[0]);
+    return resolved.get(row) ?? null;
+  }
+  return match;
+}
 
 function fail(res: Response, error: unknown) {
   res.locals.postHogError = error;
@@ -132,14 +199,32 @@ router.post('/import', requirePermission('catalog.manage'), (req: Request, res: 
     let created = 0;
     let skipped = 0;
     const seen = new Set<string>();
+    const rows = parsed
+      .slice(1)
+      .map((cells) => Object.fromEntries(headers.map((header, i) => [header, cells[i] ?? ''])));
+    for (const [index, row] of rows.entries()) {
+      if (parsed[index + 1].length > headers.length) continue;
+      if (row[FLO_CSV_ENCODING_COLUMN] === FLO_CSV_ENCODING_QUOTE_V1) {
+        for (const field of Object.keys(row)) row[field] = decodeQuoteV1Field(row[field]);
+      }
+    }
+    const match = menuImportResolver(
+      sources,
+      rows.filter(
+        (row, index) =>
+          parsed[index + 1].length <= headers.length &&
+          (!row[FLO_CSV_ENCODING_COLUMN] ||
+            row[FLO_CSV_ENCODING_COLUMN] === FLO_CSV_ENCODING_QUOTE_V1),
+      ),
+      locale,
+    );
     db.transaction(() => {
-      for (const [index, cells] of parsed.slice(1).entries()) {
-        const row = Object.fromEntries(headers.map((header, i) => [header, cells[i] ?? '']));
+      for (const [index, row] of rows.entries()) {
         const reject = (message: string) => {
           skipped++;
           errors.push(`Row ${index + 2}: ${message}`);
         };
-        if (cells.length > headers.length) {
+        if (parsed[index + 1].length > headers.length) {
           reject('Too many columns');
           continue;
         }
@@ -148,8 +233,6 @@ router.post('/import', requirePermission('catalog.manage'), (req: Request, res: 
           reject('Unsupported CSV encoding');
           continue;
         }
-        if (encoding)
-          for (const field of Object.keys(row)) row[field] = decodeQuoteV1Field(row[field]);
         if (!row.name.trim()) {
           skipped++;
           continue;
@@ -158,26 +241,22 @@ router.post('/import', requirePermission('catalog.manage'), (req: Request, res: 
           reject('Invalid entity or language');
           continue;
         }
-        const source = sources[row.entity].find((entry) => entry.id === row.id);
+        const source = match(row.entity, row);
         if (!source) {
-          reject('Menu item not found');
-          continue;
-        }
-        if (row.source_name && row.source_name !== source.source.name) {
-          reject('Original menu name has changed');
+          reject('Menu item not found or not uniquely matched');
           continue;
         }
         if (row.status && row.status !== 'published' && row.status !== 'draft') {
           reject('Status must be draft or published');
           continue;
         }
-        const key = JSON.stringify([row.entity, row.id]);
+        const key = menuIdentity(row.entity, source.id);
         if (seen.has(key)) {
           reject('Duplicate menu item');
           continue;
         }
         seen.add(key);
-        const result = saveMenuTranslation(db, row.entity, row.id, locale, row);
+        const result = saveMenuTranslation(db, row.entity, source.id, locale, row);
         if (!result.ok) {
           reject(result.error);
           continue;

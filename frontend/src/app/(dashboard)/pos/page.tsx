@@ -6,7 +6,7 @@ import api from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
 import { useCartStore } from '@/store/cart';
 import { useHeldOrdersStore } from '@/store/held-orders';
-import { usePosSettingsStore } from '@/store/pos-settings';
+import { isPrepaidBilling, normalizeServiceModel, usePosSettingsStore } from '@/store/pos-settings';
 import { useSidebar } from '@/components/ui/sidebar';
 import toast from 'react-hot-toast';
 import {
@@ -82,6 +82,15 @@ import { dispatchQuickSearchRequest } from '@/lib/quick-search';
 import { useTranslations } from 'use-intl';
 import { Ltr } from '@/components/layout/Ltr';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
+import { getSessionBoundaryEpoch } from '@/store/session-events';
+import {
+  buildPosSupportTicketRequestBody,
+  isSupportErrorContextCurrent,
+  readBoundedSupportLogTail,
+  resolvePosFailureSupportMetadata,
+  type PosFailureSupportMetadata,
+  type SupportErrorContextSnapshot,
+} from '@/lib/operation-failure';
 import { useSupportTicketStatus } from '@/hooks/useSupportTicketStatus';
 import {
   captureClientOperationFailure,
@@ -279,6 +288,45 @@ const parsePrepaidPaymentRequest = (serialized: string): PrepaidPaymentRequest |
   }
 };
 
+const fetchScheduledOrdersSnapshot = async (
+  signal?: AbortSignal,
+): Promise<{
+  loadedOrders: Order[];
+  nextCursor: string | null;
+  scheduledCount: number;
+  blockedCount: number;
+} | null> => {
+  try {
+    const { data } = await api.get('/orders/scheduled', signal ? { signal } : undefined);
+    const loadedOrders = (data.orders as Order[]) || [];
+    return {
+      loadedOrders,
+      nextCursor: data.next_cursor || null,
+      scheduledCount:
+        typeof data.scheduled_count === 'number'
+          ? data.scheduled_count
+          : loadedOrders.filter((o) => o.release_status === 'scheduled').length,
+      blockedCount:
+        typeof data.blocked_count === 'number'
+          ? data.blocked_count
+          : loadedOrders.filter((o) => o.release_status === 'blocked').length,
+    };
+  } catch {
+    return null;
+  }
+};
+
+const fetchPaymentQueueCounts = async (): Promise<{ total: number; blocked: number } | null> => {
+  try {
+    const { data } = await api.get('/orders/awaiting-payment', { params: { limit: '1' } });
+    const awaiting = Number(data.awaiting_count) || 0;
+    const blocked = Number(data.blocked_count) || 0;
+    return { total: awaiting + blocked, blocked };
+  } catch {
+    return null;
+  }
+};
+
 export default function POSPage() {
   const { currentTenant, user, token } = useAuthStore();
   const isRestaurant = (currentTenant?.business_type ?? 'restaurant') === 'restaurant';
@@ -289,9 +337,11 @@ export default function POSPage() {
     autoPrintKot,
     autoPrintBill,
     billingType,
+    serviceModel,
     tablesRequired,
     kotPrintingEnabled,
     setBillingType,
+    setServiceModel,
     setTablesRequired,
     setKotPrintingEnabled,
     setAutoPrintKot,
@@ -433,11 +483,13 @@ export default function POSPage() {
   const [ticketModalQrDataUrl, setTicketModalQrDataUrl] = useState<string | null>(null);
   const [ticketModalQrPayload, setTicketModalQrPayload] = useState<string | null>(null);
   const isSendingToPaymentRef = useRef(false);
-  useEffect(() => {
+  const [syncedTenantTimezone, setSyncedTenantTimezone] = useState(currentTenant?.timezone);
+  if (currentTenant?.timezone !== syncedTenantTimezone) {
+    setSyncedTenantTimezone(currentTenant?.timezone);
     if (currentTenant?.timezone) {
       setStoreTimezone(currentTenant.timezone);
     }
-  }, [currentTenant?.timezone]);
+  }
   const [supportError, setSupportError] = useState<{
     title: string;
     subject: string;
@@ -453,27 +505,78 @@ export default function POSPage() {
     operationFailure?: SupportOperationFailure;
     ticketCorrelationId: string;
     clientTicketId: string;
+    failureKey?: string;
+    context: SupportErrorContextSnapshot;
+    presentation: PosFailureSupportMetadata;
     payload: Record<string, unknown>;
   } | null>(null);
   const [supportSubmitting, setSupportSubmitting] = useState(false);
-  const supportSubmittingRef = useRef(false);
+  const [attachLog, setAttachLog] = useState(false);
+  const supportLogSnapshotRef = useRef<{ clientTicketId: string; logTail?: string } | null>(null);
+  const supportSubmitTokenRef = useRef<symbol | null>(null);
+  const currentSupportTicketRef = useRef<string | null>(null);
+  const supportTicketsRef = useRef(
+    new Map<string, { id: string; status: 'draft' | 'submitting' | 'queued' }>(),
+  );
   const [sentTicketId, setSentTicketId] = useState<string | null>(null);
   const delivery = useSupportTicketStatus(sentTicketId);
   const activeUserId = user?.id == null ? null : String(user.id);
   const activeToken = token ?? null;
   const currentStoreId = currentTenant?.id || 'default';
   const currentStoreIdRef = useRef(currentStoreId);
-  currentStoreIdRef.current = currentStoreId;
   const initialStoreIdRef = useRef<string | number>(currentStoreId);
-  if (initialStoreIdRef.current === 'default' && currentTenant?.id != null) {
-    initialStoreIdRef.current = currentTenant.id;
-  }
+  const previousStoreIdRef = useRef(currentStoreId);
+  const readLiveStoreId = () =>
+    typeof useAuthStore.getState === 'function'
+      ? useAuthStore.getState().currentTenant?.id || 'default'
+      : currentStoreIdRef.current;
+  useEffect(() => {
+    currentStoreIdRef.current = currentStoreId;
+    if (initialStoreIdRef.current === 'default' && currentTenant?.id != null) {
+      initialStoreIdRef.current = currentTenant.id;
+    }
+  }, [currentStoreId, currentTenant?.id]);
   const sessionEpochRef = useRef(0);
   const lastActiveSessionRef = useRef<{ userId: string | null; token: string | null }>({
     userId: activeUserId,
     token: activeToken,
   });
   const activeSubmissionTokenRef = useRef<symbol | null>(null);
+
+  const readStoredAuthToken = (): string | null => {
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage.getItem('token') : null;
+    } catch {
+      return null;
+    }
+  };
+  const readLiveSupportContext = () => {
+    const authState =
+      typeof useAuthStore.getState === 'function'
+        ? useAuthStore.getState()
+        : { currentTenant, user, token };
+    const liveTenantId = authState.currentTenant?.id ?? currentTenant?.id;
+    if (initialStoreIdRef.current === 'default' && liveTenantId != null) {
+      initialStoreIdRef.current = liveTenantId;
+    }
+    const liveUserId = authState.user?.id == null ? null : String(authState.user.id);
+    const liveToken = authState.token ?? readStoredAuthToken();
+    return {
+      storeId: String(liveTenantId || currentStoreId),
+      initialStoreId: initialStoreIdRef.current,
+      userId: liveUserId,
+      token: liveToken,
+      sessionEpoch: sessionEpochRef.current + getSessionBoundaryEpoch(),
+    };
+  };
+  const clearSupportErrorState = () => {
+    currentSupportTicketRef.current = null;
+    supportSubmitTokenRef.current = null;
+    setSupportSubmitting(false);
+    setSupportError(null);
+    setSentTicketId(null);
+    supportLogSnapshotRef.current = null;
+  };
 
   useEffect(() => {
     if (
@@ -487,6 +590,13 @@ export default function POSPage() {
     activeSubmissionTokenRef.current = null;
     isSendingToPaymentRef.current = false;
     setSubmitting(false);
+    currentSupportTicketRef.current = null;
+    supportTicketsRef.current.clear();
+    supportSubmitTokenRef.current = null;
+    setSupportSubmitting(false);
+    setSupportError(null);
+    setSentTicketId(null);
+    supportLogSnapshotRef.current = null;
 
     setCheckoutOverridePin(undefined);
     setPaymentBill(null);
@@ -501,6 +611,38 @@ export default function POSPage() {
     shift.setCloseModalOpen(false);
   }, [activeUserId, activeToken, cashDrawer, shift]);
 
+  // Reset store-scoped state synchronously during render when switching stores.
+  // Keep supportError across the initial 'default' -> hydrated tenant transition.
+  const [syncedStoreId, setSyncedStoreId] = useState(currentStoreId);
+  if (syncedStoreId !== currentStoreId) {
+    const switchedRealStore = syncedStoreId !== 'default';
+    setSyncedStoreId(currentStoreId);
+    setActiveCounter(null);
+    setShowPaymentQueue(false);
+    setCounters([]);
+    setScheduledOrdersEnabled(false);
+    setShowScheduledOrders(false);
+    setScheduledOrders([]);
+    setNextScheduledCursor(null);
+    setScheduledCount(0);
+    setBlockedScheduledCount(0);
+    if (switchedRealStore) {
+      setSupportSubmitting(false);
+      setSupportError(null);
+      setSentTicketId(null);
+    }
+  }
+
+  useEffect(() => {
+    const prevStoreId = previousStoreIdRef.current;
+    previousStoreIdRef.current = currentStoreId;
+    if (prevStoreId !== 'default' && prevStoreId !== currentStoreId) {
+      currentSupportTicketRef.current = null;
+      supportSubmitTokenRef.current = null;
+      supportLogSnapshotRef.current = null;
+    }
+  }, [currentStoreId]);
+
   const pinnedAuthHeaders = (authToken: string | null): Record<string, string> =>
     authToken ? { Authorization: `Bearer ${authToken}` } : {};
   const checkSessionCurrent = (originEpoch: number, originUserId: string | null): boolean => {
@@ -509,6 +651,8 @@ export default function POSPage() {
     const currentUserId = currentUser?.id == null ? null : String(currentUser.id);
     return currentUserId === originUserId;
   };
+  const checkSupportSession = (origin: SupportErrorContextSnapshot) =>
+    isSupportErrorContextCurrent(origin, readLiveSupportContext());
   const prepaidAttemptRef = useRef<PrepaidAttempt | null>(null);
   const prepaidAttemptKeyRef = useRef<string | null>(null);
   const postpaidAttemptRef = useRef<PostpaidAttempt | null>(null);
@@ -783,6 +927,9 @@ export default function POSPage() {
   /** Keeps bounded operation facts for the deliberate help flow only. */
   const reportOrderFailure = (entry: {
     code: string;
+    displayCode?: string;
+    subject?: string;
+    category?: string;
     title: string;
     message: string;
     nextStep: string;
@@ -796,15 +943,56 @@ export default function POSPage() {
     correlationId?: string | null;
     operationFailure?: SupportOperationFailure;
   }) => {
+    const liveContext = readLiveSupportContext();
     const correlationId =
       entry.correlationId && OPERATION_REFERENCE_V4.test(entry.correlationId)
         ? entry.correlationId
         : undefined;
     const ticketCorrelationId = correlationId || createOperationReference() || '';
-    const clientTicketId = createOperationReference() || '';
+    const failureKey = correlationId
+      ? JSON.stringify([
+          liveContext.storeId,
+          liveContext.userId,
+          liveContext.sessionEpoch,
+          correlationId,
+          entry.operation,
+          entry.reasonCode || entry.code,
+          entry.displayCode,
+          entry.operationFailure?.capture_point,
+        ])
+      : undefined;
+    const existingTicket = failureKey ? supportTicketsRef.current.get(failureKey) : undefined;
+    const clientTicketId = existingTicket?.id || createOperationReference() || '';
+    if (failureKey && clientTicketId && !existingTicket) {
+      supportTicketsRef.current.set(failureKey, { id: clientTicketId, status: 'draft' });
+    }
+    const presentation = resolvePosFailureSupportMetadata({
+      operation: entry.operation,
+      classification: entry.classification,
+      outcome: entry.outcome,
+      reasonCode: entry.reasonCode,
+      displayCode: entry.displayCode,
+      code: entry.code,
+      message: entry.message,
+      detail: entry.detail,
+    });
+    const subject = entry.subject || presentation.subject;
+    const category = entry.category || presentation.category;
+    const matchedOperationFailure =
+      correlationId && entry.operationFailure?.operation_id === correlationId
+        ? entry.operationFailure
+        : undefined;
+    if (currentSupportTicketRef.current !== clientTicketId) {
+      supportSubmitTokenRef.current = null;
+      setSupportSubmitting(existingTicket?.status === 'submitting');
+      setAttachLog(false);
+      supportLogSnapshotRef.current = null;
+      currentSupportTicketRef.current = clientTicketId;
+    }
+    setSentTicketId(existingTicket?.status === 'queued' ? clientTicketId : null);
     setSupportError({
       title: entry.title,
-      subject: 'FloCafe order problem',
+      subject,
       code: entry.code,
       message: entry.message,
       nextStep: entry.nextStep,
@@ -814,14 +1002,21 @@ export default function POSPage() {
       classification: entry.classification,
       reasonCode: entry.reasonCode || undefined,
       correlationId,
-      operationFailure:
-        entry.operationFailure?.operation_id === correlationId ? entry.operationFailure : undefined,
+      operationFailure: matchedOperationFailure,
       ticketCorrelationId,
       clientTicketId,
+      failureKey,
+      context: {
+        storeId: liveContext.storeId,
+        userId: liveContext.userId,
+        token: liveContext.token,
+        sessionEpoch: liveContext.sessionEpoch,
+      },
+      presentation,
       payload: {
         event_code: entry.code,
         message: entry.detail,
-        category: 'bug',
+        category,
         diagnostics: {
           operation: entry.operation,
           stage: entry.stage,
@@ -1081,7 +1276,7 @@ export default function POSPage() {
     getCountryByCode(currentTenant?.country ?? '')?.locale,
   );
   const { printBill, printKot } = usePrinterStore();
-  const billingIsPrepaid = billingType === 'prepaid';
+  const billingIsPrepaid = isPrepaidBilling(billingType, serviceModel, cart.orderType);
   const shouldTakePaymentNow = billingIsPrepaid;
 
   const printKotIfEnabled = async (order: Order) => {
@@ -1255,45 +1450,37 @@ export default function POSPage() {
   };
 
   const canReadOrders = tenantCan(currentTenant, 'orders.read');
-  const refreshScheduledOrders = useCallback(async () => {
-    const originStoreId = currentStoreIdRef.current;
+  const [syncedCanReadOrders, setSyncedCanReadOrders] = useState(canReadOrders);
+  if (syncedCanReadOrders !== canReadOrders) {
+    setSyncedCanReadOrders(canReadOrders);
     if (!canReadOrders) {
       setScheduledOrders([]);
       setNextScheduledCursor(null);
       setScheduledCount(0);
       setBlockedScheduledCount(0);
-      return;
     }
-    try {
-      const { data } = await api.get('/orders/scheduled');
-      if (currentStoreIdRef.current !== originStoreId) return;
-      const loadedOrders = (data.orders as Order[]) || [];
-      setScheduledOrders(loadedOrders);
-      setNextScheduledCursor(data.next_cursor || null);
-      if (typeof data.scheduled_count === 'number') {
-        setScheduledCount(data.scheduled_count);
-      } else {
-        setScheduledCount(loadedOrders.filter((o) => o.release_status === 'scheduled').length);
-      }
-      if (typeof data.blocked_count === 'number') {
-        setBlockedScheduledCount(data.blocked_count);
-      } else {
-        setBlockedScheduledCount(loadedOrders.filter((o) => o.release_status === 'blocked').length);
-      }
-    } catch {
-      /* ignore background poll failures */
-    }
+  }
+
+  const refreshScheduledOrders = useCallback(async () => {
+    const originStoreId = readLiveStoreId();
+    if (!canReadOrders) return;
+    const snapshot = await fetchScheduledOrdersSnapshot();
+    if (!snapshot || readLiveStoreId() !== originStoreId) return;
+    setScheduledOrders(snapshot.loadedOrders);
+    setNextScheduledCursor(snapshot.nextCursor);
+    setScheduledCount(snapshot.scheduledCount);
+    setBlockedScheduledCount(snapshot.blockedCount);
   }, [canReadOrders]);
 
   const handleLoadMoreScheduledOrders = async () => {
     if (!nextScheduledCursor || loadingMoreScheduled) return;
-    const originStoreId = currentStoreIdRef.current;
+    const originStoreId = readLiveStoreId();
     setLoadingMoreScheduled(true);
     try {
       const { data } = await api.get('/orders/scheduled', {
         params: { cursor: nextScheduledCursor },
       });
-      if (currentStoreIdRef.current !== originStoreId) return;
+      if (readLiveStoreId() !== originStoreId) return;
       const moreOrders = (data.orders as Order[]) || [];
       setScheduledOrders((prev) => {
         const seen = new Set(prev.map((o) => o.id));
@@ -1309,26 +1496,38 @@ export default function POSPage() {
     } catch {
       /* ignore load more failures */
     } finally {
-      if (currentStoreIdRef.current === originStoreId) {
+      if (readLiveStoreId() === originStoreId) {
         setLoadingMoreScheduled(false);
       }
     }
   };
 
   useEffect(() => {
-    void refreshScheduledOrders();
+    if (!canReadOrders) return;
+    const controller = new AbortController();
+    const loadScheduledOrders = async () => {
+      const originStoreId = currentStoreId;
+      const snapshot = await fetchScheduledOrdersSnapshot(controller.signal);
+      if (controller.signal.aborted || !snapshot || readLiveStoreId() !== originStoreId) return;
+      setScheduledOrders(snapshot.loadedOrders);
+      setNextScheduledCursor(snapshot.nextCursor);
+      setScheduledCount(snapshot.scheduledCount);
+      setBlockedScheduledCount(snapshot.blockedCount);
+    };
+    void loadScheduledOrders();
     const interval = setInterval(() => {
-      void refreshScheduledOrders();
+      void loadScheduledOrders();
     }, 10000);
     const onFocus = () => {
-      void refreshScheduledOrders();
+      void loadScheduledOrders();
     };
     window.addEventListener('focus', onFocus);
     return () => {
+      controller.abort();
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [currentStoreId, refreshScheduledOrders]);
+  }, [canReadOrders, currentStoreId]);
 
   // Replay persisted append attempt on reload to recover lost in-flight responses.
   useEffect(() => {
@@ -1430,15 +1629,20 @@ export default function POSPage() {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        // 1. Fetch business settings first
-        const settingsRes = await api.get('/settings/business');
-        const d = settingsRes.data;
-        if (typeof d.timezone === 'string' && d.timezone.trim()) {
-          setStoreTimezone(d.timezone.trim());
-        }
-        setBillingType(d.billing_type === 'prepaid' ? 'prepaid' : 'postpaid');
-        const isTablesRequired = typeof d.tables_required === 'boolean' ? d.tables_required : true;
-        setTablesRequired(isTablesRequired);
+        // Fetch settings and menu catalog in parallel so product search/shortcuts
+        // do not wait on a serial settings round-trip before hydrating products.
+        const settingsPromise = api.get('/settings/business').then((settingsRes) => {
+          const d = settingsRes.data;
+          if (typeof d.timezone === 'string' && d.timezone.trim()) {
+            setStoreTimezone(d.timezone.trim());
+          }
+          setBillingType(d.billing_type === 'prepaid' ? 'prepaid' : 'postpaid');
+          setServiceModel(normalizeServiceModel(d.service_model));
+          const isTablesRequired =
+            typeof d.tables_required === 'boolean' ? d.tables_required : true;
+          setTablesRequired(isTablesRequired);
+          return isTablesRequired;
+        });
 
         api
           .get('/settings/kot_printing_enabled')
@@ -1481,17 +1685,14 @@ export default function POSPage() {
           })
           .catch(() => {});
 
-        // 2. Fetch other menu data
-        const requests: Promise<{ data: Record<string, unknown> }>[] = [
+        const [isTablesRequired, catRes, prodRes, tableRes] = await Promise.all([
+          settingsPromise,
           api.get('/categories?active=1'),
           api.get('/products?active=1'),
-        ];
-
-        if (isRestaurant && isTablesRequired) {
-          requests.push(api.get('/tables?active=1&include_items=1'));
-        }
-
-        const [catRes, prodRes, tableRes] = await Promise.all(requests);
+          settingsPromise.then((tablesReq) =>
+            isRestaurant && tablesReq ? api.get('/tables?active=1&include_items=1') : null,
+          ),
+        ]);
         setCategories((catRes.data.categories as Category[]) || []);
         setProducts((prodRes.data.products as Product[]) || []);
 
@@ -1514,6 +1715,7 @@ export default function POSPage() {
   }, [
     isRestaurant,
     setBillingType,
+    setServiceModel,
     setTablesRequired,
     setKotPrintingEnabled,
     setAutoPrintKot,
@@ -1609,15 +1811,6 @@ export default function POSPage() {
 
   useEffect(() => {
     let cancelled = false;
-    setActiveCounter(null);
-    setShowPaymentQueue(false);
-    setCounters([]);
-    setScheduledOrdersEnabled(false);
-    setShowScheduledOrders(false);
-    setScheduledOrders([]);
-    setNextScheduledCursor(null);
-    setScheduledCount(0);
-    setBlockedScheduledCount(0);
 
     api
       .get('/settings/multi_counter_enabled')
@@ -1717,26 +1910,33 @@ export default function POSPage() {
     }
   };
 
-  const refreshPaymentQueueCounts = useCallback(async () => {
-    try {
-      const { data } = await api.get('/orders/awaiting-payment', { params: { limit: '1' } });
-      const awaiting = Number(data.awaiting_count) || 0;
-      const blocked = Number(data.blocked_count) || 0;
-      setPaymentQueueCount(awaiting + blocked);
-      setPaymentQueueBlockedCount(blocked);
-    } catch {
-      // ignore
+  const refreshPaymentQueueCounts = async () => {
+    const counts = await fetchPaymentQueueCounts();
+    if (counts) {
+      setPaymentQueueCount(counts.total);
+      setPaymentQueueBlockedCount(counts.blocked);
     }
-  }, []);
+  };
 
   useEffect(() => {
     if (!multiCounterEnabled) return;
-    void refreshPaymentQueueCounts();
+    let cancelled = false;
+    const loadCounts = async () => {
+      const counts = await fetchPaymentQueueCounts();
+      if (!cancelled && counts) {
+        setPaymentQueueCount(counts.total);
+        setPaymentQueueBlockedCount(counts.blocked);
+      }
+    };
+    void loadCounts();
     const interval = setInterval(() => {
-      void refreshPaymentQueueCounts();
+      void loadCounts();
     }, 15000);
-    return () => clearInterval(interval);
-  }, [multiCounterEnabled, refreshPaymentQueueCounts]);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [multiCounterEnabled]);
 
   const handleLookupAndPayTicket = useCallback(
     async (ticket: string) => {
@@ -2645,7 +2845,6 @@ export default function POSPage() {
     discount: PrepaidDiscount | null,
     ownerOverride?: OwnerOverrideInput,
   ) => {
-    const isPrepaidCheckout = shouldTakePaymentNow;
     lastPrepaidCheckoutRef.current = { payments, walletAmount, discount };
     if (!ownerOverride) setOwnerOverrideOffer(null);
     setShowPrepaidCheckout(false);
@@ -2670,6 +2869,9 @@ export default function POSPage() {
       }));
     if (walletAmount > 0) paymentLines.push({ method: 'wallet', amount: walletAmount });
     const paymentCustomerId: string | number | null = cart.customerId ?? null;
+    const receiptCustomer = cart.customer
+      ? { phone: cart.customer.phone, country_code: cart.customer.country_code }
+      : null;
     let paymentFingerprint = JSON.stringify({
       payments: paymentLines,
       customer_id: paymentCustomerId,
@@ -3185,7 +3387,21 @@ export default function POSPage() {
       await printKotIfEnabled(order);
       if (!isSessionCurrent()) return;
 
-      await printBillForTenant(paidBill, isPrepaidCheckout);
+      await printBillForTenant(
+        { ...paidBill, order: paidBill.order ?? bill.order ?? order },
+        false,
+        undefined,
+      );
+      if (!isSessionCurrent()) return;
+      return {
+        bill: { ...paidBill, order: paidBill.order ?? bill.order ?? order },
+        customer:
+          paymentCustomerId != null &&
+          String(paidBill.customer_id ?? order.customer_id) === String(paymentCustomerId)
+            ? receiptCustomer
+            : null,
+        pointsEarned,
+      };
     } catch (error) {
       if (!isSessionCurrent()) return;
       if (error instanceof OrderAttemptStorageError && committedOrder) {
@@ -3734,7 +3950,7 @@ export default function POSPage() {
           cart.orderType === 'dine_in' &&
           cart.tableId &&
           cart.items.length > 0 &&
-          billingType === 'postpaid'
+          !billingIsPrepaid
         ) {
           const tableName = tables.find((t) => t.id === cart.tableId)?.name || cart.tableId;
           heldOrders
@@ -3958,6 +4174,15 @@ export default function POSPage() {
                   )}
                 </Ltr>
               </details>
+              <label className="mt-3 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={attachLog}
+                  disabled={supportSubmitting}
+                  onChange={(event) => setAttachLog(event.target.checked)}
+                />
+                {tSupport('attachLog')}
+              </label>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   className="rounded bg-brand px-3 py-2 text-sm font-medium text-white"
@@ -3967,23 +4192,96 @@ export default function POSPage() {
                     !supportError.ticketCorrelationId
                   }
                   onClick={async () => {
-                    if (supportSubmittingRef.current) return;
-                    supportSubmittingRef.current = true;
+                    if (supportSubmitTokenRef.current !== null) return;
+                    const targetError = supportError;
+                    if (!checkSupportSession(targetError.context)) {
+                      clearSupportErrorState();
+                      return;
+                    }
+                    const submitToken = Symbol('pos-support-submit');
+                    const ticket = targetError.failureKey
+                      ? supportTicketsRef.current.get(targetError.failureKey)
+                      : undefined;
+                    if (ticket && ticket.status !== 'draft') return;
+                    supportSubmitTokenRef.current = submitToken;
                     setSupportSubmitting(true);
                     try {
-                      await api.post('/support-ticket', {
-                        ...supportError.payload,
-                        subject: supportError.subject,
-                        correlation_id: supportError.ticketCorrelationId,
-                        client_ticket_id: supportError.clientTicketId,
+                      let logTail: string | undefined;
+                      if (attachLog) {
+                        if (
+                          supportLogSnapshotRef.current?.clientTicketId ===
+                            targetError.clientTicketId &&
+                          supportLogSnapshotRef.current.logTail !== undefined
+                        ) {
+                          logTail = supportLogSnapshotRef.current.logTail;
+                        } else {
+                          const fetchedLogTail = await readBoundedSupportLogTail(
+                            true,
+                            typeof window !== 'undefined'
+                              ? window.electronAPI?.getLogTail
+                              : undefined,
+                          );
+                          if (!checkSupportSession(targetError.context)) {
+                            if (supportSubmitTokenRef.current === submitToken) {
+                              clearSupportErrorState();
+                            }
+                            return;
+                          }
+                          if (supportSubmitTokenRef.current !== submitToken) {
+                            return;
+                          }
+                          logTail = fetchedLogTail;
+                          supportLogSnapshotRef.current = {
+                            clientTicketId: targetError.clientTicketId,
+                            logTail: fetchedLogTail,
+                          };
+                        }
+                        if (!checkSupportSession(targetError.context)) {
+                          if (supportSubmitTokenRef.current === submitToken)
+                            clearSupportErrorState();
+                          return;
+                        }
+                      }
+                      const requestBody = buildPosSupportTicketRequestBody({
+                        payload: targetError.payload,
+                        subject: targetError.subject,
+                        ticketCorrelationId: targetError.ticketCorrelationId,
+                        clientTicketId: targetError.clientTicketId,
+                        attachLog,
+                        logTail,
                       });
+                      if (ticket) ticket.status = 'submitting';
+                      await api.post('/support-ticket', requestBody, {
+                        headers: pinnedAuthHeaders(targetError.context.token),
+                      });
+                      if (!checkSupportSession(targetError.context)) {
+                        if (supportSubmitTokenRef.current === submitToken) clearSupportErrorState();
+                        return;
+                      }
+                      if (ticket) ticket.status = 'queued';
+                      if (currentSupportTicketRef.current === targetError.clientTicketId) {
+                        setSentTicketId(targetError.clientTicketId);
+                      }
+                      if (supportSubmitTokenRef.current !== submitToken) {
+                        return;
+                      }
                       toast.success(tSupport('queued'));
-                      setSentTicketId(supportError.clientTicketId);
                     } catch {
-                      toast.error(t('supportRequestQueueFailed'));
+                      if (!checkSupportSession(targetError.context)) {
+                        if (supportSubmitTokenRef.current === submitToken) clearSupportErrorState();
+                        return;
+                      }
+                      if (supportSubmitTokenRef.current === submitToken) {
+                        toast.error(t('supportRequestQueueFailed'));
+                      }
                     } finally {
-                      supportSubmittingRef.current = false;
-                      setSupportSubmitting(false);
+                      if (ticket?.status === 'submitting') ticket.status = 'draft';
+                      if (supportSubmitTokenRef.current === submitToken) {
+                        supportSubmitTokenRef.current = null;
+                      }
+                      if (currentSupportTicketRef.current === targetError.clientTicketId) {
+                        setSupportSubmitting(false);
+                      }
                     }
                   }}
                 >

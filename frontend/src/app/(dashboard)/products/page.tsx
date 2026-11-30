@@ -42,6 +42,9 @@ import {
 import TagBadge, { tagLabel } from '@/components/pos/DietaryBadge';
 import { parseDbTimestamp } from '@/lib/utils';
 import ImageUploader from '@/components/products/ImageUploader';
+import MenuImportReviewPanel, { MenuImportIssues } from '@/components/products/MenuImportReview';
+import type { MenuCategoryChange, MenuImportReview } from '@shared/menu-import';
+import { isAxiosError } from 'axios';
 import dynamic from 'next/dynamic';
 import { getCurrencySymbol, getCountryByCode, getCurrencyUnitAdapter } from '@/lib/countries';
 import { roundCurrencyValue } from '@/lib/currency-input';
@@ -214,6 +217,7 @@ export default function ProductsPage() {
     barcode: '',
     sale_unit: 'each' as Product['sale_unit'],
     allow_fractional_quantity: false,
+    requires_kitchen: true,
     weight_precision: '3',
     inventory_product_id: '',
     inventory_deduction_quantity: '1',
@@ -252,6 +256,10 @@ export default function ProductsPage() {
   const [csvLocale, setCsvLocale] = useState('');
   const [translationsReload, setTranslationsReload] = useState(0);
   const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [menuReview, setMenuReview] = useState<MenuImportReview | null>(null);
+  const [menuChanges, setMenuChanges] = useState<Record<string, MenuCategoryChange>>({});
+  const [menuReviewDirty, setMenuReviewDirty] = useState(false);
+  const [menuReviewChanged, setMenuReviewChanged] = useState(false);
   const [csvResult, setCsvResult] = useState<Record<string, unknown> | null>(null);
   const [csvUploading, setCsvUploading] = useState(false);
   const [catDeleteModal, setCatDeleteModal] = useState<{
@@ -367,11 +375,19 @@ export default function ProductsPage() {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const selectCsvFile = (file: File | null) => {
+    setCsvFile(file);
+    setCsvResult(null);
+    setMenuReview(null);
+    setMenuChanges({});
+    setMenuReviewDirty(false);
+    setMenuReviewChanged(false);
+  };
+
   const openCsvModal = (type: 'categories' | 'products' | 'addons') => {
     setCsvType(type);
     setCsvIncludeTax(false);
-    setCsvFile(null);
-    setCsvResult(null);
+    selectCsvFile(null);
     setShowCsvModal(true);
   };
 
@@ -419,23 +435,58 @@ export default function ProductsPage() {
     }
   };
 
+  const reviewRequired = !menuReview || menuReviewDirty;
+  const menuHasChanges =
+    menuReview && menuReview.created + menuReview.updated + menuReview.reactivated > 0;
+  const invalidMenuChange = Object.values(menuChanges).some(
+    ({ categoryId, name }) => !categoryId && !name.trim(),
+  );
+
   const handleCsvUpload = async () => {
     if (!csvFile) return;
     setCsvUploading(true);
     setCsvResult(null);
+    setMenuReviewChanged(false);
     try {
-      const text = await csvFile.text();
-      const res = await api.post(
-        csvType === 'translations'
-          ? `/menu-translations/import?locale=${encodeURIComponent(csvLocale)}`
-          : `/menu-csv/import/${csvType}`,
-        { csv: text },
-      );
-      setCsvResult(res.data);
-      if (csvType === 'translations') setTranslationsReload((value) => value + 1);
+      const csv = await csvFile.text();
+      if (csvType === 'products') {
+        const mode = reviewRequired ? 'preview' : 'confirm';
+        const { data } = await api.post<MenuImportReview>('/menu-csv/import/products', {
+          csv,
+          mode,
+          categoryChanges: Object.values(menuChanges),
+          reviewToken: mode === 'confirm' ? menuReview?.reviewToken : undefined,
+        });
+        if (mode === 'preview') {
+          setMenuReview(data);
+          setMenuReviewDirty(false);
+          return;
+        }
+        setCsvResult(data);
+        setMenuReview(null);
+      } else if (csvType === 'translations') {
+        const { data } = await api.post(
+          `/menu-translations/import?locale=${encodeURIComponent(csvLocale)}`,
+          { csv },
+        );
+        setCsvResult(data);
+        setTranslationsReload((value) => value + 1);
+      } else {
+        const { data } = await api.post(`/menu-csv/import/${csvType}`, { csv });
+        setCsvResult(data);
+      }
       fetchData();
-    } catch {
-      toast.error(tCommon('importFailed'));
+    } catch (error) {
+      if (
+        isAxiosError<{ error: string; review?: MenuImportReview }>(error) &&
+        error.response?.data?.error === 'menu_import_changed' &&
+        error.response.data.review
+      ) {
+        setMenuReview(error.response.data.review);
+        setMenuReviewChanged(true);
+      } else {
+        toast.error(tCommon('importFailed'));
+      }
     } finally {
       setCsvUploading(false);
     }
@@ -454,6 +505,7 @@ export default function ProductsPage() {
       barcode: '',
       sale_unit: 'each',
       allow_fractional_quantity: false,
+      requires_kitchen: true,
       weight_precision: '3',
       inventory_product_id: '',
       inventory_deduction_quantity: '1',
@@ -520,6 +572,7 @@ export default function ProductsPage() {
       barcode: product.barcode || '',
       sale_unit: product.sale_unit || 'each',
       allow_fractional_quantity: !!product.allow_fractional_quantity,
+      requires_kitchen: product.requires_kitchen !== false,
       weight_precision: String(product.weight_precision ?? 3),
       inventory_product_id: product.inventory_product_id || '',
       inventory_deduction_quantity: String(product.inventory_deduction_quantity ?? 1),
@@ -637,6 +690,7 @@ export default function ProductsPage() {
         barcode: form.barcode || null,
         sale_unit: form.sale_unit,
         allow_fractional_quantity: form.allow_fractional_quantity,
+        requires_kitchen: form.requires_kitchen,
         weight_precision: Number(form.weight_precision),
         ...(form.inventory_product_id
           ? {
@@ -1647,6 +1701,24 @@ export default function ProductsPage() {
                       />
                       <p className="text-xs text-gray-400 mt-1">{t('fieldBarcodeHint')}</p>
                     </div>
+                    {isRestaurant && (
+                      <div>
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={form.requires_kitchen}
+                            onChange={(e) =>
+                              setForm({ ...form, requires_kitchen: e.target.checked })
+                            }
+                            className="rounded border-gray-300 dark:border-border text-brand focus:ring-brand"
+                          />
+                          <span className="text-sm font-medium text-foreground">
+                            {t('fieldGoesToKitchen')}
+                          </span>
+                        </label>
+                        <p className="text-xs text-gray-400 mt-1">{t('fieldGoesToKitchenHint')}</p>
+                      </div>
+                    )}
                     <div className="grid grid-cols-3 gap-4">
                       <div>
                         <label className="block text-sm font-medium text-foreground mb-1">
@@ -3051,9 +3123,10 @@ export default function ProductsPage() {
             className="bg-card rounded-2xl p-6 w-full max-w-lg max-h-full flex flex-col"
             role="dialog"
             aria-modal="true"
+            aria-labelledby="catalog-csv-title"
           >
             <div className="flex justify-between items-center mb-5 shrink-0">
-              <h2 className="text-lg font-bold">
+              <h2 id="catalog-csv-title" className="text-lg font-bold">
                 {t('csvModalTitle', {
                   type:
                     csvType === 'categories'
@@ -3067,6 +3140,7 @@ export default function ProductsPage() {
               </h2>
               <button
                 onClick={() => setShowCsvModal(false)}
+                disabled={csvUploading}
                 aria-label={tCommon('close')}
                 className="text-gray-400 hover:text-muted-foreground"
               >
@@ -3127,7 +3201,10 @@ export default function ProductsPage() {
                   </label>
                 )}
                 {csvType === 'products' && (
-                  <p className="text-xs text-muted-foreground">{t('csvProductsHelp')}</p>
+                  <>
+                    <p className="text-sm text-muted-foreground">{t('csvMenuHelp')}</p>
+                    <p className="text-xs text-muted-foreground">{t('csvProductsHelp')}</p>
+                  </>
                 )}
                 {csvType === 'categories' && (
                   <p className="text-xs text-muted-foreground">{t('csvCategoriesHelp')}</p>
@@ -3139,29 +3216,60 @@ export default function ProductsPage() {
 
               {/* Upload section */}
               {isOwnerOrManager && (
-                <div className="space-y-3">
-                  <p className="text-sm font-medium text-foreground">{t('uploadCsv')}</p>
-                  <label className="flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-border rounded-xl cursor-pointer hover:bg-muted transition-colors">
-                    <Upload size={20} className="text-gray-400 mb-1" />
-                    <span className="text-sm text-muted-foreground">
-                      {csvFile ? csvFile.name : t('csvChooseFile')}
-                    </span>
-                    <input
-                      type="file"
-                      accept=".csv,text/csv"
-                      className="hidden"
-                      onChange={(e) => {
-                        setCsvFile(e.target.files?.[0] ?? null);
-                        setCsvResult(null);
+                <>
+                  <div className="space-y-3">
+                    <p className="text-sm font-medium text-foreground">{t('uploadCsv')}</p>
+                    <label className="flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-border rounded-xl cursor-pointer hover:bg-muted transition-colors">
+                      <Upload size={20} className="text-gray-400 mb-1" />
+                      <span className="text-sm text-muted-foreground">
+                        {csvFile ? csvFile.name : t('csvChooseFile')}
+                      </span>
+                      <input
+                        type="file"
+                        accept=".csv,text/csv"
+                        className="hidden"
+                        disabled={csvUploading}
+                        onChange={(e) => selectCsvFile(e.target.files?.[0] ?? null)}
+                      />
+                    </label>
+                  </div>
+                  {menuReviewChanged && (
+                    <p role="alert" className="text-sm">
+                      {t('csvReviewChanged')}
+                    </p>
+                  )}
+                  {menuReview && (
+                    <MenuImportReviewPanel
+                      review={menuReview}
+                      changes={menuChanges}
+                      busy={csvUploading}
+                      onChange={(change) => {
+                        setMenuChanges((previous) => ({ ...previous, [change.key]: change }));
+                        setMenuReviewDirty(true);
+                        setMenuReviewChanged(false);
                       }}
                     />
-                  </label>
-                  {csvFile && (
-                    <Button onClick={handleCsvUpload} disabled={csvUploading} className="w-full">
-                      {csvUploading ? t('csvImporting') : tCommon('import')}
+                  )}
+                  {csvFile && (csvType !== 'products' || !csvResult) && (
+                    <Button
+                      onClick={handleCsvUpload}
+                      disabled={
+                        csvUploading ||
+                        (csvType === 'products' &&
+                          (invalidMenuChange || (!reviewRequired && !menuHasChanges)))
+                      }
+                      className="w-full"
+                    >
+                      {csvUploading
+                        ? t('csvImporting')
+                        : csvType !== 'products'
+                          ? tCommon('import')
+                          : reviewRequired
+                            ? t(menuReview ? 'csvReviewAgain' : 'csvReview')
+                            : t('csvConfirm')}
                     </Button>
                   )}
-                </div>
+                </>
               )}
 
               {/* Result */}
@@ -3174,7 +3282,24 @@ export default function ProductsPage() {
                     </span>
                   </div>
                   <div className="px-4 py-3 text-sm text-foreground space-y-1">
-                    {csvType === 'addons' ? (
+                    {csvType === 'products' ? (
+                      <>
+                        <p>
+                          {t('csvMenuSummary', {
+                            created: Number(csvResult.created ?? 0),
+                            updated:
+                              Number(csvResult.updated ?? 0) + Number(csvResult.reactivated ?? 0),
+                            skipped: Number(csvResult.skipped ?? 0),
+                            failed: Number(csvResult.failed ?? 0),
+                          })}
+                        </p>
+                        <p>
+                          {t('csvNewCategories', {
+                            count: Number(csvResult.categoriesCreated ?? 0),
+                          })}
+                        </p>
+                      </>
+                    ) : csvType === 'addons' ? (
                       <>
                         <p>
                           {t('csvGroupsCreated')}{' '}
@@ -3229,23 +3354,31 @@ export default function ProductsPage() {
                         </ul>
                       </div>
                     )}
-                  {Array.isArray(csvResult.errors) && (csvResult.errors as string[]).length > 0 && (
-                    <div className="px-4 py-3 border-t border-border">
-                      <div className="flex items-center gap-2 mb-2">
-                        <AlertCircle size={14} className="text-red-500" />
-                        <span className="text-xs font-medium text-red-700">
-                          {t('csvSkippedErrors')}
-                        </span>
-                      </div>
-                      <ul className="space-y-1">
-                        {(csvResult.errors as string[]).map((e, i) => (
-                          <li key={i} className="text-xs text-muted-foreground">
-                            {e}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
+                  {csvType === 'products' && (
+                    <MenuImportIssues
+                      categoryIssues={(csvResult as MenuImportReview).categoryIssues}
+                      errors={(csvResult as MenuImportReview).errors}
+                    />
                   )}
+                  {csvType !== 'products' &&
+                    Array.isArray(csvResult.errors) &&
+                    (csvResult.errors as string[]).length > 0 && (
+                      <div className="px-4 py-3 border-t border-border">
+                        <div className="flex items-center gap-2 mb-2">
+                          <AlertCircle size={14} className="text-red-500" />
+                          <span className="text-xs font-medium text-red-700">
+                            {t('csvSkippedErrors')}
+                          </span>
+                        </div>
+                        <ul className="space-y-1">
+                          {(csvResult.errors as string[]).map((e, i) => (
+                            <li key={i} className="text-xs text-muted-foreground">
+                              {e}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                 </div>
               )}
             </div>

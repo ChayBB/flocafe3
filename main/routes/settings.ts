@@ -153,6 +153,7 @@ import {
 import { isThemeMode, isThemeVariant, THEME_VARIANT_KEYS } from '../title-bar-theme';
 import { STORE_IMAGE_KEYS, storeImageError } from '../lib/store-branding';
 import { pushStoreBrandingSoon } from '../services/qr-cloud/branding';
+import { VALID_SERVICE_MODELS } from '../services/service-model';
 import {
   ChargeValidationError,
   CUSTOM_CHARGES_SETTING_KEY,
@@ -375,6 +376,7 @@ function businessShape(s: Record<string, string>) {
     business_phone: s.business_phone || '',
     instagram_handle: s.instagram_handle || '',
     billing_type: s.billing_type || 'postpaid',
+    service_model: s.service_model || 'finedine',
     tables_required: s.tables_required !== 'false',
     tax_registered: s.tax_registered === 'true' || s.tax_registered === '1',
     bill_show_name: s.bill_show_name !== 'false',
@@ -473,6 +475,7 @@ router.put('/business', requirePermission('settings.manage'), (req: Request, res
       business_phone,
       instagram_handle,
       billing_type,
+      service_model,
       tables_required,
       tax_registered,
       bill_show_name,
@@ -500,6 +503,10 @@ router.put('/business', requirePermission('settings.manage'), (req: Request, res
             .trim()
             .slice(0, 100)
         : undefined;
+
+    if (service_model !== undefined && !VALID_SERVICE_MODELS.has(service_model)) {
+      return res.status(400).json({ error: 'Invalid service model' });
+    }
 
     let normalizedReceiptLogo: string | undefined = undefined;
     if (receipt_logo !== undefined) {
@@ -604,6 +611,8 @@ router.put('/business', requirePermission('settings.manage'), (req: Request, res
       normalizedPhone = phoneRes.e164 || '';
     }
 
+    const effectiveServiceModel = service_model ?? currentSettings.service_model;
+
     upsertSettings(db, {
       business_name,
       timezone,
@@ -622,7 +631,8 @@ router.put('/business', requirePermission('settings.manage'), (req: Request, res
       business_phone: normalizedPhone !== undefined ? normalizedPhone : undefined,
       instagram_handle: normalizedInstagramHandle,
       billing_type,
-      tables_required,
+      service_model,
+      tables_required: effectiveServiceModel === 'hybrid' ? true : tables_required,
       tax_registered,
       bill_show_name,
       bill_show_address,
@@ -2915,6 +2925,10 @@ router.put(
           return res.status(400).json({ error: phoneRes.error || 'Invalid business phone number' });
         }
         valueToPersist = phoneRes.e164 || '';
+      }
+
+      if (req.params.key === 'tables_required' && getAllSettings(db).service_model === 'hybrid') {
+        valueToPersist = 'true';
       }
 
       // Invalidate outstanding pairing tokens when KDS is disabled.

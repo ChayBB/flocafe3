@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Minus, Plus, X } from 'lucide-react';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
@@ -45,10 +45,12 @@ export function SplitCheckModal({
   order,
   onClose,
   onSplit,
+  onSubmittingChange,
 }: {
   bill: Bill;
   order: Order;
   onClose: () => void;
+  onSubmittingChange?: (saving: boolean) => void;
   onSplit: (bills: Bill[], departingBill: Bill | null) => void;
 }) {
   const t = useTranslations('pos');
@@ -93,6 +95,9 @@ export function SplitCheckModal({
     (bill.split_label || t('remainingCheckLabel')).slice(0, MAX_LABEL_LENGTH),
   );
   const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    onSubmittingChange?.(saving);
+  }, [onSubmittingChange, saving]);
 
   const resize = (next: number) => {
     if (!canSplitTable) return;

@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useEffect, useRef } from 'react';
+import { Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import api, {
   captureClientOperationFailure,
   createOperationReference,
@@ -73,6 +73,7 @@ import {
 } from '@/lib/order-payment-state';
 
 import { OrderCard } from '@/components/orders/OrderCard';
+import { BillRetentionDialog } from '@/components/orders/BillRetentionDialog';
 import { OrdersMasterList } from '@/components/orders/OrdersMasterList';
 import { OrderDetailPanel } from '@/components/orders/OrderDetailPanel';
 import CorrectPaymentMethodModal from '@/components/orders/CorrectPaymentMethodModal';
@@ -91,13 +92,14 @@ import { toastApiError } from '@/lib/api-error';
 
 type OrdersKey = keyof AppConfig['Messages']['orders'];
 
-type FilterType = 'all' | 'active' | 'unpaid' | 'held';
+type FilterType = 'all' | 'active' | 'unpaid' | 'held' | 'completed';
 const ORDERS_PAGE_SIZE = 15;
 // Matches the .animate-order-paid-leave flash, fade and fold in globals.css.
 const ORDER_PAID_LEAVE_MS = 3000;
 
 // Statuses a tab already excludes; picking one of them alongside that tab could only list nothing.
 const tabExcludedStatuses: Record<FilterType, string[]> = {
+  completed: ['active', 'bill_requested', 'cancelled'],
   all: [],
   active: ['completed', 'cancelled'],
   unpaid: ['cancelled'],
@@ -105,6 +107,7 @@ const tabExcludedStatuses: Record<FilterType, string[]> = {
 };
 
 const tabLabelKey: Record<FilterType, OrdersKey> = {
+  completed: 'completed',
   all: 'all',
   active: 'active',
   unpaid: 'unpaidBadge',
@@ -217,6 +220,7 @@ export default function OrdersPage() {
   const [paymentBill, setPaymentBill] = useState<Bill | null>(null);
   const [printMemberBill, setPrintMemberBill] = useState(false);
   const [refundModal, setRefundModal] = useState<{ order: Order; bills: Bill[] } | null>(null);
+  const [billRetentionOpen, setBillRetentionOpen] = useState(false);
   const [correctPaymentModal, setCorrectPaymentModal] = useState<{
     order: Order;
     bills: Bill[];
@@ -232,7 +236,6 @@ export default function OrdersPage() {
   // Consolidated filter state
   const [filters, setFilters] = useState<Filters>({ search: '', table: '', type: '', status: '' });
   const ordersFiltersRef = useRef(filters);
-  ordersFiltersRef.current = filters;
   const tabFilterRef = useRef(tabFilter);
   tabFilterRef.current = tabFilter;
   const ordersFilterKey = JSON.stringify([
@@ -243,7 +246,33 @@ export default function OrdersPage() {
     filters.status,
   ]);
   const ordersFilterKeyRef = useRef(ordersFilterKey);
-  ordersFilterKeyRef.current = ordersFilterKey;
+  useEffect(() => {
+    ordersFiltersRef.current = filters;
+    tabFilterRef.current = tabFilter;
+    ordersFilterKeyRef.current = ordersFilterKey;
+  }, [filters, tabFilter, ordersFilterKey]);
+  const updateTabFilter = useCallback((next: FilterType) => {
+    tabFilterRef.current = next;
+    const currentFilters = ordersFiltersRef.current;
+    ordersFilterKeyRef.current = JSON.stringify([
+      next,
+      currentFilters.search,
+      currentFilters.table,
+      currentFilters.type,
+    ]);
+    setTabFilter(next);
+  }, []);
+  const updateFilters = useCallback((updater: Filters | ((prev: Filters) => Filters)) => {
+    const next = typeof updater === 'function' ? updater(ordersFiltersRef.current) : updater;
+    ordersFiltersRef.current = next;
+    ordersFilterKeyRef.current = JSON.stringify([
+      tabFilterRef.current,
+      next.search,
+      next.table,
+      next.type,
+    ]);
+    setFilters(next);
+  }, []);
   const previousOrdersFilterKeyRef = useRef(ordersFilterKey);
   const ordersFetchIdRef = useRef(0);
   const ordersRefreshInProgressRef = useRef(false);
@@ -328,7 +357,9 @@ export default function OrdersPage() {
   const activeUserId = user?.id == null ? null : String(user.id);
   const currentTenantKey = currentTenant?.id == null ? '__default__' : String(currentTenant.id);
   const currentTenantKeyRef = useRef(currentTenantKey);
-  currentTenantKeyRef.current = currentTenantKey;
+  useEffect(() => {
+    currentTenantKeyRef.current = currentTenantKey;
+  }, [currentTenantKey]);
   const kotSettingsReadyTenantRef = useRef<string | null>(null);
   const kotSettingsPromiseRef = useRef<{
     tenantKey: string;
@@ -481,10 +512,38 @@ export default function OrdersPage() {
   const { layout: ordersLayout } = useOrdersLayoutPreference();
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const selectedOrderIdRef = useRef<number | null>(selectedOrderId);
-  selectedOrderIdRef.current = selectedOrderId;
+  useEffect(() => {
+    selectedOrderIdRef.current = selectedOrderId;
+  }, [selectedOrderId]);
   const [selectedOrderSnapshot, setSelectedOrderSnapshot] = useState<Order | null>(null);
   const [selectedOrderNotInCurrentList, setSelectedOrderNotInCurrentList] = useState(false);
   const [selectedOrderMissing, setSelectedOrderMissing] = useState(false);
+  const [settledTransition, setSettledTransition] = useState<{
+    orderId: number;
+    kind: 'completed' | 'cancelled';
+    nextOrderId: number | null;
+  } | null>(null);
+  const carrySelectionOnFilterChangeRef = useRef<{
+    orderId: number;
+    snapshot: Order | null;
+  } | null>(null);
+  const [crossTabFallbackState, setCrossTabFallbackState] = useState<{
+    filterKey: string;
+    orders: Order[];
+  } | null>(null);
+  const [settledOrdersFilterKey, setSettledOrdersFilterKey] = useState<string | null>(null);
+  const trimmedOrdersSearch = filters.search.trim();
+  const shouldQueryCrossTabFallback =
+    !loading &&
+    settledOrdersFilterKey === ordersFilterKey &&
+    tabFilter !== 'all' &&
+    tabFilter !== 'held' &&
+    orders.length === 0 &&
+    trimmedOrdersSearch !== '';
+  const crossTabFallbackOrders =
+    shouldQueryCrossTabFallback && crossTabFallbackState?.filterKey === ordersFilterKey
+      ? crossTabFallbackState.orders
+      : null;
   const selectedOrderLookupIdRef = useRef(0);
   const selectedOrderLookupInProgressRef = useRef<number | null>(null);
   const canCancelItems = tenantCan(currentTenant, 'orders.item.cancel');
@@ -777,11 +836,16 @@ export default function OrdersPage() {
     ordersRefreshLoadedPagesPendingRef.current = false;
     hasLoadedOlderOrdersRef.current = false;
     loadedOrdersPageCountRef.current = 1;
-    selectedOrderIdRef.current = null;
+    const carried = carrySelectionOnFilterChangeRef.current;
+    carrySelectionOnFilterChangeRef.current = null;
+    selectedOrderIdRef.current = carried?.orderId ?? null;
     selectedOrderLookupIdRef.current++;
     selectedOrderLookupInProgressRef.current = null;
-    setSelectedOrderId(null);
-    setSelectedOrderSnapshot(null);
+    setSettledTransition(null);
+    setCrossTabFallbackState(null);
+    setSettledOrdersFilterKey(null);
+    setSelectedOrderId(carried?.orderId ?? null);
+    setSelectedOrderSnapshot(carried?.snapshot ?? null);
     setSelectedOrderNotInCurrentList(false);
     setSelectedOrderMissing(false);
     setOrders([]);
@@ -793,6 +857,37 @@ export default function OrdersPage() {
     return () => clearTimeout(timeout);
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [ordersFilterKey]);
+
+  useEffect(() => {
+    if (!shouldQueryCrossTabFallback) {
+      return;
+    }
+    let cancelled = false;
+    api
+      .get('/orders', {
+        params: {
+          view: 'all',
+          per_page: 5,
+          search: trimmedOrdersSearch,
+        },
+      })
+      .then(({ data }) => {
+        if (!cancelled) {
+          setCrossTabFallbackState({
+            filterKey: ordersFilterKey,
+            orders: Array.isArray(data?.orders) ? data.orders : [],
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCrossTabFallbackState(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldQueryCrossTabFallback, trimmedOrdersSearch, ordersFilterKey]);
 
   useEffect(() => {
     if (!activeUserId || appendRecoveryStartedUsersRef.current.has(activeUserId)) return;
@@ -1204,6 +1299,60 @@ export default function OrdersPage() {
     setSelectedOrderSnapshot(null);
     setSelectedOrderNotInCurrentList(false);
     setSelectedOrderMissing(false);
+  };
+
+  const handleAdvanceAfterSettle = () => {
+    const currentId = selectedOrderIdRef.current;
+    const targetId =
+      (settledTransition?.nextOrderId != null &&
+      orders.some((o) => o.id === settledTransition.nextOrderId)
+        ? settledTransition.nextOrderId
+        : undefined) ??
+      orders.find((o) => o.id !== currentId)?.id ??
+      null;
+    setSettledTransition(null);
+    if (targetId !== null) {
+      handleSelectOrder(targetId);
+    } else {
+      handleBackFromOrder();
+    }
+  };
+
+  const handleViewInCompleted = () => {
+    carrySelectionOnFilterChangeRef.current = selectedOrder
+      ? { orderId: selectedOrder.id, snapshot: selectedOrder }
+      : null;
+    setSettledTransition(null);
+    updateTabFilter('completed');
+  };
+
+  const handleShowMatchesInAll = () => {
+    carrySelectionOnFilterChangeRef.current =
+      ordersLayout === 'split' && crossTabFallbackOrders?.length === 1
+        ? { orderId: crossTabFallbackOrders[0].id, snapshot: crossTabFallbackOrders[0] }
+        : null;
+    updateFilters((prev) =>
+      prev.type === '' && prev.table === '' ? prev : { ...prev, type: '', table: '' },
+    );
+    updateTabFilter('all');
+  };
+
+  const syncOrderBillInState = (orderId: number, billToSync: Bill) => {
+    const applyBillToOrder = (order: Order): Order => {
+      if (order.id !== orderId) return order;
+      const updatedBills = order.bills?.some((candidate) => candidate.id === billToSync.id)
+        ? order.bills.map((candidate) => (candidate.id === billToSync.id ? billToSync : candidate))
+        : order.bills;
+      return {
+        ...order,
+        bill: !order.bill || order.bill.id === billToSync.id ? billToSync : order.bill,
+        ...(updatedBills ? { bills: updatedBills } : {}),
+      };
+    };
+    setOrders((prev) => prev.map(applyBillToOrder));
+    if (selectedOrderIdRef.current === orderId) {
+      setSelectedOrderSnapshot((prev) => (prev ? applyBillToOrder(prev) : prev));
+    }
   };
 
   const handleCheckout = async (orderId: number, fromMemberCard = false) => {
@@ -2022,13 +2171,20 @@ export default function OrdersPage() {
   return (
     <div className="h-full min-h-0 flex flex-col gap-4">
       <Suspense fallback={null}>
-        <OrdersTableQuerySync onFiltersChange={setFilters} />
+        <OrdersTableQuerySync onFiltersChange={updateFilters} />
       </Suspense>
       {/* Header */}
       <div className="flex items-center justify-between mb-4 shrink-0">
-        <h1 className="text-2xl font-bold text-foreground">{tNav('orders')}</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold text-foreground">{tNav('orders')}</h1>
+          {tenantCan(currentTenant, 'bills.delete') && tenantCan(currentTenant, 'bills.read') && (
+            <Button type="button" variant="outline" onClick={() => setBillRetentionOpen(true)}>
+              {tOrders('manageBills')}
+            </Button>
+          )}
+        </div>
         <div className="flex gap-2">
-          {(['all', 'active', 'unpaid', 'held'] as FilterType[]).map((f) => (
+          {(['all', 'active', 'unpaid', 'completed', 'held'] as FilterType[]).map((f) => (
             <button
               key={f}
               onClick={() => {
@@ -2454,6 +2610,25 @@ export default function OrdersPage() {
             // during the departing bill's fetch window.
             setPaymentBill(null);
             if (departingBill) void handlePayBill(departingBill);
+          }}
+        />
+      )}
+
+      {billRetentionOpen && currentTenant && tenantCan(currentTenant, 'bills.delete') && (
+        <BillRetentionDialog
+          key={currentTenant.id}
+          currency={currentTenant.currency}
+          onClose={() => setBillRetentionOpen(false)}
+          onChanged={(orderId) => {
+            ordersFetchIdRef.current++;
+            ordersRefreshInProgressRef.current = false;
+            if (selectedOrderLookupInProgressRef.current === orderId) {
+              selectedOrderLookupIdRef.current++;
+              selectedOrderLookupInProgressRef.current = null;
+              redispatchedRefreshSelectedOrderRef.current = null;
+            }
+            void fetchOrders(undefined, { refreshLoadedPages: true });
+            if (selectedOrderIdRef.current === orderId) void refreshSelectedOrder(orderId);
           }}
         />
       )}

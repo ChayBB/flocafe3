@@ -6,6 +6,8 @@ import { KdsHtmlLang } from '@/components/kds/KdsHtmlLang';
 export const metadata: Metadata = {
   title: 'Flo Server App',
   description: 'Tableside ordering for FloCafe',
+  // The root manifest starts at /dashboard, which the Server App cannot back.
+  manifest: '/server-manifest.json',
 };
 
 export default function ServerStandaloneLayout({ children }: { children: React.ReactNode }) {

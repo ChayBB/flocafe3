@@ -18,7 +18,7 @@ export interface Tenant {
   slug: string;
   database_name: string;
   business_type: 'restaurant';
-  service_model?: 'qsr' | 'finedine';
+  service_model?: 'qsr' | 'finedine' | 'hybrid';
   country: string;
   currency: string;
   timezone: string;
@@ -107,6 +107,8 @@ export interface Product {
   sale_unit: 'each' | 'kg' | 'g' | 'lb' | 'ml' | 'cl' | 'l' | 'fl oz' | 'oz';
   price_unit?: 'kg' | null;
   allow_fractional_quantity: boolean;
+  /** False for ready-made items that never reach the kitchen. Absent on older payloads, meaning true. */
+  requires_kitchen?: boolean;
   weight_precision: number;
   inventory_product_id?: string | null;
   inventory_deduction_quantity?: number | null;
@@ -305,6 +307,7 @@ export interface OrderItem {
   /** When service staff confirmed the item reached the table. */
   served_confirmed_at?: string | null;
   price_overridden?: number | boolean;
+  requires_kitchen?: number | boolean;
   original_unit_price?: number | null;
   price_override_reason?: string | null;
 }
