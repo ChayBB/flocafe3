@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'use-intl';
 import toast from 'react-hot-toast';
-import { X } from 'lucide-react';
+import { Download, X } from 'lucide-react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { canonicalMenuLocale } from '@shared/menu-translations';
@@ -70,19 +70,214 @@ function draftOf(row: Row): Draft {
   };
 }
 
+function sameDraft(left: Draft, right: Draft) {
+  return (
+    left.name === right.name &&
+    left.description === right.description &&
+    left.variant_group_name === right.variant_group_name &&
+    left.published === right.published
+  );
+}
+
+function TranslationRow({
+  entity,
+  row,
+  draft,
+  enabled,
+  onSave,
+  onEdit,
+  dirty,
+  state,
+  hasVariants = false,
+}: {
+  entity: Entity;
+  row: Row;
+  draft: Draft;
+  enabled: boolean;
+  onSave: (draft: Draft) => Promise<boolean>;
+  onEdit: (patch: Partial<Draft>) => void;
+  dirty: boolean;
+  state: { label: string; tone: string };
+  hasVariants?: boolean;
+}) {
+  const t = useTranslations('products');
+  const tCommon = useTranslations('common');
+  const fields = ENTITY_FIELDS[entity];
+  const rowKey = `${entity}:${row.id}`;
+  const [saving, setSaving] = useState(false);
+  const latest = useRef(draft);
+  const saved = useRef(draftOf(row));
+  const persist = useRef(onSave);
+  const active = useRef(false);
+  const composing = useRef(false);
+  const pending = useRef<Promise<void> | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushRef = useRef<(force?: boolean) => Promise<void>>(async () => {});
+
+  const flush = (force = false): Promise<void> => {
+    if (timer.current) clearTimeout(timer.current);
+    if (!enabled || composing.current) return Promise.resolve();
+    if (pending.current) return pending.current;
+    const snapshot = latest.current;
+    if (!force && sameDraft(snapshot, saved.current)) return Promise.resolve();
+    if (active.current) setSaving(true);
+    pending.current = (async () => {
+      if (await persist.current(snapshot)) saved.current = snapshot;
+    })().finally(() => {
+      pending.current = null;
+      if (active.current) setSaving(false);
+      if (!sameDraft(latest.current, snapshot) && !sameDraft(latest.current, saved.current)) {
+        void flushRef.current();
+      }
+    });
+    return pending.current;
+  };
+  useLayoutEffect(() => {
+    latest.current = draft;
+    persist.current = onSave;
+    flushRef.current = flush;
+  });
+
+  useEffect(() => {
+    if (!enabled || composing.current || sameDraft(draft, saved.current)) return;
+    timer.current = setTimeout(() => void flushRef.current(), 400);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [draft, enabled]);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      if (timer.current) clearTimeout(timer.current);
+      void flushRef.current();
+    };
+  }, []);
+  const composition = (value: boolean) => {
+    composing.current = value;
+    if (timer.current) clearTimeout(timer.current);
+    if (!value) timer.current = setTimeout(() => void flushRef.current(), 400);
+  };
+  return (
+    <li
+      key={rowKey}
+      data-testid={`translation-row-${rowKey}`}
+      className="grid gap-2 px-4 py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]"
+    >
+      <div className="min-w-0 text-sm">
+        <div className="font-medium">{row.source.name}</div>
+        {row.source.description && (
+          <div className="truncate text-muted-foreground">{row.source.description}</div>
+        )}
+        {row.source.variant_group_name && (
+          <div className="text-muted-foreground">
+            {t('translationsVariantGroup')}: {row.source.variant_group_name}
+          </div>
+        )}
+        <div className={`mt-1 text-xs ${state.tone}`}>{state.label}</div>
+      </div>
+      <div className="flex min-w-0 flex-col gap-2">
+        {fields.map((field) =>
+          field !== 'name' &&
+          !row.source[field] &&
+          !draft[field] &&
+          !(field === 'variant_group_name' && hasVariants) ? null : (
+            <label key={field} className="flex flex-col gap-1">
+              {hasVariants && (
+                <span className="text-xs text-muted-foreground">
+                  {t(
+                    field === 'name'
+                      ? 'translationsColName'
+                      : field === 'description'
+                        ? 'translationsColDescription'
+                        : 'translationsVariantGroup',
+                  )}
+                </span>
+              )}
+              <input
+                value={draft[field]}
+                disabled={!enabled}
+                onChange={(event) => onEdit({ [field]: event.target.value })}
+                onBlur={() => void flush()}
+                onCompositionStart={() => composition(true)}
+                onCompositionEnd={() => composition(false)}
+                placeholder={t(
+                  field === 'name'
+                    ? 'translationsColName'
+                    : field === 'description'
+                      ? 'translationsColDescription'
+                      : 'translationsVariantGroup',
+                )}
+                aria-label={`${row.source.name} ${field}`}
+                data-testid={`translation-${field}-${rowKey}`}
+                className={INPUT}
+              />
+            </label>
+          ),
+        )}
+      </div>
+      {enabled && (
+        <div className="flex items-start gap-2">
+          <label className="flex items-center gap-1 text-sm">
+            <input
+              type="checkbox"
+              checked={draft.published}
+              onChange={(event) => onEdit({ published: event.target.checked })}
+            />
+            {t('translationsPublished')}
+          </label>
+          <Button
+            size="sm"
+            disabled={saving || (!dirty && !row.translation?.stale)}
+            onClick={() => void flush(true)}
+            data-testid={`translation-save-${rowKey}`}
+          >
+            {saving ? tCommon('saving') : tCommon('save')}
+          </Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
 /** Menu text per extra language: the base text beside an editable translation for every row. */
-export function MenuTranslationsTab({ search, canEdit }: { search: string; canEdit: boolean }) {
+export function MenuTranslationsTab({
+  search,
+  canEdit,
+  onExport,
+  refreshKey = 0,
+}: {
+  search: string;
+  canEdit: boolean;
+  onExport: (locale: string) => Promise<void>;
+  refreshKey?: number;
+}) {
   const t = useTranslations('products');
   const tCommon = useTranslations('common');
   const uiLocale = useLocale();
   const [baseLocale, setBaseLocale] = useState('');
   const [locales, setLocales] = useState<string[] | null>(null);
   const [locale, setLocale] = useState('');
+  const activeLocale = useRef(locale);
+  useLayoutEffect(() => {
+    activeLocale.current = locale;
+  }, [locale]);
+  const [loadedLocale, setLoadedLocale] = useState('');
   const [rows, setRows] = useState<Record<Entity, Row[]> | null>(null);
+  const variantsByProduct = useMemo(() => {
+    const index = new Map<string, Row[]>();
+    for (const option of rows?.variant ?? []) {
+      if (!option.parent_id) continue;
+      const list = index.get(option.parent_id) ?? [];
+      list.push(option);
+      index.set(option.parent_id, list);
+    }
+    return index;
+  }, [rows?.variant]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [filter, setFilter] = useState<Filter>('all');
   const [newLocale, setNewLocale] = useState('');
-  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const languageName = useMemo(() => {
     let names: Intl.DisplayNames | null = null;
@@ -118,8 +313,10 @@ export function MenuTranslationsTab({ search, canEdit }: { search: string; canEd
       api
         .get('/menu-translations', { params: { locale: target } })
         .then((res) => {
+          if (activeLocale.current !== target) return;
           setRows(res.data.entities);
           setDrafts({});
+          setLoadedLocale(target);
         })
         .catch(() => toast.error(t('failedToLoad')));
     },
@@ -127,7 +324,7 @@ export function MenuTranslationsTab({ search, canEdit }: { search: string; canEd
   );
   useEffect(() => {
     load(locale);
-  }, [locale, load]);
+  }, [locale, load, refreshKey]);
 
   const saveLocales = async (next: string[]) => {
     try {
@@ -162,39 +359,67 @@ export function MenuTranslationsTab({ search, canEdit }: { search: string; canEd
       [key(entity, row)]: { ...(current[key(entity, row)] ?? draftOf(row)), ...patch },
     }));
 
-  const save = async (entity: Entity, row: Row) => {
-    const draft = draftFor(entity, row);
+  const save = async (entity: Entity, row: Row, draft: Draft) => {
     const rowKey = key(entity, row);
-    setSavingKey(rowKey);
+    const target = locale;
     try {
       if (!draft.name.trim()) {
-        if (row.translation) {
-          await api.delete(`/menu-translations/${entity}/${encodeURIComponent(row.id)}/${locale}`);
-          toast.success(t('translationsDeleted'));
-        }
+        await api.delete(`/menu-translations/${entity}/${encodeURIComponent(row.id)}/${target}`);
       } else {
         const body: Record<string, unknown> = {
           status: draft.published ? 'published' : 'draft',
         };
         for (const field of ENTITY_FIELDS[entity]) body[field] = draft[field];
-        await api.put(`/menu-translations/${entity}/${encodeURIComponent(row.id)}/${locale}`, body);
-        toast.success(t('translationsSaved'));
+        await api.put(`/menu-translations/${entity}/${encodeURIComponent(row.id)}/${target}`, body);
       }
-      load(locale);
+      if (activeLocale.current === target) {
+        setRows(
+          (current) =>
+            current && {
+              ...current,
+              [entity]: current[entity].map((entry) =>
+                entry.id === row.id
+                  ? {
+                      ...entry,
+                      translation: draft.name.trim()
+                        ? {
+                            name: draft.name,
+                            description: draft.description,
+                            variant_group_name: draft.variant_group_name,
+                            status: draft.published ? 'published' : 'draft',
+                            stale: false,
+                          }
+                        : null,
+                    }
+                  : entry,
+              ),
+            },
+        );
+        setDrafts((current) => {
+          if (current[rowKey] !== draft) return current;
+          const next = { ...current };
+          delete next[rowKey];
+          return next;
+        });
+      }
+      return true;
     } catch {
       toast.error(t('translationsSaveFailed'));
-    } finally {
-      setSavingKey(null);
+      return false;
     }
   };
 
   const query = search.trim().toLowerCase();
-  const visible = (entity: Entity, row: Row) => {
+  const matchesSearch = (entity: Entity, row: Row) => {
+    if (!query) return true;
+    return [row.source.name, draftFor(entity, row).name].some((text) =>
+      text?.toLowerCase().includes(query),
+    );
+  };
+  const visible = (entity: Entity, row: Row, includeAllNames = false) => {
     if (filter === 'missing' && row.translation) return false;
     if (filter === 'review' && !row.translation?.stale) return false;
-    if (!query) return true;
-    const draft = draftFor(entity, row);
-    return [row.source.name, draft.name].some((text) => text?.toLowerCase().includes(query));
+    return includeAllNames || matchesSearch(entity, row);
   };
 
   const status = (row: Row) => {
@@ -205,6 +430,28 @@ export function MenuTranslationsTab({ search, canEdit }: { search: string; canEd
     return row.translation.status === 'published'
       ? { label: t('translationsStatusPublished'), tone: 'text-green-600' }
       : { label: t('translationsStatusDraft'), tone: 'text-muted-foreground' };
+  };
+
+  const optionsFor = (product: Row) =>
+    (variantsByProduct.get(product.id) ?? []).filter((option) =>
+      visible('variant', option, matchesSearch('product', product)),
+    );
+  const renderRow = (entity: Entity, row: Row, hasVariants = false) => {
+    const rowKey = key(entity, row);
+    return (
+      <TranslationRow
+        key={`${locale}:${rowKey}`}
+        entity={entity}
+        row={row}
+        draft={draftFor(entity, row)}
+        enabled={canEdit}
+        onSave={(snapshot) => save(entity, row, snapshot)}
+        onEdit={(patch) => edit(entity, row, patch)}
+        dirty={rowKey in drafts}
+        state={status(row)}
+        hasVariants={hasVariants}
+      />
+    );
   };
 
   if (locales === null) {
@@ -277,6 +524,33 @@ export function MenuTranslationsTab({ search, canEdit }: { search: string; canEd
         )}
       </div>
 
+      <div className="flex justify-end">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="menu-translations-export"
+          disabled={
+            !locale ||
+            loadedLocale !== locale ||
+            !rows ||
+            exporting ||
+            Object.keys(drafts).length > 0
+          }
+          onClick={async () => {
+            setExporting(true);
+            try {
+              await onExport(locale);
+            } finally {
+              setExporting(false);
+            }
+          }}
+        >
+          <Download size={14} className="me-2" />
+          {t('translationsExport')}
+        </Button>
+      </div>
+
       {!locale ? (
         <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
           {t('translationsNoLanguages')}
@@ -302,13 +576,15 @@ export function MenuTranslationsTab({ search, canEdit }: { search: string; canEd
             ))}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-border bg-card">
-            {!rows ? (
+            {!rows || loadedLocale !== locale ? (
               <p className="p-4 text-sm text-muted-foreground">{tCommon('loading')}</p>
             ) : (
-              ENTITIES.map((entity) => {
-                const list = (rows[entity] ?? []).filter((row) => visible(entity, row));
+              ENTITIES.filter((entity) => entity !== 'variant').map((entity) => {
+                const list = (rows[entity] ?? []).filter(
+                  (row) =>
+                    visible(entity, row) || (entity === 'product' && optionsFor(row).length > 0),
+                );
                 if (list.length === 0) return null;
-                const fields = ENTITY_FIELDS[entity];
                 return (
                   <section key={entity} className="border-b border-border last:border-b-0">
                     <h3 className="sticky top-0 z-10 bg-muted px-4 py-2 text-sm font-semibold">
@@ -316,77 +592,26 @@ export function MenuTranslationsTab({ search, canEdit }: { search: string; canEd
                     </h3>
                     <ul className="divide-y divide-border">
                       {list.map((row) => {
-                        const draft = draftFor(entity, row);
-                        const rowKey = key(entity, row);
-                        const dirty = rowKey in drafts;
-                        const state = status(row);
+                        if (entity !== 'product') return renderRow(entity, row);
+                        const options = optionsFor(row);
+                        const hasVariants = variantsByProduct.has(row.id);
                         return (
-                          <li
-                            key={rowKey}
-                            data-testid={`translation-row-${rowKey}`}
-                            className="grid gap-2 px-4 py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]"
-                          >
-                            <div className="min-w-0 text-sm">
-                              <div className="font-medium">{row.source.name}</div>
-                              {row.source.description && (
-                                <div className="truncate text-muted-foreground">
-                                  {row.source.description}
+                          <li key={row.id} data-testid={`translation-product-options-${row.id}`}>
+                            <ul>{renderRow(entity, row, hasVariants)}</ul>
+                            {options.length > 0 && (
+                              <section className="mx-4 mb-4 rounded-xl border border-border bg-muted/20">
+                                <div className="border-b border-border px-4 py-2">
+                                  <h4 className="text-sm font-semibold">
+                                    {t('translationsSection_variant')}
+                                  </h4>
+                                  <p className="text-xs text-muted-foreground">
+                                    {t('translationsOptionsHint')}
+                                  </p>
                                 </div>
-                              )}
-                              {row.source.variant_group_name && (
-                                <div className="text-muted-foreground">
-                                  {t('translationsVariantGroup')}: {row.source.variant_group_name}
-                                </div>
-                              )}
-                              <div className={`mt-1 text-xs ${state.tone}`}>{state.label}</div>
-                            </div>
-                            <div className="flex min-w-0 flex-col gap-2">
-                              {fields.map((field) =>
-                                field !== 'name' && !row.source[field] && !draft[field] ? null : (
-                                  <input
-                                    key={field}
-                                    value={draft[field]}
-                                    disabled={!canEdit}
-                                    onChange={(event) =>
-                                      edit(entity, row, { [field]: event.target.value })
-                                    }
-                                    placeholder={t(
-                                      field === 'name'
-                                        ? 'translationsColName'
-                                        : field === 'description'
-                                          ? 'translationsColDescription'
-                                          : 'translationsVariantGroup',
-                                    )}
-                                    aria-label={`${row.source.name} ${field}`}
-                                    data-testid={`translation-${field}-${rowKey}`}
-                                    className={INPUT}
-                                  />
-                                ),
-                              )}
-                            </div>
-                            {canEdit && (
-                              <div className="flex items-start gap-2">
-                                <label className="flex items-center gap-1 text-sm">
-                                  <input
-                                    type="checkbox"
-                                    checked={draft.published}
-                                    onChange={(event) =>
-                                      edit(entity, row, { published: event.target.checked })
-                                    }
-                                  />
-                                  {t('translationsPublished')}
-                                </label>
-                                <Button
-                                  size="sm"
-                                  disabled={
-                                    savingKey === rowKey || (!dirty && !row.translation?.stale)
-                                  }
-                                  onClick={() => void save(entity, row)}
-                                  data-testid={`translation-save-${rowKey}`}
-                                >
-                                  {savingKey === rowKey ? tCommon('saving') : tCommon('save')}
-                                </Button>
-                              </div>
+                                <ul className="divide-y divide-border">
+                                  {options.map((option) => renderRow('variant', option))}
+                                </ul>
+                              </section>
                             )}
                           </li>
                         );

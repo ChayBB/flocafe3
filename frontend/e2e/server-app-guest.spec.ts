@@ -692,6 +692,78 @@ test('a QR or device token cannot order for another table or after the table is 
   expect((await submit(source.id)).status()).toBe(410);
 });
 
+test('a guest sends two variants of the same menu item and sees both in history', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const table = await createTable(page);
+  const created = await page.request.post(`${E2E_BASE_URL}/api/products`, {
+    headers: manager(),
+    data: {
+      category_id: 'e2e-category',
+      name: 'QR Variant Tea',
+      price: 50,
+      variants: [
+        { name: 'Regular', price: 60 },
+        { name: 'Large', price: 90 },
+      ],
+    },
+  });
+  expect(created.status()).toBe(201);
+  const { product } = await created.json();
+  await setEnglish(page);
+  await page.goto(`${E2E_SERVER_APP_BASE_URL}/server-standalone?${table.query}`);
+
+  const search = page.getByTestId('pos-product-grid').getByPlaceholder('Search menu');
+  for (const [variant, quantity, total] of [
+    ['Regular', 1, '60.00'],
+    ['Large', 2, '180.00'],
+  ] as const) {
+    await search.fill(product.name);
+    await search.press('Enter');
+    const option = page.getByRole('radio', { name: new RegExp(variant) });
+    await option.click();
+    await expect(option).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('button', { name: String(quantity), exact: true }).click();
+    const add = page.getByRole('button', { name: /^Add to Cart/ });
+    await expect(add).toContainText(total);
+    await add.click();
+  }
+
+  await page.getByTestId('server-app-cart-button').click();
+  await page.getByRole('button', { name: 'Send to kitchen' }).filter({ visible: true }).click();
+  await expect(page.getByText('Order sent').first()).toBeVisible();
+
+  const orders = await page.request.get(`${E2E_BASE_URL}/api/orders`, {
+    headers: manager(),
+    params: { table_id: table.id, type: 'dine_in' },
+  });
+  expect(orders.ok()).toBeTruthy();
+  const { orders: tableOrders } = await orders.json();
+  expect(tableOrders).toHaveLength(1);
+  expect(tableOrders[0].items).toHaveLength(2);
+  expect(tableOrders[0].items).toEqual(
+    expect.arrayContaining(
+      [
+        { name: 'Regular', quantity: 1, unit_price: 60 },
+        { name: 'Large', quantity: 2, unit_price: 90 },
+      ].map(({ name, quantity, unit_price }) =>
+        expect.objectContaining({
+          variant_id: product.variants.find((variant: { name: string }) => variant.name === name)
+            .id,
+          quantity,
+          unit_price,
+        }),
+      ),
+    ),
+  );
+  await page.getByTestId('server-app-history-button').click();
+  const rows = page.getByTestId('server-app-guest-history-item');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'Regular' })).toContainText('QR Variant Tea');
+  await expect(rows.filter({ hasText: 'Large' })).toContainText('QR Variant Tea');
+});
+
 test('three QR lines keep their quantities and notes and use the POS price', async ({
   page,
   request,
@@ -1189,8 +1261,11 @@ test('a table sticker joins after a tap, waits for staff to unlock a closed tabl
   expect((await order('a', 50)).status()).toBe(201);
   const cooled = await order('b', 1);
   expect(cooled.status()).toBe(429);
-  expect((await cooled.json()).code).toBe('order_cooldown');
-  await page.waitForTimeout(5200);
+  const { code, retry_after } = await cooled.json();
+  expect(code).toBe('order_cooldown');
+  expect(retry_after).toBeGreaterThan(0);
+  expect(retry_after).toBeLessThanOrEqual(2);
+  await page.waitForTimeout(2100);
   // Past the item limit the order waits for staff, however often it is sent.
   expect((await order('c', 30)).status()).toBe(202);
   expect((await order('c', 30)).status()).toBe(202);

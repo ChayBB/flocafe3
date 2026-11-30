@@ -1,8 +1,13 @@
+import { localizeMenu } from '@/lib/menu-locale';
+import type { MenuTranslations } from '@shared/menu-translations';
 import type { AddonGroup, Category, Product, ProductVariant } from '@/lib/types';
 import type { SmartBadgeType } from '@shared/smart-menu';
 
 export interface CloudMenuItem {
   id: string;
+  external_id?: string;
+  pos_product_id?: string | null;
+  pos_variant_id?: string | null;
   name: string;
   category: string | null;
   price_satang: number;
@@ -23,6 +28,7 @@ export interface CloudMenuItem {
 
 export interface PosMenuPresentation {
   staffUrl?: string;
+  baseLocale?: string;
   categories: Category[];
   products: {
     id: string;
@@ -30,12 +36,24 @@ export interface PosMenuPresentation {
     categoryId: string | null;
     image?: string;
     tags: string[];
-    variants: { name: string; sortOrder: number }[];
+    description?: string | null;
+    variant_group_name?: string | null;
+    translations?: MenuTranslations;
+    addonGroups?: {
+      name: string;
+      translations?: MenuTranslations;
+      options: { id: string; translations?: MenuTranslations }[];
+    }[];
+    variants: { id?: string; name: string; sortOrder: number; translations?: MenuTranslations }[];
   }[];
   popular: string[];
 }
 
-export function presentCloudMenu(items: CloudMenuItem[], snapshot?: PosMenuPresentation) {
+export function presentCloudMenu(
+  items: CloudMenuItem[],
+  snapshot?: PosMenuPresentation,
+  locale?: string,
+) {
   const categories = [...(snapshot?.categories ?? [])];
   const byName = new Map(categories.map((category) => [category.name, category.id]));
   const candidates = new Map<string, CloudMenuItem[]>();
@@ -44,7 +62,7 @@ export function presentCloudMenu(items: CloudMenuItem[], snapshot?: PosMenuPrese
   const images = new Map<string, string>();
   const orderItemIds = new Map<string, string>();
   const itemById = new Map(items.map((item) => [item.id, item]));
-  const products: Product[] = [];
+  const products: Array<Product & { translations?: MenuTranslations }> = [];
   const used = new Set<string>();
   const claimed = new Map<string, number>();
   const add = (
@@ -55,12 +73,25 @@ export function presentCloudMenu(items: CloudMenuItem[], snapshot?: PosMenuPrese
     presentation?: PosMenuPresentation['products'][number],
   ) => {
     const base = lines.find((item) => item.price_satang > 0) ?? lines[0];
+    const hasBaseIdentity =
+      base.external_id === id || (base.pos_product_id === id && !base.pos_variant_id);
+    const sourceVariant = (item: CloudMenuItem) =>
+      presentation?.variants.find(
+        (variant) =>
+          variant.id &&
+          (variant.id === item.pos_variant_id || item.external_id === `variant:${variant.id}`),
+      );
     const variants: ProductVariant[] =
-      lines.length > 1 || base.name !== name
+      lines.length > 1 || (!hasBaseIdentity && base.name !== name)
         ? lines.map((item, sort_order) => ({
             id: item.id,
             product_id: id,
-            name: item.name.slice(name.length + 3) || item.name,
+            name: sourceVariant(item)?.name ?? (item.name.slice(name.length + 3) || item.name),
+            translations:
+              sourceVariant(item)?.translations ??
+              presentation?.variants.find(
+                (variant) => variant.name === (item.name.slice(name.length + 3) || item.name),
+              )?.translations,
             price: item.price_satang / 100,
             sort_order,
             is_active: true,
@@ -78,9 +109,19 @@ export function presentCloudMenu(items: CloudMenuItem[], snapshot?: PosMenuPrese
         : [];
     const addon_groups: AddonGroup[] = (base.addon_groups ?? []).map((group, sort_order) => {
       const groupId = `${base.id}:${sort_order}`;
+      const matchingGroups =
+        presentation?.addonGroups?.filter(
+          (entry) =>
+            entry.name === group.name ||
+            group.options.some((option) =>
+              entry.options.some((candidate) => candidate.id === option.id),
+            ),
+        ) ?? [];
+      const text = matchingGroups.length === 1 ? matchingGroups[0] : undefined;
       return {
         id: groupId,
         name: group.name,
+        translations: text?.translations,
         description: group.description ?? null,
         kitchen_price: group.kitchen_price ?? false,
         is_required: group.min > 0,
@@ -93,6 +134,7 @@ export function presentCloudMenu(items: CloudMenuItem[], snapshot?: PosMenuPrese
           id: option.id,
           addon_group_id: groupId,
           name: option.name,
+          translations: text?.options.find((entry) => entry.id === option.id)?.translations,
           price: option.price_satang / 100,
           is_active: true,
           sort_order,
@@ -113,6 +155,8 @@ export function presentCloudMenu(items: CloudMenuItem[], snapshot?: PosMenuPrese
     products.push({
       id,
       name,
+      translations: presentation?.translations,
+      variant_group_name: presentation?.variant_group_name,
       ...(bestsellerRank ? { bestseller_rank: bestsellerRank } : {}),
       ...(smartBadge ? { smart_badge: smartBadge } : {}),
       category_id: categoryId,
@@ -128,7 +172,7 @@ export function presentCloudMenu(items: CloudMenuItem[], snapshot?: PosMenuPrese
       weight_precision: 0,
       sku: null,
       barcode: null,
-      description: null,
+      description: presentation?.description ?? null,
       cost: null,
       tax_type: 'none',
       tax_rate: 0,
@@ -143,6 +187,7 @@ export function presentCloudMenu(items: CloudMenuItem[], snapshot?: PosMenuPrese
   };
 
   for (const item of items) {
+    candidates.set(`id:${item.id}`, [item]);
     const match = key(item.category ?? null, item.name);
     const group = candidates.get(match) ?? [];
     group.push(item);
@@ -166,13 +211,36 @@ export function presentCloudMenu(items: CloudMenuItem[], snapshot?: PosMenuPrese
   // The Cloud names a variant "Product – Variant"; a snapshot older than the variant still groups it.
   const variantKeys = (category: string | null, name: string) =>
     items
-      .filter((item) => (item.category ?? null) === category && item.name.startsWith(`${name} – `))
-      .map((item) => key(category, item.name));
+      .filter(
+        (item) =>
+          ((item.category ?? null) === category || item.category == null) &&
+          item.name.startsWith(`${name} – `),
+      )
+      .map((item) => key(item.category ?? null, item.name));
+  const matchingKey = (category: string | null, name: string) => {
+    const exact = key(category, name);
+    return candidates.has(exact) ? exact : key(null, name);
+  };
   const entries = (product: PosMenuPresentation['products'][number]) => {
     const category = names.get(product.categoryId ?? '') ?? null;
-    if (product.variants.length)
-      return product.variants.map((variant) => key(category, `${product.name} – ${variant.name}`));
-    const plain = key(category, product.name);
+    const identified = items.filter(
+      (item) =>
+        item.pos_product_id === product.id ||
+        item.external_id === product.id ||
+        product.variants.some(
+          (variant) =>
+            variant.id &&
+            (item.pos_variant_id === variant.id || item.external_id === `variant:${variant.id}`),
+        ),
+    );
+    if (identified.length) return identified.map((item) => `id:${item.id}`);
+    if (product.variants.length) {
+      const variants = product.variants.map((variant) =>
+        matchingKey(category, `${product.name} – ${variant.name}`),
+      );
+      if (variants.some((match) => candidates.has(match))) return variants;
+    }
+    const plain = matchingKey(category, product.name);
     if (candidates.has(plain)) return [plain];
     const variants = variantKeys(category, product.name);
     return variants.length ? [...new Set(variants)] : [plain];
@@ -213,8 +281,49 @@ export function presentCloudMenu(items: CloudMenuItem[], snapshot?: PosMenuPrese
     );
     const grouped =
       lines.length > 1 && lines.every((item) => item.name !== base) && groups.size <= 1;
-    for (const line of grouped ? [lines] : lines.map((item) => [item]))
-      add(line[0].id, grouped ? base : line[0].name, byName.get(category ?? '') ?? null, line);
+    for (const line of grouped ? [lines] : lines.map((item) => [item])) {
+      const name = grouped ? base : line[0].name;
+      const matchingSources =
+        snapshot?.products.filter(
+          (product) =>
+            product.name === name &&
+            (category === null || names.get(product.categoryId ?? '') === category),
+        ) ?? [];
+      add(
+        line[0].id,
+        name,
+        byName.get(category ?? '') ?? null,
+        line,
+        matchingSources.length === 1 ? matchingSources[0] : undefined,
+      );
+    }
   }
-  return { categories, products, images, itemById, orderItemIds };
+  const shown = locale
+    ? localizeMenu(categories, products, locale, snapshot?.baseLocale ?? 'th')
+    : { categories, products };
+  const shownItems = new Map(itemById);
+  for (const product of shown.products) {
+    const lines = product.variants?.length
+      ? product.variants
+      : [{ id: orderItemIds.get(product.id), name: '' }];
+    for (const variant of lines) {
+      const item = variant.id ? itemById.get(variant.id) : undefined;
+      if (!item) continue;
+      shownItems.set(item.id, {
+        ...item,
+        name: variant.name ? `${product.name} – ${variant.name}` : product.name,
+        addon_groups: item.addon_groups?.map((group, index) => ({
+          ...group,
+          name: product.addon_groups?.[index]?.name ?? group.name,
+          options: group.options.map((option) => ({
+            ...option,
+            name:
+              product.addon_groups?.[index]?.addons?.find((addon) => addon.id === option.id)
+                ?.name ?? option.name,
+          })),
+        })),
+      });
+    }
+  }
+  return { ...shown, images, itemById: shownItems, orderItemIds };
 }

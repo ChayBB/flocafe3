@@ -1,7 +1,20 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useTranslations } from 'use-intl';
+import { IntlProvider, useLocale, useTranslations, type AbstractIntlMessages } from 'use-intl';
+import {
+  getCachedMessages,
+  loadLocaleMessages,
+  LANGUAGES,
+  readLanguageOverride,
+  writeLanguageOverride,
+} from '@/lib/i18n';
+import {
+  KDS_UI_LANGUAGE_KEY,
+  readKdsMenuDisplay,
+  writeKdsMenuDisplay,
+  type KdsMenuDisplay,
+} from '@/lib/kds-menu-display';
 import { KdsHeader } from '@/components/kds/KdsHeader';
 import { KdsKanbanBoard } from '@/components/kds/KdsKanbanBoard';
 import { KdsMessageBar } from '@/components/kds/KdsMessageBar';
@@ -101,12 +114,55 @@ function serviceChangesById(orders: UseKdsConnectionResult['orders']): Map<numbe
   );
 }
 
-export function KdsWorkspace({
+type WorkspaceProps = { conn: UseKdsConnectionResult; serverDefault?: 'tabs' | 'kanban' | null };
+
+export function KdsWorkspace(props: WorkspaceProps) {
+  const parentLocale = useLocale();
+  const [chosenLanguage, setLanguage] = useState<'th' | 'en' | null>(() => {
+    const saved = readLanguageOverride(KDS_UI_LANGUAGE_KEY);
+    return saved === 'th' || saved === 'en' ? saved : null;
+  });
+  const language = chosenLanguage ?? (parentLocale.startsWith('th') ? 'th' : 'en');
+  const [ready, setReady] = useState<'th' | 'en'>(() =>
+    getCachedMessages(language) ? language : 'en',
+  );
+  useEffect(() => {
+    let active = true;
+    loadLocaleMessages(language)
+      .then(() => {
+        if (active) setReady(language);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [language]);
+  return (
+    <IntlProvider
+      locale={LANGUAGES[ready].locale}
+      messages={getCachedMessages(ready) as AbstractIntlMessages}
+    >
+      <KdsWorkspaceContent
+        {...props}
+        uiLanguage={language}
+        onUiLanguage={(next) => {
+          writeLanguageOverride(KDS_UI_LANGUAGE_KEY, next);
+          setLanguage(next);
+        }}
+      />
+    </IntlProvider>
+  );
+}
+
+function KdsWorkspaceContent({
   conn,
-}: {
-  conn: UseKdsConnectionResult;
-  serverDefault?: 'tabs' | 'kanban' | null;
+  uiLanguage,
+  onUiLanguage,
+}: WorkspaceProps & {
+  uiLanguage: 'th' | 'en';
+  onUiLanguage: (language: 'th' | 'en') => void;
 }) {
+  const [menuDisplay, setMenuDisplay] = useState<KdsMenuDisplay>(readKdsMenuDisplay);
   const t = useTranslations('kds');
   useKeepScreenAwake();
   const screen = useKdsScreenMode();
@@ -275,8 +331,14 @@ export function KdsWorkspace({
   const [search, setSearch] = useState('');
   const searchQuery = normalizeKdsSearch(search);
   const visibleOrders = useMemo(
-    () => (searchQuery ? orders.filter((order) => kdsOrderMatches(order, searchQuery)) : orders),
-    [orders, searchQuery],
+    () =>
+      orders
+        .map((order) => ({
+          ...order,
+          items: (order.items ?? []).map((item) => ({ ...item, menu_display_mode: menuDisplay })),
+        }))
+        .filter((order) => !searchQuery || kdsOrderMatches(order, searchQuery)),
+    [orders, searchQuery, menuDisplay],
   );
 
   // Items already in the kitchen when this display receives its orders are not announced, nor are items
@@ -444,7 +506,11 @@ export function KdsWorkspace({
   }, [orders, conn.orders, ordersSynced, serverNow, stationId, inactiveStatuses, t]);
 
   return (
-    <div data-testid="kds-workspace" className="relative h-full flex-1 flex flex-col">
+    <div
+      lang={uiLanguage}
+      data-testid="kds-workspace"
+      className="relative h-full flex-1 flex flex-col"
+    >
       {/* Dims the board but not the settings dialog, so brightness can always be turned back up. */}
       {screen.brightness < 100 && (
         <div
@@ -511,6 +577,13 @@ export function KdsWorkspace({
         />
       )}
       <KdsSettingsDialog
+        uiLanguage={uiLanguage}
+        onUiLanguage={onUiLanguage}
+        menuDisplay={menuDisplay}
+        onMenuDisplay={(mode) => {
+          writeKdsMenuDisplay(mode);
+          setMenuDisplay(mode);
+        }}
         open={settingsOpen}
         stationName={stationName ?? t('allStations')}
         inactiveStatuses={inactiveStatuses}

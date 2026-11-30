@@ -10920,6 +10920,16 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       `);
     },
   },
+  {
+    version: 155,
+    name: 'add_order_item_customer_menu_locale',
+    up: () => {
+      const columns = db.pragma('table_info(order_items)') as { name: string }[];
+      if (!columns.some((column) => column.name === 'customer_menu_locale')) {
+        db.exec('ALTER TABLE order_items ADD COLUMN customer_menu_locale TEXT DEFAULT NULL');
+      }
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [
@@ -13166,6 +13176,8 @@ export function projectKdsItem(item: any, restricted: boolean): any {
     'order_id',
     'product_id',
     'product_name',
+    'menu_display',
+    'customer_menu_locale',
     'product_sku',
     'quantity',
     'status',

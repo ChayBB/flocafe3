@@ -68,7 +68,8 @@ import {
   type ReceiptLogoSize,
 } from '@print/image-raster';
 import { concatBytes, encodeGsV0Band, rasterCapabilityEnabled } from '@print/raster';
-import { formatItemHeading } from './item-heading';
+import { parseVariantSelection } from './item-heading';
+import { itemLine } from '@shared/item-line';
 import { isExcludedFromBillReceipt } from '../../../../shared/order-item-status';
 
 export interface ReceiptOptions {
@@ -1816,8 +1817,15 @@ export function buildDetailedReceiptBytes(
 
   // Line items
   for (const item of activeItems) {
+    const line = itemLine(
+      item.product_name,
+      parseVariantSelection(item.variant_selection),
+      item.addons,
+      item.special_instructions,
+      { joined: [] },
+    );
     for (const row of col4Rows(
-      formatItemHeading(item.product_name, item.variant_selection),
+      line.name,
       item.quantity,
       item.unit_price,
       item.total,
@@ -1867,10 +1875,10 @@ export function buildDetailedReceiptBytes(
       }
     }
 
-    if (item.special_instructions) {
+    if (line.instructions) {
       safePrinterText(
         enc,
-        truncate(`  >> ${item.special_instructions}`, cols),
+        truncate(`  >> ${line.instructions}`, cols),
         warnings,
         false,
         arabicShaping,

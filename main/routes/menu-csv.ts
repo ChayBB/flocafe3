@@ -1,3 +1,4 @@
+import { CsvImportError, parseCSV } from '../lib/menu-csv-parser';
 import { Router, Request, Response } from 'express';
 import { getDatabase, now, generateShortId, getSettingValue } from '../db';
 import { randomUUID } from 'node:crypto';
@@ -111,10 +112,6 @@ function currentRegionalSnapshot(): RegionalSnapshot {
 
 // Keep CSV imports below Express' default 100 KiB JSON body limit while also
 // bounding the parser's work when it is mounted outside the production server.
-const MAX_CSV_BYTES = 100_000;
-const MAX_CSV_ROWS = 10_000;
-const MAX_CSV_COLUMNS = 64;
-const MAX_CSV_CELL_LENGTH = 10_000;
 const NUMBER_TOKEN = /^[+-]?(?:(?:\d+(?:\.\d*)?)|(?:\.\d+))(?:[eE][+-]?\d+)?$/;
 const STANDARD_GROUPED_NUMBER_RE = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
 const SPREADSHEET_EDGE_PADDING_RE =
@@ -207,126 +204,6 @@ const FALSY_TOKENS = new Set(['false', 'no', '0']);
 
 function trimSpreadsheetEdge(value: string): string {
   return value.replace(SPREADSHEET_EDGE_PADDING_RE, '');
-}
-
-class CsvImportError extends Error {
-  readonly statusCode = 400;
-
-  constructor(message: string) {
-    super(message);
-    this.name = 'CsvImportError';
-  }
-}
-
-// ─── CSV helpers ─────────────────────────────────────────────────────────────
-
-function parseCSV(text: string): string[][] {
-  if (typeof text !== 'string') throw new CsvImportError('CSV data must be a string');
-  if (Buffer.byteLength(text, 'utf8') > MAX_CSV_BYTES) {
-    throw new CsvImportError(`CSV exceeds the ${MAX_CSV_BYTES}-byte size limit`);
-  }
-  // Strip a single leading UTF-8 BOM from Excel/Sheets exports after byte bounds check.
-  const source = text.startsWith('\uFEFF') ? text.slice(1) : text;
-
-  const rows: string[][] = [];
-  let fields: string[] = [];
-  let field = '';
-  let inQuotes = false;
-  let afterClosingQuote = false;
-  let lineNumber = 1;
-
-  const append = (value: string) => {
-    field += value;
-    if (field.length > MAX_CSV_CELL_LENGTH) {
-      throw new CsvImportError(
-        `CSV cell on row ${lineNumber} exceeds the ${MAX_CSV_CELL_LENGTH}-character length limit`,
-      );
-    }
-  };
-
-  const pushField = () => {
-    if (fields.length >= MAX_CSV_COLUMNS) {
-      throw new CsvImportError(`CSV row ${lineNumber} exceeds the ${MAX_CSV_COLUMNS}-cell limit`);
-    }
-    fields.push(field);
-    field = '';
-  };
-
-  const pushRow = () => {
-    pushField();
-    if (fields.some((value) => value.trim())) {
-      rows.push(fields);
-      if (rows.length > MAX_CSV_ROWS) {
-        throw new CsvImportError(`CSV exceeds the ${MAX_CSV_ROWS}-row limit`);
-      }
-    }
-    fields = [];
-    field = '';
-  };
-
-  for (let i = 0; i < source.length; i++) {
-    const char = source[i];
-
-    if (inQuotes) {
-      if (char === '"' && source[i + 1] === '"') {
-        append('"');
-        i++;
-      } else if (char === '"') {
-        inQuotes = false;
-        afterClosingQuote = true;
-      } else {
-        append(char);
-        if (char === '\n') lineNumber++;
-        else if (char === '\r') {
-          if (source[i + 1] === '\n') {
-            append('\n');
-            i++;
-          }
-          lineNumber++;
-        }
-      }
-      continue;
-    }
-
-    if (afterClosingQuote) {
-      if (char === ',') {
-        pushField();
-        afterClosingQuote = false;
-      } else if (char === '\n' || char === '\r') {
-        pushRow();
-        if (char === '\r' && source[i + 1] === '\n') i++;
-        lineNumber++;
-        afterClosingQuote = false;
-      } else {
-        throw new CsvImportError(
-          `Malformed CSV: unexpected character after closing quote on row ${lineNumber}`,
-        );
-      }
-      continue;
-    }
-
-    if (char === '"') {
-      if (field.length !== 0) {
-        throw new CsvImportError(`Malformed CSV: unexpected quote on row ${lineNumber}`);
-      }
-      inQuotes = true;
-    } else if (char === ',') {
-      pushField();
-    } else if (char === '\n' || char === '\r') {
-      pushRow();
-      if (char === '\r' && source[i + 1] === '\n') i++;
-      lineNumber++;
-    } else {
-      append(char);
-    }
-  }
-
-  if (inQuotes) {
-    throw new CsvImportError(`Malformed CSV: unterminated quoted field on row ${lineNumber}`);
-  }
-  if (field.length > 0 || fields.length > 0 || afterClosingQuote) pushRow();
-
-  return rows;
 }
 
 function toObjects(rows: string[][]): Record<string, string>[] {
@@ -670,8 +547,9 @@ router.get(
 router.get(
   '/export/products',
   requirePermission('catalog.import-export'),
-  (_req: Request, res: Response) => {
+  (req: Request, res: Response) => {
     try {
+      const includeTax = req.query.include_tax === 'true';
       const regionalSnapshot = currentRegionalSnapshot();
       const db = getDatabase();
       const rows = db
@@ -687,7 +565,7 @@ router.get(
         .all() as any[];
       const lines = [
         // `image` is for review only (which products lack a photo); import ignores it.
-        `id,sku,name,category,category_parent,price,description,cost,tax_category,tax_behavior,cashback_percent,tags,is_active,image,${FLO_CSV_ENCODING_COLUMN}`,
+        `id,sku,name,category,category_parent,price,description,cost,${includeTax ? 'tax_category,tax_behavior,' : ''}cashback_percent,tags,is_active,image,${FLO_CSV_ENCODING_COLUMN}`,
       ];
       for (const p of rows) {
         const tags = formatProductTagsForCsv(p.tags);
@@ -701,8 +579,7 @@ router.get(
             formatAmountForCsv(p.price, regionalSnapshot),
             p.description,
             formatAmountForCsv(p.cost || 0, regionalSnapshot),
-            p.tax_category_id ?? '',
-            p.tax_behavior ?? '',
+            ...(includeTax ? [p.tax_category_id ?? '', p.tax_behavior ?? ''] : []),
             p.cb_percent !== null ? p.cb_percent : '',
             tags,
             p.is_active ? 'yes' : 'no',
@@ -1249,7 +1126,8 @@ router.post(
         reactivated = 0,
         skipped = 0,
         failed = 0,
-        changedRows = 0;
+        changedRows = 0,
+        createdWithoutTaxCategory = 0;
       const errors: string[] = [];
       const warnings: string[] = [];
 
@@ -1628,6 +1506,7 @@ router.post(
             now(),
           );
           created++;
+          if (!taxCategoryId) createdWithoutTaxCategory++;
           changedRows++;
           if (priceByWeight)
             warnings.push(`Row ${i + 2} (${r.name}): price "${r.price.trim()}" imported as 0`);
@@ -1635,7 +1514,16 @@ router.post(
       })();
 
       captureMenuCsvRowRejections(failed, changedRows);
-      res.json({ created, updated, reactivated, skipped, failed, errors, warnings });
+      res.json({
+        created,
+        updated,
+        reactivated,
+        skipped,
+        failed,
+        errors,
+        warnings,
+        created_without_tax_category: createdWithoutTaxCategory,
+      });
     } catch (err: any) {
       return csvImportErrorResponse(res, err);
     }

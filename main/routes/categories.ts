@@ -1,3 +1,4 @@
+import { attachMenuTranslations } from '../services/menu-translations';
 import { Router, Request, Response } from 'express';
 import expressRateLimit from 'express-rate-limit';
 import { isAllowedPrivateIp } from '../middleware/security';
@@ -389,7 +390,16 @@ router.get('/', requirePermission('catalog.view'), (req: Request, res: Response)
       }),
     );
 
-    res.json({ categories: categoriesWithChildren });
+    res.json(
+      req.query.menu_translations === 'true'
+        ? {
+            categories: attachMenuTranslations(db, {
+              categories: categoriesWithChildren,
+              products: [],
+            }).categories,
+          }
+        : { categories: categoriesWithChildren },
+    );
   } catch (error: any) {
     res.locals.postHogError = error;
     console.error('[API] Internal error:', error);

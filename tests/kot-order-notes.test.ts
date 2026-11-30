@@ -150,6 +150,14 @@ assert.ok(
     'ข้าวต้มกุ้ง ไข่',
   );
   assert.equal(itemLine('ข้าวผัด', { name: 'จานใหญ่' }, [], '').name, 'ข้าวผัด (จานใหญ่)');
+  const mixed = 'ข้าวผัดเครื่องแกง หมู/กุ้ง/ไก่/หมึก';
+  for (const variant of ['หมึก', 'Squid']) {
+    const line = itemLine(mixed, { name: variant }, [], 'Squid | ไม่เผ็ด');
+    assert.equal(line.name, 'ข้าวผัดเครื่องแกงหมึก');
+    assert.equal(line.instructions, 'ไม่เผ็ด');
+  }
+  assert.equal(itemLine(mixed, { name: 'หมึก' }, [], 'Squid allergy').instructions, 'Squid allergy');
+  assert.equal(itemLine('ข้าวผัด', { name: 'Squid' }, [], '').name, 'ข้าวผัด (Squid)');
 }
 
 async function runAsyncTests() {

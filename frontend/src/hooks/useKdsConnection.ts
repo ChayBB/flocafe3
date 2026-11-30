@@ -123,6 +123,9 @@ export interface KdsOrderItemAddon {
 }
 
 export interface KdsOrderItem {
+  customer_menu_locale?: string | null;
+  menu_display?: { thai: string; customer: string; locale: string };
+  menu_display_mode?: 'thai_customer' | 'customer';
   id: number;
   order_id: number;
   product_id: string | number;

@@ -1,9 +1,7 @@
 import { useEffect } from 'react';
+import { FONT_SCALE_MIN, FONT_SCALE_MAX, FONT_SCALE_STEP } from '@shared/font-scale';
 
-/** Text size in whole percent of the app's normal size, changed in steps. */
-export const FONT_SCALE_MIN = 80;
-export const FONT_SCALE_MAX = 200;
-export const FONT_SCALE_STEP = 10;
+export { FONT_SCALE_MIN, FONT_SCALE_MAX, FONT_SCALE_STEP };
 
 export function clampFontScale(scale: number): number {
   const stepped = Math.round(scale / FONT_SCALE_STEP) * FONT_SCALE_STEP;

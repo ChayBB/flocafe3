@@ -467,6 +467,9 @@ export const usePrinterStore = create<PrinterState>()(
                 '/printers/print-bill',
                 {
                   billId: bill.id,
+                  ...(opts?.languages?.length === 1 && opts.languages[0] === 'en'
+                    ? { receiptLanguage: 'en' }
+                    : {}),
                   useUnicode: printerUseUnicode,
                   arabicShaping: printerArabicShaping,
                   isReprint,

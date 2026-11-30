@@ -1,4 +1,5 @@
 import { selectedKdsStationIds } from './kds-station-selection';
+import { attachKdsMenuNames } from './menu-translations';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   ACTIVE_RELEASED_KDS_ORDER_IDS_SQL,
@@ -844,7 +845,10 @@ export function buildActiveOrdersSnapshot(
           stationScope.hasUnrestrictedStation,
         ),
     );
-  const itemsWithAddons = attachEffectiveAddons(db, allVisibleItems.map(parseItemJson) as any[]);
+  const itemsWithAddons = attachKdsMenuNames(
+    db,
+    attachEffectiveAddons(db, allVisibleItems.map(parseItemJson) as any[]),
+  );
   const addonsByItemId = new Map(itemsWithAddons.map((it: any) => [it.id, it]));
 
   const ordersWithItems = orders

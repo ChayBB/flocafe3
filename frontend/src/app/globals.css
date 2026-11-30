@@ -6,8 +6,15 @@
 /* Short screens, e.g. a 15-inch 1366x768 panel once the taskbar and title bar are taken. */
 @custom-variant short (@media (max-height: 760px));
 
+@font-face {
+  font-family: "Sukhumvit Baht";
+  src: url("../../public/fonts/sukhumvit-set/SukhumvitSet-Text.ttf") format("truetype");
+  font-display: swap;
+  unicode-range: U+0E3F;
+}
+
 :root {
-  --font-sans: "Geist", "Noto Sans Devanagari", "Nirmala UI", "Kohinoor Devanagari", "Devanagari Sangam MN", "Noto Sans Gurmukhi", "Raavi", "Kohinoor Gurmukhi", "Gurmukhi Sangam MN", "Noto Sans Telugu", "Kohinoor Telugu", "Telugu Sangam MN", system-ui, sans-serif;
+  --font-sans: "Tahoma", "Noto Sans Devanagari", "Nirmala UI", "Kohinoor Devanagari", "Devanagari Sangam MN", "Noto Sans Gurmukhi", "Raavi", "Kohinoor Gurmukhi", "Gurmukhi Sangam MN", "Noto Sans Telugu", "Kohinoor Telugu", "Telugu Sangam MN", system-ui, sans-serif;
   --font-mono: "Geist Mono", monospace;
   --radius: 0.625rem;
   --background: oklch(1 0 0);
@@ -56,6 +63,32 @@
 
 body {
   font-family: var(--font-sans);
+}
+
+.staff-ordering-font,
+.staff-ordering-font .server-app-font {
+  --font-local-ui: var(--font-sukhumvit);
+  --font-sans: var(--font-local-ui), "Tahoma", system-ui, sans-serif;
+  font-family: var(--font-sans);
+}
+
+:root.staff-ordering-font[data-ui-font="th-sarabun-new"],
+:root.staff-ordering-font[data-ui-font="th-sarabun-new"] .server-app-font {
+  --font-local-ui: var(--font-th-sarabun-new);
+  --font-sans: var(--font-local-ui), "Tahoma", system-ui, sans-serif;
+}
+
+:root.staff-ordering-font[data-ui-font="flo-sans-condensed"],
+:root.staff-ordering-font[data-ui-font="flo-sans-condensed"] .server-app-font {
+  --font-local-ui: "Sukhumvit Baht", var(--font-flo-sans-condensed);
+  --font-sans: var(--font-local-ui), "Tahoma", system-ui, sans-serif;
+  font-synthesis: none;
+}
+
+:root.staff-ordering-font[data-ui-font="sukhumvit"],
+:root.staff-ordering-font[data-ui-font="sukhumvit"] .server-app-font {
+  --font-local-ui: var(--font-sukhumvit);
+  --font-sans: var(--font-local-ui), "Tahoma", system-ui, sans-serif;
 }
 
 /* Custom +/- controls exist next to numeric fields throughout the POS UI;
@@ -774,4 +807,17 @@ html.dark::-webkit-scrollbar-thumb:hover,
 
 [dir="rtl"] .rtl-flip {
   transform: scaleX(-1);
+}
+
+@supports (font-family: var(--font-local-ui)) {
+  .menu-display-name {
+    line-height: 1.65;
+  }
+
+  .menu-display-ink {
+    display: block;
+    font-family: var(--font-local-ui, inherit);
+    font-size: 1.121em;
+    font-weight: 400;
+  }
 }

@@ -69,7 +69,7 @@ export const DEFAULT_CONFIG: QrCloudConfig = {
   automaticSince: null,
 };
 
-export const POLL_INTERVAL_MIN_MS = 5_000;
+export const POLL_INTERVAL_MIN_MS = 2_000;
 export const POLL_INTERVAL_MAX_MS = 300_000;
 export const TIMEOUT_MIN_MS = 2_000;
 export const TIMEOUT_MAX_MS = 60_000;

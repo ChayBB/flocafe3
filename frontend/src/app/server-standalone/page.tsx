@@ -32,7 +32,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { readLanguageOverride, useSyncServerLanguage, writeLanguageOverride } from '@/lib/i18n';
+import { readLanguageOverride, writeLanguageOverride } from '@/lib/i18n';
 import type { Language } from '@/lib/i18n/languages';
 import { usePosSettingsStore } from '@/store/pos-settings';
 import {
@@ -84,6 +84,8 @@ import ProductGrid, {
 } from '@/components/pos/ProductGrid';
 import { hasTag } from '@/components/pos/DietaryBadge';
 import type { PosCategorySort, PosItemSort } from '@/lib/pos-sort';
+import { readStaffOrderingFont } from '@shared/staff-ordering-font';
+import { DEFAULT_FONT_SCALE, isFontScale } from '@shared/font-scale';
 import { tenantCan } from '@/lib/permissions';
 import type {
   Table as FullTable,
@@ -214,6 +216,8 @@ type ServerAppInfo = {
   category_sort?: PosCategorySort;
   item_sort?: PosItemSort;
   menu_languages?: MenuLanguages;
+  staff_ordering_font?: string;
+  staff_ordering_font_scale?: number;
 };
 
 // Staff-only dialogs load on first use so a guest phone does not download their printing code.
@@ -292,14 +296,14 @@ const guestJoinBody = (
 
 const STAFF_DARK_KEY = 'flocafe:server-app-dark';
 
-/** This device's chosen theme for staff; null follows the app's theme. */
-function readStaffDark(): boolean | null {
+/** Staff start in daylight unless they explicitly chose dark mode on this device. */
+function readStaffDark(): boolean {
   try {
     const stored =
       typeof window === 'undefined' ? null : window.localStorage.getItem(STAFF_DARK_KEY);
-    return stored === '1' ? true : stored === '0' ? false : null;
+    return stored === '1';
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -419,9 +423,9 @@ const LEGACY_FONT_SIZE_KEY = 'flocafe:server-app-font-size';
 const LEGACY_FONT_SCALES: Record<string, number> = { small: 90, normal: 100, large: 120 };
 
 /** Staff text size in percent; the old small/normal/large choice carries over once. */
-function readServerAppFontScale(): number {
+function readServerAppFontScale(): number | null {
   const stored = readStoredFontScale(SERVER_APP_FONT_SCALE_KEY);
-  if (stored !== null || typeof window === 'undefined') return stored ?? 100;
+  if (stored !== null || typeof window === 'undefined') return stored;
   try {
     const legacy = LEGACY_FONT_SCALES[localStorage.getItem(LEGACY_FONT_SIZE_KEY) ?? ''];
     localStorage.removeItem(LEGACY_FONT_SIZE_KEY);
@@ -430,7 +434,7 @@ function readServerAppFontScale(): number {
       return legacy;
     }
   } catch {}
-  return 100;
+  return null;
 }
 
 function ownedOrAllTables<T extends { owner_user_id?: string | null }>(
@@ -477,10 +481,11 @@ function removeGuestDevice(key: string): void {
 }
 
 export default function ServerStandalonePage() {
-  // Syncs tenant language preference from /api/server-app/info.
-  useSyncServerLanguage('/api/server-app/info', LANGUAGE_KEY);
   const language = usePosSettingsStore((s) => s.language);
   const setLanguage = usePosSettingsStore((s) => s.setLanguage);
+  useEffect(() => {
+    setLanguage(readLanguageOverride(LANGUAGE_KEY) ?? 'th');
+  }, [setLanguage]);
   const chooseLanguage = (next: Language) => {
     writeLanguageOverride(LANGUAGE_KEY, next);
     setLanguage(next);
@@ -524,9 +529,16 @@ export default function ServerStandalonePage() {
   const tableEntryUrl = useSyncExternalStore(subscribeToNothing, rememberedTableEntry, () => null);
   const staffReturnUrl = cloudStaffReturnUrl ?? tableEntryUrl;
   useEffect(() => {
-    document.documentElement.classList.add('theme-server-app');
-    return () => document.documentElement.classList.remove('theme-server-app');
+    const root = document.documentElement;
+    root.classList.add('theme-server-app');
+    return () => root.classList.remove('theme-server-app');
   }, []);
+  const usesStaffFont = Boolean(user);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('staff-ordering-font', usesStaffFont);
+    return () => root.classList.remove('staff-ordering-font');
+  }, [usesStaffFont]);
   useEffect(() => blockLongPressMenu(), []);
   useEffect(() => lockPageZoom(), []);
   // undefined while rendering on the server; null when the address carries no QR table.
@@ -593,13 +605,26 @@ export default function ServerStandalonePage() {
   const [guestExpired, setGuestExpired] = useState(false);
   const [tableQrOpen, setTableQrOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [fontScale, setFontScale] = useState(readServerAppFontScale);
+  const [localFontScale, setFontScale] = useState(readServerAppFontScale);
   const [showLogin, setShowLogin] = useState(false);
   const guestAttemptRef = useRef<{ signature: string; key: string } | null>(null);
   const [guestDeliveryStatus, setGuestDeliveryStatus] = useState<
     { kind: 'queued' | 'review' | 'failed' } | { kind: 'received'; orderNumber: string } | null
   >(null);
   const [regional, setRegional] = useState<ServerAppInfo | null>(null);
+  const storeDefaultFontScale = regional?.staff_ordering_font_scale;
+  const fontScale =
+    localFontScale ??
+    (isFontScale(storeDefaultFontScale) ? storeDefaultFontScale : DEFAULT_FONT_SCALE);
+  const staffFont = readStaffOrderingFont(regional?.staff_ordering_font);
+  useEffect(() => {
+    if (!usesStaffFont) return;
+    const root = document.documentElement;
+    root.dataset.uiFont = staffFont;
+    return () => {
+      delete root.dataset.uiFont;
+    };
+  }, [staffFont, usesStaffFont]);
   const guestPriceAlerts = user
     ? []
     : (guestOrder?.items ?? []).flatMap((item) => {
@@ -627,14 +652,15 @@ export default function ServerStandalonePage() {
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  // Guests read the menu in a language of their own; staff always see the menu's base text.
+  // Guests choose a menu locale independently; staff follow their chosen interface language.
   const menuLocaleOptions = user ? [] : guestMenuLocaleOptions(regional?.menu_languages);
   const menuBaseLocale = regional?.menu_languages?.base_locale ?? language;
   const [chosenMenuLocale, setChosenMenuLocale] = useState<string | null>(() =>
     typeof window === 'undefined' ? null : readGuestDevice(GUEST_MENU_LOCALE_KEY),
   );
-  const menuLocale =
-    menuLocaleOptions.length === 0
+  const menuLocale = user
+    ? language
+    : menuLocaleOptions.length === 0
       ? null
       : chosenMenuLocale && menuLocaleOptions.includes(chosenMenuLocale)
         ? chosenMenuLocale
@@ -933,7 +959,7 @@ export default function ServerStandalonePage() {
   // The linked table is applied once; after an order is sent the table is cleared for the next one.
   const linkedTableAppliedRef = useRef(false);
   const orderLoadedTableIdRef = useRef('');
-  const orderLookupFailedRef = useRef(false);
+  const [orderLookupFailed, setOrderLookupFailed] = useState(false);
   const orderLoadSeqRef = useRef(0);
   const authSessionSeqRef = useRef(0);
   const activeUserIdRef = useRef<string | null>(null);
@@ -999,8 +1025,8 @@ export default function ServerStandalonePage() {
     const session = authSessionSeqRef.current;
     const token = localStorage.getItem(TOKEN_KEY);
     const [categoriesRes, productsRes, tablesRes] = await Promise.all([
-      api.get('/api/categories', { params: { active: 'true' } }),
-      api.get('/api/products', { params: { active: 'true' } }),
+      api.get('/api/categories', { params: { active: 'true', menu_translations: 'true' } }),
+      api.get('/api/products', { params: { active: 'true', menu_translations: 'true' } }),
       api.get('/api/tables', { params: { active: 'true' } }),
     ]);
     if (session !== authSessionSeqRef.current || token !== localStorage.getItem(TOKEN_KEY)) return;
@@ -1061,7 +1087,7 @@ export default function ServerStandalonePage() {
     if (!api || !tableId) return;
     if (sendInFlightRef.current && !options?.allowWhileSending) return;
     const loadSeq = ++orderLoadSeqRef.current;
-    orderLookupFailedRef.current = false;
+    setOrderLookupFailed(false);
     if (!options?.allowWhileSending) {
       orderLoadedTableIdRef.current = '';
       setOrderLoadedTableId('');
@@ -1110,7 +1136,7 @@ export default function ServerStandalonePage() {
         setCurrentOrder(null);
         orderLoadedTableIdRef.current = '';
         setOrderLoadedTableId('');
-        orderLookupFailedRef.current = true;
+        setOrderLookupFailed(true);
       }
       throw error;
     }
@@ -1463,15 +1489,21 @@ export default function ServerStandalonePage() {
   }, [quickFilters, products, menuLocale]);
 
   useEffect(() => {
-    if (!user || !api) return;
-    let cancelled = false;
+    if (!userId || !api) return;
+    const controller = new AbortController();
+    const session = authSessionSeqRef.current;
+    const options = {
+      params: { active: 'true', menu_translations: 'true' },
+      signal: controller.signal,
+    };
+    const isCurrent = () => !controller.signal.aborted && session === authSessionSeqRef.current;
     Promise.all([
-      api.get('/api/categories', { params: { active: 'true' } }),
-      api.get('/api/products', { params: { active: 'true' } }),
-      api.get('/api/tables', { params: { active: 'true' } }),
+      api.get('/api/categories', options),
+      api.get('/api/products', options),
+      api.get('/api/tables', options),
     ])
       .then(([categoriesRes, productsRes, tablesRes]) => {
-        if (cancelled || sendInFlightRef.current) return;
+        if (!isCurrent() || sendInFlightRef.current) return;
         setCategories(categoriesRes.data.categories || []);
         setProducts(productsRes.data.products || []);
         const loadedTables = tablesRes.data.tables || [];
@@ -1488,13 +1520,12 @@ export default function ServerStandalonePage() {
         }
       })
       .catch((error) => {
+        if (!isCurrent()) return;
         if (error?.response?.status === 401) setUser(null);
         else showError(t('couldNotLoadData'));
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, selectedTableId, userId, t, showError]);
+    return () => controller.abort();
+  }, [api, userId, t, showError]);
 
   const refreshLiveRef = useRef(refreshLive);
   useEffect(() => {
@@ -1636,7 +1667,7 @@ export default function ServerStandalonePage() {
     let cancelled = false;
     const loadSeq = ++orderLoadSeqRef.current;
     const targetTableId = selectedTableId;
-    orderLookupFailedRef.current = false;
+    setOrderLookupFailed(false);
     orderLoadedTableIdRef.current = '';
     cancelPendingCustomerLookup();
     fetchTableOrder(targetTableId)
@@ -1684,7 +1715,7 @@ export default function ServerStandalonePage() {
           setCurrentOrder(null);
           orderLoadedTableIdRef.current = '';
           setOrderLoadedTableId('');
-          orderLookupFailedRef.current = true;
+          setOrderLookupFailed(true);
         }
       });
     return () => {
@@ -1931,7 +1962,7 @@ export default function ServerStandalonePage() {
 
   function clearSelectedTable() {
     selectedTableIdRef.current = '';
-    orderLookupFailedRef.current = false;
+    setOrderLookupFailed(false);
     orderLoadedTableIdRef.current = '';
     orderLoadSeqRef.current += 1;
     cancelPendingCustomerLookup();
@@ -1948,14 +1979,14 @@ export default function ServerStandalonePage() {
   function selectTable(tableId: string) {
     if (sendInFlightRef.current) return;
     if (tableId === selectedTableIdRef.current) {
-      if (orderLookupFailedRef.current) {
+      if (orderLookupFailed) {
         loadOrder(tableId).catch(() => showError(t('couldNotLoadData')));
       }
       return;
     }
     selectedTableIdRef.current = tableId;
     setMoveTableModalOpen(false);
-    orderLookupFailedRef.current = false;
+    setOrderLookupFailed(false);
     orderLoadedTableIdRef.current = '';
     setOrderLoadedTableId('');
     orderLoadSeqRef.current += 1;
@@ -2305,7 +2336,10 @@ export default function ServerStandalonePage() {
       ...line,
       addons: line.addons.map((addon) => ({ ...addon })),
     }));
-    const items = lines.map((line) => cartItemToOrderItem(line));
+    const items = lines.map((line) => ({
+      ...cartItemToOrderItem(line),
+      customer_menu_locale: menuLocale || menuBaseLocale,
+    }));
     const notes = orderNotes.trim();
     const signature = JSON.stringify([guestTable.id, guestDeviceToken, items, notes]);
     if (guestAttemptRef.current?.signature !== signature) {
@@ -2366,7 +2400,7 @@ export default function ServerStandalonePage() {
         setGuestDeliveryStatus({ kind: 'review' });
         showError(t('guestOrderNeedsReview'));
       } else if (code === 'order_cooldown') {
-        showError(t('guestOrderCooldown', { seconds: data?.retry_after ?? 5 }));
+        showError(t('guestOrderCooldown', { seconds: data?.retry_after ?? 2 }));
       } else if (code === 'order_rejected') {
         guestAttemptRef.current = null;
         showError(t('guestOrderRejected'));
@@ -2689,15 +2723,6 @@ export default function ServerStandalonePage() {
   const quickOrderPinIds = (
     (quickOrderCanPin ? quickOrder.prefs.pins : null) ?? quickOrder.settings.storePins
   ).filter((id) => menuProductById.has(id));
-  const sentQuantities = useMemo(() => {
-    const quantities = new Map<string, number>();
-    for (const item of currentOrder?.items ?? []) {
-      if (!item.product_id || isCancelledItem(String(item.status))) continue;
-      const id = String(item.product_id);
-      quantities.set(id, (quantities.get(id) || 0) + Number(item.quantity || 0));
-    }
-    return quantities;
-  }, [currentOrder]);
   const soldOutOnMenu = (product: Product) =>
     Boolean(smartGrid) &&
     (smartGrid?.types?.[product.id] ?? product.smart_badge ?? null) === 'sold_out';
@@ -2708,7 +2733,7 @@ export default function ServerStandalonePage() {
       return [
         {
           product,
-          quantity: (draftQuantities.get(product.id) || 0) + (sentQuantities.get(id) || 0),
+          quantity: draftQuantities.get(product.id) || 0,
           soldOut: soldOutOnMenu(product),
         },
       ];
@@ -2823,16 +2848,14 @@ export default function ServerStandalonePage() {
   // Customers ordering from a table QR always see the day theme; staff pick theirs on this device.
   const customerFacing = !user;
   const [staffDark, setStaffDark] = useState(() => readStaffDark());
-  const staffSeesDark =
-    staffDark ??
-    (typeof document !== 'undefined' && document.documentElement.classList.contains('dark'));
+  const staffSeesDark = staffDark;
   const toggleStaffDark = () => {
     writeStaffDark(!staffSeesDark);
     setStaffDark(!staffSeesDark);
   };
   useEffect(() => {
     if (customerFacing) return holdDarkClass(false);
-    return staffDark === null ? undefined : holdDarkClass(staffDark);
+    return holdDarkClass(staffDark);
   }, [customerFacing, staffDark]);
   useRootFontScale(fontScale, Boolean(user));
   const waitingForGuest =
@@ -3317,7 +3340,7 @@ export default function ServerStandalonePage() {
         language={language}
         onLanguage={chooseLanguage}
         menuLocale={menuLocale}
-        onCycleMenuLocale={cycleMenuLocale}
+        onCycleMenuLocale={user ? undefined : cycleMenuLocale}
         onStaffLogin={() => setShowLogin(true)}
         staffLoginLabel={tAuth('signIn')}
         staffName={user?.name}
@@ -3511,7 +3534,7 @@ export default function ServerStandalonePage() {
               ref={tablePickerRef}
               id="server-app-table-picker"
               data-testid="server-app-table-picker"
-              className="max-h-[40dvh] min-w-0 shrink-0 scroll-mt-20 overflow-y-auto md:max-h-none md:overflow-visible md:rounded-lg md:border md:border-border md:bg-card md:p-3"
+              className="min-w-0 shrink-0 scroll-mt-20 pb-4 md:rounded-lg md:border md:border-border md:bg-card md:p-3"
             >
               {backupGroups.length > 0 ? (
                 <div
@@ -3826,6 +3849,10 @@ export default function ServerStandalonePage() {
       {orderedItemsOpen && activeTable && (
         <OrderedItemsScreen
           tableName={activeTable.name ?? String(activeTable.number)}
+          orderLoading={orderLoadedTableId !== selectedTableId && !orderLookupFailed}
+          onRetryOrder={
+            orderLookupFailed ? () => void loadOrder(activeTable.id).catch(() => {}) : undefined
+          }
           orderNumber={currentOrder?.order_number}
           items={drinksLast((currentOrder?.items ?? []) as OrderedItem[], isDrinkItem)}
           onBack={() => {
@@ -3884,6 +3911,12 @@ export default function ServerStandalonePage() {
       {quickOrderOn && (
         <QuickOrderPinsDrawer
           open={quickOrderPinsOpen}
+          fontScale={fontScale}
+          onFontScale={(next) => {
+            const scale = clampFontScale(next);
+            storeFontScale(SERVER_APP_FONT_SCALE_KEY, scale);
+            setFontScale(scale);
+          }}
           onOpenChange={setQuickOrderPinsOpen}
           pins={quickOrderPinIds.flatMap((id) => menuProductById.get(id) ?? [])}
           products={shownMenu.products}

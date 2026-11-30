@@ -89,20 +89,39 @@ export function listsChoices(productName: string): boolean {
     .some((word) => word.includes('/'));
 }
 
-/**
- * Whether the variant is one of the choices the name lists, as "หมึก" is for
- * "ข้าวต้ม หมู/กุ้ง/ไก่/ปลาหมึก"; such a variant joins the dish ("ข้าวต้มหมึก") instead of
- * following it in brackets the way a size does.
- */
-export function variantIsListedChoice(productName: string, variantName: string): boolean {
+const PROTEIN_CHOICE_NAMES = [
+  ['หมู', 'pork'],
+  ['กุ้ง', 'shrimp', 'prawn'],
+  ['ไก่', 'chicken'],
+  ['ปลา', 'fish'],
+  ['หมึก', 'ปลาหมึก', 'squid'],
+] as const;
+
+function proteinChoiceNames(name: string): readonly string[] {
+  const normalized = name.toLowerCase();
+  return (
+    PROTEIN_CHOICE_NAMES.find((names) => names.some((candidate) => candidate === normalized)) ?? []
+  );
+}
+
+/** The chosen variant in the language of the slash-separated choices in the dish name. */
+export function listedVariantChoice(productName: string, variantName: string): string {
   const variant = cleanItemText(variantName);
-  if (!variant) return false;
-  return cleanItemText(productName)
+  if (!variant) return '';
+  const choices = cleanItemText(productName)
     .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
     .split(/\s+/)
-    .some(
-      (word) => word.includes('/') && word.split('/').some((choice) => choice.includes(variant)),
-    );
+    .filter((word) => word.includes('/'))
+    .flatMap((word) => word.split('/'));
+  if (choices.some((choice) => choice.toLowerCase() === variant.toLowerCase())) return variant;
+  const aliases = proteinChoiceNames(variant);
+  const alias = choices.find((choice) => aliases.includes(choice.toLowerCase()));
+  if (alias) {
+    // Keep a Thai abbreviation such as "หมึก" when the menu lists "ปลาหมึก".
+    if (alias.includes(variant)) return variant;
+    return alias;
+  }
+  return choices.some((choice) => choice.includes(variant)) ? variant : '';
 }
 
 /** A kitchen ticket's line: a name that lists its choices takes the chosen options, as on the KDS. */
@@ -152,30 +171,38 @@ export function itemLine(
 ): PrintedItemLine {
   const variantName = String(variant?.name ?? '').trim();
   const sku = String(variant?.sku ?? '').trim();
-  const variantJoins = variantIsListedChoice(productName, variantName);
+  const variantChoice = listedVariantChoice(productName, variantName);
   const withVariant = (options: NamedOption[]): NamedOption[] =>
-    variantJoins ? [{ name: variantName }, ...options] : options;
+    variantChoice ? [{ name: variantChoice }, ...options] : options;
   const joinsOptions = print
     ? listsChoices(productName) && print.joined.some((option) => cleanItemText(option.name))
     : true;
   const dish = !print
     ? dishWithOptions(productName, withVariant(addons ?? []))
-    : joinsOptions || variantJoins
+    : joinsOptions || variantChoice
       ? dishWithOptions(productName, withVariant(joinsOptions ? print.joined : []), 'x')
       : productName;
   const skuTag = sku ? ` [${sku}]` : '';
-  const name = variantJoins
+  const name = variantChoice
     ? `${dish}${skuTag}`
     : variantName
       ? `${dish} (${variantName})${skuTag}`
       : dish;
+  const originalNote = String(specialInstructions ?? '').trim();
+  const noteVariants = variantChoice
+    ? [variantName, variantChoice, ...proteinChoiceNames(variantChoice)]
+    : [variantName];
+  let instructions = originalNote;
+  for (const noteVariant of noteVariants) {
+    const note = optionsNote(noteVariant, addons);
+    const prefix = originalNote.slice(0, note.length);
+    if (prefix.toLowerCase() !== note.toLowerCase()) continue;
+    instructions = withoutOptionsNote(originalNote, prefix);
+    if (instructions !== originalNote) break;
+  }
   return {
     name,
-    instructions: withoutNamedOptions(
-      withoutOptionsNote(specialInstructions, optionsNote(variantName, addons)),
-      name,
-      addons,
-    ),
+    instructions: withoutNamedOptions(instructions, name, addons),
     joinsOptions,
   };
 }

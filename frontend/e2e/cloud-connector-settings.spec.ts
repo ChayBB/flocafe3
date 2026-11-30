@@ -297,13 +297,13 @@ test('the owner can configure polling and status refresh preserves an unsaved Cl
     await expect(connector.getByText('Waiting for Cloud WebSocket support')).toBeVisible();
     await connector.getByRole('radio', { name: 'HTTPS polling only' }).click();
     await expect(connector.getByRole('radio', { name: 'HTTPS polling only' })).toBeChecked();
-    await connector.getByTestId('qc-interval').selectOption('30');
-    await expect(connector.getByTestId('qc-interval')).toHaveValue('30');
+    await connector.getByTestId('qc-interval').selectOption('2');
+    await expect(connector.getByTestId('qc-interval')).toHaveValue('2');
     await expect(url).toHaveValue('https://unsaved.example.test');
     const persisted = await page.request.get(connectorApi, { headers: ownerHeaders });
     expect((await persisted.json()).config).toMatchObject({
       connection_mode: 'polling',
-      poll_interval_ms: 30000,
+      poll_interval_ms: 2000,
       cloud_url: config.cloud_url,
     });
     await page.route(connectorApi, (route) =>

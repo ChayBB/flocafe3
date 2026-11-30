@@ -919,11 +919,20 @@ async function main() {
       .set(authHeader)
       .send({
         type: 'takeaway',
-        items: [{ product_id: 'kds-contract-product', quantity: 1 }],
+        items: [
+          { product_id: 'kds-contract-product', quantity: 1, customer_menu_locale: 'zh-Hant' },
+        ],
       });
     assertEqualOrThrow(mutOrderRes.status, 201, 'mutation test takeaway created');
     const mutOrderId = mutOrderRes.body.order.id;
     const mutItem1Id = mutOrderRes.body.order.items[0].id;
+    assertEqualOrThrow(
+      db.prepare('SELECT customer_menu_locale FROM order_items WHERE id = ?').get(mutItem1Id)
+        .customer_menu_locale,
+      'zh-Hant',
+      'creation preserves the customer menu language',
+    );
+
     db.prepare('DELETE FROM cloud_sync_outbox').run();
 
     // Mark single item ready -> parent ready + cloud outbox event emitted
@@ -971,8 +980,28 @@ async function main() {
     const appendRes = await request(app)
       .post(`/api/orders/${mutOrderId}/items`)
       .set(authHeader)
-      .send({ items: [{ product_id: 'kds-contract-bar-product', quantity: 1 }] });
+      .send({
+        items: [
+          { product_id: 'kds-contract-bar-product', quantity: 1, customer_menu_locale: 'th' },
+        ],
+      });
     assertEqualOrThrow(appendRes.status, 200, 'append pending item succeeds');
+    const localeRows = db
+      .prepare('SELECT customer_menu_locale FROM order_items WHERE order_id = ? ORDER BY id')
+      .all(mutOrderId);
+    assertEqualOrThrow(
+      localeRows.map((r: any) => r.customer_menu_locale).join(','),
+      'zh-Hant,th',
+      'same order retains each customer language',
+    );
+    const localeSnapshot = JSON.parse(buildActiveOrdersSnapshot([]));
+    const localeOrder = localeSnapshot.orders.find((o: any) => o.id === mutOrderId);
+    assertEqualOrThrow(
+      localeOrder.items[0].menu_display.locale,
+      'zh-Hant',
+      'KDS snapshot uses persisted customer language',
+    );
+
     assertEqualOrThrow(
       appendRes.body.order.status,
       'preparing',

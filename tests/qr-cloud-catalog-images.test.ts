@@ -313,6 +313,114 @@ function verifyGuestMenuVariants() {
   assertEqualOrThrow(products.length, 3, 'variants never show as separate dishes');
 }
 
+function verifyGuestMenuTranslations() {
+  const source = [
+    {
+      id: 'cloud-line',
+      name: 'ข้าว – ใหญ่',
+      category: null,
+      price_satang: 7000,
+      addon_groups: [
+        {
+          name: 'เพิ่ม',
+          min: 0,
+          max: 1,
+          multiple: false,
+          options: [{ id: 'egg', name: 'ไข่', price_satang: 1000 }],
+        },
+      ],
+    },
+  ];
+  const snapshot = {
+    baseLocale: 'th',
+    popular: [],
+    categories: [{ id: 'food', name: 'อาหาร', translations: { en: { name: 'Food' } } }],
+    products: [
+      {
+        id: 'rice',
+        name: 'ข้าว',
+        categoryId: 'food',
+        tags: [],
+        translations: { en: { name: 'Rice', variant_group_name: 'Size' } },
+        variant_group_name: 'ขนาด',
+        variants: [{ name: 'ใหญ่', sortOrder: 0, translations: { en: { name: 'Large' } } }],
+        addonGroups: [
+          {
+            name: 'เพิ่ม',
+            translations: { en: { name: 'Extras' } },
+            options: [{ id: 'egg', translations: { en: { name: 'Egg' } } }],
+          },
+        ],
+      },
+    ],
+  };
+  const english = presentCloudMenu(source, snapshot, 'en');
+  assertEqualOrThrow(
+    english.products[0].name,
+    'Rice',
+    'Cloud menu follows selected English language',
+  );
+  assertEqualOrThrow(english.categories[0].name, 'Food', 'Cloud category translated');
+  assertEqualOrThrow(english.products[0].variants[0].name, 'Large', 'Cloud size translated');
+  assertEqualOrThrow(
+    english.products[0].variant_group_name,
+    'Size',
+    'Cloud variant group translated',
+  );
+  assertEqualOrThrow(
+    english.products[0].addon_groups[0].name,
+    'Extras',
+    'Cloud modifier group translated',
+  );
+  assertEqualOrThrow(
+    english.products[0].addon_groups[0].addons[0].name,
+    'Egg',
+    'Cloud modifier option translated',
+  );
+  assertEqualOrThrow(
+    english.products[0].variants[0].id,
+    'cloud-line',
+    'translation preserves authoritative Cloud selection id',
+  );
+  assertEqualOrThrow(english.products[0].price, 70, 'translation preserves Cloud price');
+  assertEqualOrThrow(
+    english.itemById.get('cloud-line').name,
+    'Rice – Large',
+    'Cloud cart uses translated display names',
+  );
+  assertEqualOrThrow(
+    english.itemById.get('cloud-line').addon_groups[0].options[0].name,
+    'Egg',
+    'Cloud cart translates modifiers',
+  );
+  const renamed = presentCloudMenu(
+    [{ ...source[0], external_id: 'rice', name: 'Old menu name' }],
+    snapshot,
+    'en',
+  );
+  assertEqualOrThrow(
+    renamed.products[0].name,
+    'Rice',
+    'stable source identity survives renamed menu',
+  );
+  assertEqualOrThrow(
+    renamed.products[0].variants.length,
+    0,
+    'identity match never invents variants absent from Cloud',
+  );
+
+  assertEqualOrThrow(
+    presentCloudMenu(source, snapshot, 'fr').products[0].name,
+    'ข้าว',
+    'missing Cloud translation uses original name',
+  );
+  assertEqualOrThrow(
+    presentCloudMenu(source, snapshot, 'th').products[0].name,
+    'ข้าว',
+    'Thai restores original menu',
+  );
+}
+
 async function main() {
   resetCounters();
   initDatabase();
@@ -321,6 +429,7 @@ async function main() {
   await verifyUpload();
   verifyGuestMenu();
   verifyGuestMenuVariants();
+  verifyGuestMenuTranslations();
   closeDatabase();
   fs.rmSync(tempRoot, { recursive: true, force: true });
   const results = getResults();

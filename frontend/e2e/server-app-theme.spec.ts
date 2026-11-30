@@ -4,6 +4,35 @@ import { getE2eToken } from './helpers/test-auth';
 
 const TOKEN_KEY = 'flocafe:server-app-token';
 
+test('phone header background accepts wheel and touch scrolling and keeps its action row', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${E2E_SERVER_APP_BASE_URL}/server-standalone`);
+  await page.evaluate(
+    ([key, token]) => localStorage.setItem(key, token),
+    [TOKEN_KEY, getE2eToken('e2e-manager', 'manager@flo.local', 'manager')],
+  );
+  await page.reload();
+  const header = page.getByTestId('server-app-header');
+  await expect(header).toBeVisible();
+  const initial = (await header.boundingBox())!.y;
+  await header.dispatchEvent('wheel', { deltaY: 70 });
+  await expect.poll(async () => (await header.boundingBox())!.y).toBeLessThan(initial - 50);
+  await header.dispatchEvent('wheel', { deltaY: -1000 });
+  await expect.poll(async () => (await header.boundingBox())!.y).toBe(initial);
+  await header.evaluate((element) => {
+    const touch = (clientY: number) =>
+      new Touch({ identifier: 1, target: element, clientX: 150, clientY });
+    element.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [touch(180)] }));
+    element.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, touches: [touch(60)] }));
+  });
+  await expect.poll(async () => (await header.boundingBox())!.y).toBeLessThan(initial - 100);
+  await header.dispatchEvent('wheel', { deltaY: 1000 });
+  await expect(page.getByTestId('server-app-header-actions')).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('header-background-scroll.png') });
+});
+
 const brandVariable = (page: import('@playwright/test').Page) =>
   page.evaluate(() =>
     getComputedStyle(document.documentElement)
@@ -26,6 +55,7 @@ test('the Server App and the rest of the app share the orange brand colour', asy
   await page.evaluate(
     ([key, token]) => {
       localStorage.setItem(key, token);
+      localStorage.setItem('flocafe:server-app-language', 'en');
       const raw = localStorage.getItem('pos-settings');
       const parsed = raw ? JSON.parse(raw) : { state: {} };
       parsed.state = { ...parsed.state, language: 'en' };

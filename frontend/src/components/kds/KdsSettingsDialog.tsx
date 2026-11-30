@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { MessageSquare, Minus, Plus, Sun, Type } from 'lucide-react';
 import { useTranslations } from 'use-intl';
+import type { KdsMenuDisplay } from '@/lib/kds-menu-display';
 import {
   clampKdsReadyDelay,
   KDS_READY_BELLS,
@@ -167,6 +168,10 @@ export function KdsSettingsDialog({
   onBrightness,
   fontScale,
   onFontScale,
+  menuDisplay = 'thai_customer',
+  onMenuDisplay,
+  uiLanguage = 'th',
+  onUiLanguage,
   onClose,
 }: {
   open: boolean;
@@ -181,6 +186,10 @@ export function KdsSettingsDialog({
   onBrightness: (brightness: number) => void;
   fontScale: number;
   onFontScale: (scale: number) => void;
+  menuDisplay?: KdsMenuDisplay;
+  onMenuDisplay?: (mode: KdsMenuDisplay) => void;
+  uiLanguage?: 'th' | 'en';
+  onUiLanguage?: (language: 'th' | 'en') => void;
   onClose: () => void;
 }) {
   const t = useTranslations('kds');
@@ -241,7 +250,60 @@ export function KdsSettingsDialog({
             <TabsTrigger value="sound" data-testid="kds-settings-tab-sound">
               {t('settingsTabSound')}
             </TabsTrigger>
+            <TabsTrigger value="menu" data-testid="kds-settings-tab-menu">
+              {t('menuDisplayTitle')}
+            </TabsTrigger>
           </TabsList>
+          <TabsContent value="menu" className="space-y-5">
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-semibold">{t('menuScreenLanguage')}</legend>
+              <div className="flex gap-2">
+                {(['th', 'en'] as const).map((language) => (
+                  <button
+                    key={language}
+                    type="button"
+                    aria-pressed={uiLanguage === language}
+                    data-testid={`kds-ui-language-${language}`}
+                    onClick={() => onUiLanguage?.(language)}
+                    className={`min-h-11 flex-1 rounded-lg border px-3 py-2 text-sm ${uiLanguage === language ? 'border-brand bg-brand/10 text-brand' : 'border-border'}`}
+                  >
+                    {language === 'th' ? 'THAI' : 'ENG'}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-semibold">{t('menuDisplayTitle')}</legend>
+              {(['thai_customer', 'customer'] as const).map((mode) => {
+                const label = t(
+                  mode === 'thai_customer' ? 'menuDisplayThaiCustomer' : 'menuDisplayCustomerOnly',
+                );
+                return (
+                  <div
+                    key={mode}
+                    className="flex items-center gap-3 rounded-lg border border-border p-3"
+                  >
+                    <span className="flex-1 text-sm">{label}</span>
+                    <Switch
+                      checked={menuDisplay === mode}
+                      label={label}
+                      testId={`kds-menu-display-${mode}`}
+                      onToggle={() =>
+                        onMenuDisplay?.(
+                          menuDisplay === mode
+                            ? mode === 'customer'
+                              ? 'thai_customer'
+                              : 'customer'
+                            : mode,
+                        )
+                      }
+                    />
+                  </div>
+                );
+              })}
+              <p className="text-xs text-muted-foreground">{t('menuDisplayFallback')}</p>
+            </fieldset>
+          </TabsContent>
           <TabsContent value="display" className="space-y-2">
             <p className="text-sm text-muted-foreground">
               {t('settingsColumnsHint', { station: stationName })}

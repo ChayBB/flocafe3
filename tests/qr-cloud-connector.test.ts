@@ -937,7 +937,7 @@ async function main() {
 
   console.log('--- 2. Bounded settings ---');
   expectThrow(
-    () => config.updateConfig({ pollIntervalMs: 100 }),
+    () => config.updateConfig({ pollIntervalMs: 1999 }),
     'poll_interval_invalid',
     'poll interval below the floor',
   );
@@ -950,13 +950,14 @@ async function main() {
   const applied = config.updateConfig({
     enabled: true,
     cloudUrl: 'https://qr-staging.test',
-    pollIntervalMs: 5000,
+    pollIntervalMs: 2000,
     timeoutMs: 5000,
     retryMax: 2,
     reconcileIntervalMs: 60000,
     autoStart: false,
   });
-  assertEqualOrThrow(applied.pollIntervalMs, 5000, 'poll interval persisted');
+  assertEqualOrThrow(applied.pollIntervalMs, 2000, 'poll interval accepted');
+  assertEqualOrThrow(config.readConfig().pollIntervalMs, 2000, 'poll interval persisted');
   assertEqualOrThrow(
     config.readConfig().cloudUrl,
     'https://qr-staging.test',

@@ -28,7 +28,7 @@ export async function readConnectorOrder(
   eventId: string,
 ) {
   const [order] = await sql<{ items: { addons?: unknown[] }[] | null }[]>`
-    SELECT o.id AS order_id, d.name AS table_name, d.pos_table_id, o.created_at, o.total_satang, o.note,
+    SELECT o.id AS order_id, d.name AS table_name, d.pos_table_id, o.created_at, o.total_satang, o.note, e.payload->>'menu_locale' AS menu_locale,
       CASE WHEN s.qr_generation IS NULL THEN NULL ELSE coalesce(
         s.qr_generation = d.qr_session_generation AND d.qr_ordering_until > now(), false
       ) END AS table_session_current,

@@ -431,6 +431,12 @@ route). `theme_mode` still decides light or dark. Dark 2 has its own palette: `T
 `flo-theme-dark-variant` localStorage key so the head script applies it before first paint. The
 other variants have no palette yet and fall back to the base light or dark palette.
 
+The POS theme dialog saves the staff ordering font and default text size as store settings
+`staff_ordering_font` and `staff_ordering_font_scale`. The standalone Server App reads both from
+`GET /api/server-app/info` on load and when the page regains focus or becomes visible. The defaults
+are Sukhumvit and 100% for signed-in staff. A text size selected on the staff device overrides the
+store default on that device.
+
 ### The database channels
 
 Five channels do database work, and they are gated two different ways on purpose.

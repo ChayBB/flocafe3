@@ -156,7 +156,6 @@ function taxCategoryOptionLabel(tc: { label: string; rate_percent?: number | nul
 export default function ProductsPage() {
   const t = useTranslations('products');
   const tCommon = useTranslations('common');
-  const tQr = useTranslations('qrMenu');
   const tPos = useTranslations('pos');
 
   // Translate a raw tag string: known tags go through the `pos` namespace;
@@ -246,7 +245,12 @@ export default function ProductsPage() {
 
   const [showCsvModal, setShowCsvModal] = useState(false);
   const [showPrintMenuModal, setShowPrintMenuModal] = useState(false);
-  const [csvType, setCsvType] = useState<'categories' | 'products' | 'addons'>('categories');
+  const [csvType, setCsvType] = useState<'categories' | 'products' | 'addons' | 'translations'>(
+    'categories',
+  );
+  const [csvIncludeTax, setCsvIncludeTax] = useState(false);
+  const [csvLocale, setCsvLocale] = useState('');
+  const [translationsReload, setTranslationsReload] = useState(0);
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [csvResult, setCsvResult] = useState<Record<string, unknown> | null>(null);
   const [csvUploading, setCsvUploading] = useState(false);
@@ -365,6 +369,7 @@ export default function ProductsPage() {
 
   const openCsvModal = (type: 'categories' | 'products' | 'addons') => {
     setCsvType(type);
+    setCsvIncludeTax(false);
     setCsvFile(null);
     setCsvResult(null);
     setShowCsvModal(true);
@@ -420,8 +425,14 @@ export default function ProductsPage() {
     setCsvResult(null);
     try {
       const text = await csvFile.text();
-      const res = await api.post(`/menu-csv/import/${csvType}`, { csv: text });
+      const res = await api.post(
+        csvType === 'translations'
+          ? `/menu-translations/import?locale=${encodeURIComponent(csvLocale)}`
+          : `/menu-csv/import/${csvType}`,
+        { csv: text },
+      );
       setCsvResult(res.data);
+      if (csvType === 'translations') setTranslationsReload((value) => value + 1);
       fetchData();
     } catch {
       toast.error(tCommon('importFailed'));
@@ -1287,7 +1298,7 @@ export default function ProductsPage() {
               <>
                 {isOwnerOrManager && (
                   <Button variant="outline" onClick={() => router.push('/settings?tab=qr-menu')}>
-                    <QrCode size={16} className="me-1" /> {tQr('title')}
+                    <QrCode size={16} className="me-1" /> {t('automaticSalesBoostMenu')}
                   </Button>
                 )}
                 <Button variant="outline" onClick={() => setShowPrintMenuModal(true)}>
@@ -2646,7 +2657,19 @@ export default function ProductsPage() {
           className="dashboard-scroll-pane flex min-h-0 flex-1 flex-col"
         >
           {activeTab === 'translations' && (
-            <MenuTranslationsTab search={search} canEdit={isOwnerOrManager} />
+            <MenuTranslationsTab
+              refreshKey={translationsReload}
+              search={search}
+              canEdit={isOwnerOrManager}
+              onExport={(locale) => {
+                setCsvLocale(locale);
+                setCsvType('translations');
+                setCsvFile(null);
+                setCsvResult(null);
+                setShowCsvModal(true);
+                return Promise.resolve();
+              }}
+            />
           )}
         </TabsContent>
 
@@ -3037,7 +3060,9 @@ export default function ProductsPage() {
                       ? t('tabCategories')
                       : csvType === 'products'
                         ? t('tabProducts')
-                        : t('tabAddonGroups'),
+                        : csvType === 'translations'
+                          ? t('tabTranslations')
+                          : t('tabAddonGroups'),
                 })}
               </h2>
               <button
@@ -3056,7 +3081,14 @@ export default function ProductsPage() {
                 <div className="flex gap-3">
                   <button
                     onClick={() =>
-                      downloadCsv(`/menu-csv/template/${csvType}`, `${csvType}-template.csv`)
+                      downloadCsv(
+                        csvType === 'translations'
+                          ? `/menu-translations/template?locale=${encodeURIComponent(csvLocale)}`
+                          : `/menu-csv/template/${csvType}`,
+                        csvType === 'translations'
+                          ? `menu-translations-${csvLocale}-template.csv`
+                          : `${csvType}-template.csv`,
+                      )
                     }
                     className="flex items-center gap-2 px-4 py-2 text-sm border border-border rounded-lg bg-card hover:bg-muted font-medium"
                   >
@@ -3064,13 +3096,36 @@ export default function ProductsPage() {
                   </button>
                   <button
                     onClick={() =>
-                      downloadCsv(`/menu-csv/export/${csvType}`, `${csvType}-export.csv`)
+                      downloadCsv(
+                        csvType === 'translations'
+                          ? `/menu-translations/export?locale=${encodeURIComponent(csvLocale)}`
+                          : `/menu-csv/export/${csvType}${csvType === 'products' && csvIncludeTax ? '?include_tax=true' : ''}`,
+                        csvType === 'translations'
+                          ? `menu-translations-${csvLocale}-export.csv`
+                          : `${csvType}-export.csv`,
+                      )
                     }
                     className="flex items-center gap-2 px-4 py-2 text-sm border border-border rounded-lg bg-card hover:bg-muted font-medium"
                   >
                     <Download size={14} /> {t('csvCurrentData')}
                   </button>
                 </div>
+                {csvType === 'translations' && (
+                  <p className="text-xs text-muted-foreground">
+                    {t('csvTranslationsHelp', { locale: csvLocale })}
+                  </p>
+                )}
+                {csvType === 'products' && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={csvIncludeTax}
+                      onChange={(event) => setCsvIncludeTax(event.target.checked)}
+                      data-testid="csv-include-tax"
+                    />
+                    {t('csvIncludeTax')}
+                  </label>
+                )}
                 {csvType === 'products' && (
                   <p className="text-xs text-muted-foreground">{t('csvProductsHelp')}</p>
                 )}
@@ -3083,29 +3138,31 @@ export default function ProductsPage() {
               </div>
 
               {/* Upload section */}
-              <div className="space-y-3">
-                <p className="text-sm font-medium text-foreground">{t('uploadCsv')}</p>
-                <label className="flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-border rounded-xl cursor-pointer hover:bg-muted transition-colors">
-                  <Upload size={20} className="text-gray-400 mb-1" />
-                  <span className="text-sm text-muted-foreground">
-                    {csvFile ? csvFile.name : t('csvChooseFile')}
-                  </span>
-                  <input
-                    type="file"
-                    accept=".csv,text/csv"
-                    className="hidden"
-                    onChange={(e) => {
-                      setCsvFile(e.target.files?.[0] ?? null);
-                      setCsvResult(null);
-                    }}
-                  />
-                </label>
-                {csvFile && (
-                  <Button onClick={handleCsvUpload} disabled={csvUploading} className="w-full">
-                    {csvUploading ? t('csvImporting') : tCommon('import')}
-                  </Button>
-                )}
-              </div>
+              {isOwnerOrManager && (
+                <div className="space-y-3">
+                  <p className="text-sm font-medium text-foreground">{t('uploadCsv')}</p>
+                  <label className="flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-border rounded-xl cursor-pointer hover:bg-muted transition-colors">
+                    <Upload size={20} className="text-gray-400 mb-1" />
+                    <span className="text-sm text-muted-foreground">
+                      {csvFile ? csvFile.name : t('csvChooseFile')}
+                    </span>
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      className="hidden"
+                      onChange={(e) => {
+                        setCsvFile(e.target.files?.[0] ?? null);
+                        setCsvResult(null);
+                      }}
+                    />
+                  </label>
+                  {csvFile && (
+                    <Button onClick={handleCsvUpload} disabled={csvUploading} className="w-full">
+                      {csvUploading ? t('csvImporting') : tCommon('import')}
+                    </Button>
+                  )}
+                </div>
+              )}
 
               {/* Result */}
               {csvResult && (
@@ -3134,12 +3191,23 @@ export default function ProductsPage() {
                       </>
                     ) : (
                       <p>
-                        {tCommon('created')}{' '}
+                        {csvType === 'translations'
+                          ? t('csvTranslationsSaved')
+                          : tCommon('created')}{' '}
                         <span className="font-medium">{String(csvResult.created ?? 0)}</span>
                       </p>
                     )}
+                    {csvType === 'products' && (
+                      <p data-testid="csv-created-without-tax">
+                        {t('csvCreatedWithoutTax', {
+                          count: Number(csvResult.created_without_tax_category ?? 0),
+                        })}
+                      </p>
+                    )}
                     <p>
-                      {tCommon('skipped')}{' '}
+                      {csvType === 'translations'
+                        ? t('csvTranslationsSkipped')
+                        : tCommon('skipped')}{' '}
                       <span className="font-medium">{String(csvResult.skipped ?? 0)}</span>
                     </p>
                   </div>

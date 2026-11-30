@@ -1,3 +1,4 @@
+import { translateOrderMenuItems } from '../services/menu-translations';
 import { formatPhoneLocal } from '../lib/phone';
 import { formatVariantItemHeading, parseVariantSelection } from '../printers/formatting-helpers';
 import { buildPromptPayPayload } from '../lib/promptpay';
@@ -1428,7 +1429,13 @@ router.post(
       };
       const billTemplate = settings.bill_template;
       // Resolves primary and optional secondary receipt languages from tenant policy.
-      const receiptLanguages = resolveTenantReceiptLanguages(db);
+      const receiptLanguages =
+        req.body.receiptLanguage === 'en'
+          ? { primary: 'en' as const, additional: undefined }
+          : resolveTenantReceiptLanguages(db);
+      if (req.body.receiptLanguage === 'en') {
+        order.items = translateOrderMenuItems(db, order.items || [], 'en').items;
+      }
       console.log('[Print Bill] Preparing receipt', { template: billTemplate || 'classic' });
 
       if (preview === true) {

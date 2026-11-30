@@ -277,7 +277,7 @@ function stickers() {
     'cooldown',
     'a second order right away waits, even one sent alongside the first',
   );
-  assertOrThrow(cooled.retryAfter > 0 && cooled.retryAfter <= 5, 'and says how long to wait');
+  assertOrThrow(cooled.retryAfter > 0 && cooled.retryAfter <= 2, 'and says how long to wait');
 
   const pastCooldown = () =>
     db.prepare(`UPDATE guest_session_devices SET last_order_at = '2000-01-01 00:00:00'`).run();

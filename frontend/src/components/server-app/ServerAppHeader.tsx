@@ -1,7 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
-import { Prompt } from 'next/font/google';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChefHat, History, Moon, Sun, UtensilsCrossed, UserRound } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import type { Language } from '@/lib/i18n/languages';
@@ -11,7 +10,6 @@ import { ServiceMenu } from './ServiceMenu';
 import { TableUserSelector } from './TableUserSelector';
 
 // A soft, rounded Thai and Latin face that keeps the header relaxed and easy to read.
-const headerFont = Prompt({ subsets: ['thai', 'latin'], weight: ['400', '500'], display: 'swap' });
 
 const ICON_BUTTON =
   'flex size-[38px] shrink-0 items-center justify-center rounded-full bg-white/85 p-[7px] transition-colors hover:bg-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2';
@@ -73,12 +71,78 @@ export function ServerAppHeader({
   historyDisabled: boolean;
   staffButton: ReactNode;
 }) {
+  const headerRef = useRef<HTMLElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const [collapsedHeight, setCollapsedHeight] = useState(0);
+
+  useEffect(() => {
+    const header = headerRef.current;
+    const container = header?.parentElement;
+    if (!header || !container) return;
+    const mobile = window.matchMedia('(max-width: 767px)');
+    let scrollingUp = false;
+    let touchY = 0;
+    let touchOnHeader = false;
+    const reset = () => setCollapsedHeight(0);
+    const expand = (delta: number) => {
+      scrollingUp = delta < 0;
+      if (mobile.matches && scrollingUp) {
+        setCollapsedHeight((height) => Math.max(0, height + delta));
+      }
+    };
+    const moveHeader = (delta: number) => {
+      if (!mobile.matches) return;
+      const limit = Math.max(0, (actionsRef.current?.offsetTop ?? 0) - 8);
+      setCollapsedHeight((height) => Math.min(limit, Math.max(0, height + delta)));
+    };
+    const wheel = (event: WheelEvent) => {
+      if (event.target instanceof Node && header.contains(event.target)) {
+        moveHeader(event.deltaY);
+      } else {
+        expand(event.deltaY);
+      }
+    };
+    const touchStart = (event: TouchEvent) => {
+      touchY = event.touches[0]?.clientY ?? 0;
+      scrollingUp = false;
+      touchOnHeader = event.target instanceof Node && header.contains(event.target);
+    };
+    const touchMove = (event: TouchEvent) => {
+      const nextY = event.touches[0]?.clientY ?? touchY;
+      if (touchOnHeader) moveHeader(touchY - nextY);
+      else expand(touchY - nextY);
+      touchY = nextY;
+    };
+    const scroll = (event: Event) => {
+      const target = event.target;
+      if (!mobile.matches || scrollingUp || !(target instanceof HTMLElement)) return;
+      if (!container.querySelector('main')?.contains(target)) return;
+      const position = Math.max(0, target.scrollTop);
+      const limit = Math.max(0, (actionsRef.current?.offsetTop ?? 0) - 8);
+      setCollapsedHeight((height) => Math.min(limit, Math.max(height, position)));
+    };
+    container.addEventListener('scroll', scroll, true);
+    container.addEventListener('wheel', wheel, { passive: true });
+    container.addEventListener('touchstart', touchStart, { passive: true });
+    container.addEventListener('touchmove', touchMove, { passive: true });
+    mobile.addEventListener('change', reset);
+    return () => {
+      container.removeEventListener('scroll', scroll, true);
+      container.removeEventListener('wheel', wheel);
+      container.removeEventListener('touchstart', touchStart);
+      container.removeEventListener('touchmove', touchMove);
+      mobile.removeEventListener('change', reset);
+    };
+  }, []);
+
   const t = useTranslations('serverApp');
   const profile = useTranslations('staffProfile');
   return (
     <header
+      ref={headerRef}
+      style={{ marginTop: -collapsedHeight }}
       data-testid="server-app-header"
-      className={`relative shrink-0 bg-background ${headerFont.className}`}
+      className="relative shrink-0 touch-pan-x bg-background md:touch-auto"
     >
       <div className="relative flex min-h-[205px] flex-col overflow-hidden bg-[#F3D4A8] sm:min-h-60">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -216,7 +280,11 @@ export function ServerAppHeader({
             )}
           </div>
         </div>
-        <div className="relative mx-auto mt-auto flex w-full max-w-6xl items-end px-3 pb-3 pt-3">
+        <div
+          ref={actionsRef}
+          data-testid="server-app-header-actions"
+          className="relative mx-auto mt-auto flex w-full max-w-6xl items-end px-3 pb-3 pt-3"
+        >
           {/* Sits as far from the bottom edge as the round buttons sit from the top. */}
           <div className="flex w-full min-w-0 translate-y-[9px] items-center gap-1.5 pb-1 sm:gap-2">
             {onShowTables && (

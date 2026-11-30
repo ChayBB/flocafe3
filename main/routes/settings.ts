@@ -90,6 +90,13 @@ import { normalizeOptionalPhone } from '../lib/phone';
 import { MAX_PDF_HTML_BYTES, renderHtmlToPdfBuffer } from '../services/html-to-pdf';
 import { isPosCategorySort, isPosItemSort, readPosSortSettings } from '../lib/pos-sort';
 import {
+  DEFAULT_STAFF_ORDERING_FONT,
+  isStaffOrderingFont,
+  STAFF_ORDERING_FONT_KEY,
+  STAFF_ORDERING_FONT_SCALE_KEY,
+} from '../../shared/staff-ordering-font';
+import { DEFAULT_FONT_SCALE, isFontScale } from '../../shared/font-scale';
+import {
   SERVER_APP_API_RATE_LIMIT_DEFAULT,
   SERVER_APP_API_RATE_LIMIT_KEY,
   isValidServerAppApiRateLimit,
@@ -277,6 +284,8 @@ const OPTIONAL_SETTING_DEFAULTS: Record<string, string> = {
   calendar: 'locale',
   // Returns 'system' if not yet explicitly saved by the user.
   theme_mode: 'system',
+  [STAFF_ORDERING_FONT_KEY]: DEFAULT_STAFF_ORDERING_FONT,
+  [STAFF_ORDERING_FONT_SCALE_KEY]: String(DEFAULT_FONT_SCALE),
   theme_light_variant: '1',
   theme_dark_variant: '1',
   // Orders screen layout (#639): master/detail split view is the default.
@@ -2320,6 +2329,8 @@ const ALLOWED_WILDCARD_KEYS = new Set([
   'number_digits',
   'calendar',
   'theme_mode',
+  STAFF_ORDERING_FONT_KEY,
+  STAFF_ORDERING_FONT_SCALE_KEY,
   ...THEME_VARIANT_KEYS,
   'orders_layout',
   'pos_category_sort',
@@ -2745,6 +2756,9 @@ router.put(
       if (req.params.key === 'theme_mode' && !isThemeMode(value)) {
         return res.status(400).json({ error: 'Invalid theme_mode value' });
       }
+      if (req.params.key === STAFF_ORDERING_FONT_KEY && !isStaffOrderingFont(value)) {
+        return res.status(400).json({ error: 'Invalid staff_ordering_font value' });
+      }
       if (
         (THEME_VARIANT_KEYS as readonly string[]).includes(req.params.key as string) &&
         !isThemeVariant(value)
@@ -2777,6 +2791,12 @@ router.put(
         });
       }
       let valueToPersist: unknown = value;
+      if (req.params.key === STAFF_ORDERING_FONT_SCALE_KEY) {
+        if (!isFontScale(value)) {
+          return res.status(400).json({ error: 'Invalid staff_ordering_font_scale value' });
+        }
+        valueToPersist = String(value);
+      }
       if (req.params.key === 'auto_lock_minutes') {
         const normalizedAutoLock = normalizeAutoLockMinutes(value);
         if (!normalizedAutoLock) {

@@ -9,7 +9,9 @@ const zlib = require('node:zlib');
 const root = path.resolve(__dirname, '..');
 const frontend = path.join(root, 'frontend');
 const fromFrontend = createRequire(path.join(frontend, 'package.json'));
-const out = path.join(root, 'dist', 'cloud-ordering');
+const out = process.env.FLO_CLOUD_OUTPUT_DIR
+  ? path.resolve(process.env.FLO_CLOUD_OUTPUT_DIR)
+  : path.join(root, 'dist', 'cloud-ordering');
 const site = path.join(root, 'flocafe-ordering');
 
 function configuredStaffUrl() {
@@ -35,20 +37,51 @@ function exportPresentation() {
     : path.join(root, 'flo.db');
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
+    const settingsValue = (key) =>
+      db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value;
+    const baseLocale = settingsValue('menu_base_locale') || settingsValue('language') || 'th';
+    const published = (table, key, fields = ['name']) => {
+      const map = new Map();
+      const exists = db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(table);
+      if (!exists) return map;
+      for (const row of db
+        .prepare(
+          `SELECT ${key} AS ref, locale, ${fields.join(', ')} FROM ${table} WHERE status = 'published'`,
+        )
+        .all()) {
+        const text = Object.fromEntries(fields.map((field) => [field, row[field]]));
+        map.set(row.ref, { ...map.get(row.ref), [row.locale]: text });
+      }
+      return map;
+    };
+    const categoryText = published('category_translations', 'category_id', ['name', 'description']);
+    const productText = published('product_translations', 'product_id', [
+      'name',
+      'description',
+      'variant_group_name',
+    ]);
+    const variantText = published('product_variant_translations', 'variant_id');
+    const groupText = published('modifier_group_translations', 'addon_group_id', [
+      'name',
+      'description',
+    ]);
+    const addonText = published('modifier_option_translations', 'addon_id');
     const categories = db
       .prepare(`
       SELECT id, name, slug, description, parent_id, sort_order, color, icon
       FROM categories WHERE is_active = 1 AND deleted_at IS NULL ORDER BY sort_order, name
     `)
       .all()
-      .map((row) => ({ ...row, is_active: true }));
+      .map((row) => ({ ...row, is_active: true, translations: categoryText.get(row.id) }));
     const variants = db.prepare(`
-      SELECT name, sort_order AS sortOrder FROM product_variants
+      SELECT id, name, sort_order AS sortOrder FROM product_variants
       WHERE product_id = ? AND is_active = 1 ORDER BY sort_order, name, id
     `);
     const products = db
       .prepare(`
-      SELECT id, name, category_id AS categoryId, image_url, tags FROM products
+      SELECT id, name, description, variant_group_name, category_id AS categoryId, image_url, tags FROM products
       WHERE is_active = 1 AND deleted_at IS NULL ORDER BY sort_order, name
     `)
       .all()
@@ -67,7 +100,24 @@ function exportPresentation() {
           ...product,
           image,
           tags: tags ? JSON.parse(tags) : [],
-          variants: variants.all(product.id),
+          translations: productText.get(product.id),
+          variants: variants
+            .all(product.id)
+            .map((variant) => ({ ...variant, translations: variantText.get(variant.id) })),
+          addonGroups: db
+            .prepare(`SELECT id, name FROM addon_groups WHERE is_active = 1 AND id IN (
+            SELECT addon_group_id FROM addon_group_product WHERE product_id = ?
+            UNION SELECT addon_group_id FROM category_addon_groups WHERE category_id = ?
+          )`)
+            .all(product.id, product.categoryId)
+            .map((group) => ({
+              name: group.name,
+              translations: groupText.get(group.id),
+              options: db
+                .prepare('SELECT id FROM addons WHERE addon_group_id = ? AND is_active = 1')
+                .all(group.id)
+                .map((addon) => ({ id: addon.id, translations: addonText.get(addon.id) })),
+            })),
         };
       });
     // The store's logo and cover, as the POS header shows them.
@@ -104,6 +154,7 @@ function exportPresentation() {
     fs.writeFileSync(
       path.join(out, 'menu-presentation.json'),
       JSON.stringify({
+        baseLocale,
         categories,
         products,
         popular,

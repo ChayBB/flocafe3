@@ -39,7 +39,8 @@ import { getLandingPage } from '@/components/layout/AuthGuard';
 import api from '@/lib/api';
 import { STORE_BRANDING_CHANGED } from '@/components/settings/StoreBrandingCard';
 import { useConfirm } from '@/hooks/use-confirm';
-import { useThemeModeToggle } from '@/hooks/useThemeModeToggle';
+import { useThemeMode } from '@/store/theme';
+import { ThemeSettingsDialog } from '@/components/layout/ThemeSettingsDialog';
 import type { PermissionId } from '@shared/permissions';
 import { tenantCan } from '@/lib/permissions';
 import { AccountCredentialsDialog } from '@/components/auth/AccountCredentialsDialog';
@@ -199,11 +200,12 @@ export default function AppSidebar() {
     cloudNeedsAttention;
   const settingsAttentionDescId = useId();
   const [credentialsOpen, setCredentialsOpen] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
   };
   const tSettings = useTranslations('settings');
-  const { mode: themeMode, cycle: cycleThemeMode } = useThemeModeToggle();
+  const themeMode = useThemeMode((state) => state.mode);
   const themeModeIcon = themeMode === 'light' ? Sun : themeMode === 'dark' ? Moon : Monitor;
   const themeModeLabel =
     themeMode === 'light'
@@ -364,7 +366,7 @@ export default function AppSidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton
               data-testid="sidebar-theme-toggle"
-              onClick={cycleThemeMode}
+              onClick={() => setThemeOpen(true)}
               tooltip={`${tSettings('themeTitle')}: ${themeModeLabel}`}
               className="h-auto min-h-8 py-1.5 whitespace-normal"
             >
@@ -447,6 +449,11 @@ export default function AppSidebar() {
       </SidebarFooter>
       <SidebarRail />
       {ConfirmDialog}
+      <ThemeSettingsDialog
+        open={themeOpen}
+        onOpenChange={setThemeOpen}
+        canManageSettings={tenantCan(currentTenant, 'settings.manage')}
+      />
       <AccountCredentialsDialog
         open={credentialsOpen}
         onOpenChange={setCredentialsOpen}

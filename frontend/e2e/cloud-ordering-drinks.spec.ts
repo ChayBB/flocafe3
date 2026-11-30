@@ -92,7 +92,39 @@ test('the drinks chip lists every drink and no category chip repeats a quick fil
           scroll_percent: 87,
         });
       case '/api/v1/table-session/orders':
-        return json({ orders: [], bill: null });
+        return json({
+          orders: [
+            {
+              id: 'sent-order',
+              status: 'created',
+              pos_order_number: 'ORD-FIXTURE',
+              items: [
+                {
+                  name: 'ข้าวผัด หมู/กุ้ง/ไก่ – ไก่',
+                  has_variant: true,
+                  quantity: 1,
+                  note: 'ไก่ | ไม่เผ็ด',
+                  addons: [],
+                },
+                {
+                  name: 'ข้าวต้ม หมู/กุ้ง – จานเล็ก',
+                  has_variant: true,
+                  quantity: 1,
+                  note: 'จานเล็ก กุ้ง',
+                  addons: [{ name: 'กุ้ง', quantity: 1 }],
+                },
+                {
+                  name: 'ชา – สูตรร้าน',
+                  has_variant: false,
+                  quantity: 1,
+                  note: '',
+                  addons: [],
+                },
+              ],
+            },
+          ],
+          bill: null,
+        });
       default:
         return route.fulfill({ status: 404, body: '' });
     }
@@ -119,4 +151,86 @@ test('the drinks chip lists every drink and no category chip repeats a quick fil
   for (const name of drinks) await expect(cards.filter({ hasText: name })).toHaveCount(1);
   await expect(cards.first()).toContainText('น้ำแข็ง');
   await expect(cards.filter({ hasText: 'ข้าวผัด' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'ใบสั่งปัจจุบัน', exact: true }).click();
+  const ticket = page.getByRole('dialog');
+  await expect(ticket.getByText('ข้าวผัดไก่', { exact: true })).toBeVisible();
+  await expect(ticket.getByText('ข้าวต้มกุ้ง (จานเล็ก)', { exact: true })).toBeVisible();
+  await expect(ticket.getByText('ชา – สูตรร้าน', { exact: true })).toBeVisible();
+  await expect(ticket.getByText('ไม่เผ็ด', { exact: true })).toBeVisible();
+  await expect(ticket.getByText('จานเล็ก กุ้ง', { exact: true })).toHaveCount(0);
+});
+
+test('Cloud customer menu and option names follow the selected language', async ({
+  page,
+}, testInfo) => {
+  const englishSnapshot = {
+    baseLocale: 'th',
+    popular: [],
+    categories: [{ ...presentation.categories[0], translations: { en: { name: 'Food' } } }],
+    products: [
+      {
+        id: 'p-rice',
+        name: 'ข้าว',
+        categoryId: 'food',
+        tags: [],
+        translations: { en: { name: 'Rice', variant_group_name: 'Size' } },
+        variant_group_name: 'ขนาด',
+        variants: [{ name: 'ใหญ่', sortOrder: 0, translations: { en: { name: 'Large' } } }],
+        addonGroups: [
+          {
+            name: 'เพิ่ม',
+            translations: { en: { name: 'Extras' } },
+            options: [{ id: 'egg', translations: { en: { name: 'Egg' } } }],
+          },
+        ],
+      },
+    ],
+  };
+  await page.route('**/menu-presentation.json', (route) =>
+    route.fulfill({ json: englishSnapshot }),
+  );
+  await page.route(`${origin}/api/v1/**`, async (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case '/api/v1/table-qr/session':
+        return route.fulfill({ json: { table_token: TOKEN } });
+      case '/api/v1/menu':
+        return route.fulfill({
+          json: {
+            items: [
+              {
+                id: items[0].id,
+                name: 'ข้าว – ใหญ่',
+                category: presentation.categories[0].name,
+                price_satang: 7000,
+                addon_groups: [
+                  {
+                    name: 'เพิ่ม',
+                    min: 0,
+                    max: 1,
+                    multiple: false,
+                    options: [{ id: 'egg', name: 'ไข่', price_satang: 1000 }],
+                  },
+                ],
+              },
+            ],
+            menu_revision: TABLE,
+          },
+        });
+      case '/api/v1/table-session/orders':
+        return route.fulfill({ json: { orders: [], bill: null } });
+      default:
+        return route.fulfill({ status: 404, body: '' });
+    }
+  });
+  await page.goto(`${origin}/#table=${TABLE}`);
+  const card = page.getByTestId('pos-product-card');
+  await expect(card).toContainText('ข้าว');
+  await page.getByTestId('server-app-language-button').click();
+  await expect(card).toContainText('Rice');
+  await card.click();
+  await expect(page.getByRole('radio', { name: 'Large ฿70.00' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Extras', exact: true })).toBeVisible();
+  await expect(page.getByText('Egg', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('cloud-english-options.png') });
 });

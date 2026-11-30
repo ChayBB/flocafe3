@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 
 import { GUEST_USER_ID } from '../../shared/guest-user';
 import { variantItemName } from '../../shared/item-line';
+import { canonicalMenuLocale } from '../../shared/menu-translations';
 import { parseVariantSelection } from '../printers/formatting-helpers';
 
 export { GUEST_USER_ID };
@@ -47,6 +48,7 @@ const MAX_LINE_NOTE = 200;
 export const MAX_ORDER_NOTE = 300;
 
 export interface GuestOrderItem {
+  customer_menu_locale?: string | null;
   product_id: string;
   variant_id: string | null;
   quantity: number;
@@ -152,6 +154,7 @@ export function sanitizeGuestOrderItems(db: Database.Database, raw: unknown): Gu
     if (note === false) return { ok: false, error: 'The item note is too long' };
 
     items.push({
+      customer_menu_locale: canonicalMenuLocale(line.customer_menu_locale),
       product_id: line.product_id,
       variant_id: variantId,
       quantity: quantity as number,

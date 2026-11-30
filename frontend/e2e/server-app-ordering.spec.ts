@@ -877,7 +877,11 @@ test.describe('Server App tableside ordering', () => {
     await sendOnTableAButton.dispatchEvent('click');
     expect(postPaths).toHaveLength(2);
 
-    // Selecting Table A again retries its order lookup and switches the action to append ("Add to order").
+    await page.getByTestId('server-app-history-button').click();
+    const history = page.getByTestId('server-app-ordered-items');
+    await expect(history.getByText('Could not load Server App data')).toBeVisible();
+    await expect(history.getByText('Nothing sent to the kitchen yet')).toHaveCount(0);
+
     const recoveredTableALookup = page.waitForResponse(
       (res) =>
         res.request().method() === 'GET' &&
@@ -885,8 +889,11 @@ test.describe('Server App tableside ordering', () => {
         res.url().includes(`table_id=${tableA.id}`) &&
         res.ok(),
     );
-    await pickTable(page, tableAName);
+    await history.getByRole('button', { name: 'Retry', exact: true }).click();
     await recoveredTableALookup;
+    const coffee = history.getByTestId('server-app-ordered-item').filter({ hasText: 'E2E Coffee' });
+    await expect(coffee).toContainText('x 2');
+    await history.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Add to order' }).first()).toBeEnabled();
 
     const ordersBRes = await page.request.get(`${E2E_BASE_URL}/api/orders`, {
@@ -1101,6 +1108,12 @@ test.describe('Server App tableside ordering', () => {
 });
 
 test('Server App locks locally on configured inactivity even if logout fails', async ({ page }) => {
+  const clientErrors: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/client-errors') {
+      clientErrors.push(request.postDataJSON().message);
+    }
+  });
   await page.clock.install();
   await page.route('**/api/settings/auto_lock_minutes', (route) =>
     route.fulfill({ json: { setting: { value: '1' } } }),
@@ -1112,7 +1125,9 @@ test('Server App locks locally on configured inactivity even if logout fails', a
   });
   const serverToken = getE2eToken('e2e-server', 'server@flo.local', 'server');
   await openServerApp(page, serverToken);
-  await expect(page.getByTestId('pos-product-grid')).toBeVisible();
+  await expect(
+    page.getByTestId('pos-product-grid').getByText('E2E Coffee', { exact: true }),
+  ).toBeVisible();
   await page.clock.fastForward('00:59');
   await page.keyboard.press('Shift');
   await page.clock.fastForward('00:59');
@@ -1121,4 +1136,5 @@ test('Server App locks locally on configured inactivity even if logout fails', a
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
   expect(await page.evaluate((key) => localStorage.getItem(key), TOKEN_KEY)).toBeNull();
   await expect.poll(() => logoutAttempts).toBe(1);
+  expect(clientErrors).not.toContain('Could not load Server App data');
 });

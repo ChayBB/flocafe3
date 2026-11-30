@@ -3,6 +3,10 @@ export interface QuantitySearchResult {
   query: string;
 }
 
+export function matchesProductSearch(name: string, query: string): boolean {
+  return name.toLowerCase().includes(query.toLowerCase());
+}
+
 /**
  * Parses search strings with quantity multiplier prefixes like "3*latte", "3*", or "5xcroissant".
  * Trailing "*" permits an empty query so the POS grid stays unfiltered mid-keystroke; "x"/"X" requires a non-empty query.

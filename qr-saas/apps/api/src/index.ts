@@ -255,7 +255,7 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
   if(!scope)return secret ? err(401,'invalid session') : err(404,'table not found');
   await enterTenant(tx,{tenantId:scope.tenant_id,branchId:scope.branch_id});
   const [branch]=await tx`SELECT menu_revision,guest_scroll_percent,store_logo,store_cover,branding_updated_at,bestseller_badge,smart_menu FROM branches WHERE tenant_id=${scope.tenant_id} AND id=${scope.branch_id} FOR SHARE`;
-  const items=await tx`SELECT id,name,price_satang,price_unit,category,addon_groups,image,bestseller_rank,smart_badge FROM menu_items WHERE tenant_id=${scope.tenant_id} AND branch_id=${scope.branch_id} AND available=true ORDER BY category,name,id`;
+  const items=await tx`SELECT id,external_id,pos_product_id,pos_variant_id,name,price_satang,price_unit,category,addon_groups,image,bestseller_rank,smart_badge FROM menu_items WHERE tenant_id=${scope.tenant_id} AND branch_id=${scope.branch_id} AND available=true ORDER BY category,name,id`;
   return Response.json({items,menu_revision:branch?.menu_revision??null,scroll_percent:branch?.guest_scroll_percent??null,branding:branch?.branding_updated_at?{logo:branch.store_logo,cover:branch.store_cover}:null,bestseller_badge:branch?.bestseller_badge??null,smart_menu:branch?.smart_menu??null},{headers:{'Cache-Control':'no-store'}});
  });
 })
@@ -312,11 +312,11 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
    const [order]=await tx`INSERT INTO orders(tenant_id,branch_id,table_session_id,total_satang,note) VALUES (${session.tenant_id},${session.branch_id},${session.id},${total},${body.note?.trim()??''}) RETURNING id`;
    for(const x of lines)await tx`INSERT INTO order_items(order_id,menu_item_id,name_snapshot,unit_price_satang,quantity,line_total_satang,note,addons_snapshot,recommendation_id) VALUES (${order.id},${x.menu_item_id},${x.name},${x.unit},${x.quantity},${x.line},${x.note??''},${tx.json(x.addons)},${x.recommendation_id??null})`;
    await tx`INSERT INTO idempotency_records(tenant_id,branch_id,key,request_hash,order_id) VALUES (${session.tenant_id},${session.branch_id},${key},${hash},${order.id})`;
-   await tx`INSERT INTO outbox_events(tenant_id,branch_id,kind,payload) VALUES (${session.tenant_id},${session.branch_id},'order.created',${tx.json({version:1,order_id:order.id,cloud_table_id:session.table_id,menu_revision:branch?.menu_revision??null})})`;
+   await tx`INSERT INTO outbox_events(tenant_id,branch_id,kind,payload) VALUES (${session.tenant_id},${session.branch_id},'order.created',${tx.json({version:1,order_id:order.id,cloud_table_id:session.table_id,menu_revision:branch?.menu_revision??null,menu_locale:body.menu_locale??null})})`;
    return {order_id:order.id,total_satang:total,status:'created',replayed:false};
  });
  }catch(e){console.error(e);return err(500,'order creation failed');}
-},{body:t.Object({menu_revision:t.Optional(t.String({format:'uuid'})),note:t.Optional(t.String({maxLength:200})),items:t.Array(t.Object({menu_item_id:t.String({format:'uuid'}),quantity:t.Integer({minimum:1,maximum:50}),note:t.Optional(t.String({maxLength:160})),addons:t.Optional(t.Array(AddonSelection,{maxItems:20})),recommendation_id:t.Optional(t.String({pattern:'^[A-Za-z0-9_-]{8,64}$'}))}),{minItems:1,maxItems:30})})})
+},{body:t.Object({menu_locale:t.Optional(t.String({maxLength:35,pattern:'^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$'})),menu_revision:t.Optional(t.String({format:'uuid'})),note:t.Optional(t.String({maxLength:200})),items:t.Array(t.Object({menu_item_id:t.String({format:'uuid'}),quantity:t.Integer({minimum:1,maximum:50}),note:t.Optional(t.String({maxLength:160})),addons:t.Optional(t.Array(AddonSelection,{maxItems:20})),recommendation_id:t.Optional(t.String({pattern:'^[A-Za-z0-9_-]{8,64}$'}))}),{minItems:1,maxItems:30})})})
 .get('/api/v1/table-session/orders',async({request})=>{
  const secret=bearer(request);if(!secret)return err(401,'missing session');
  const [session]=await sql`SELECT tenant_id,branch_id,table_id,qr_generation,id FROM table_sessions WHERE token_hash=${sha256(secret)} AND expires_at>now() AND revoked_at IS NULL`;
@@ -326,8 +326,10 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
    (SELECT cd.pos_order_number FROM outbox_events e JOIN connector_deliveries cd ON cd.event_id=e.id
      WHERE e.tenant_id=o.tenant_id AND e.branch_id=o.branch_id AND e.kind='order.created' AND e.payload->>'order_id'=o.id::text LIMIT 1) AS pos_order_number,
    coalesce((SELECT jsonb_agg(jsonb_build_object('name',i.name_snapshot,'quantity',i.quantity,'note',i.note,'status',i.kitchen_status,'total_satang',i.line_total_satang,
+     'has_variant',m.pos_variant_id IS NOT NULL,
      'addons',(SELECT coalesce(jsonb_agg(jsonb_build_object('name',a->>'name','quantity',(a->>'quantity')::int)),'[]'::jsonb) FROM jsonb_array_elements(i.addons_snapshot) a)
-   ) ORDER BY i.id) FROM order_items i WHERE i.order_id=o.id),'[]'::jsonb) AS items
+   ) ORDER BY i.id) FROM order_items i JOIN menu_items m ON m.id=i.menu_item_id
+     AND m.tenant_id=o.tenant_id AND m.branch_id=o.branch_id WHERE i.order_id=o.id),'[]'::jsonb) AS items
    FROM orders o JOIN table_sessions s ON s.id=o.table_session_id AND (s.tenant_id,s.branch_id)=(o.tenant_id,o.branch_id)
    JOIN dining_tables d ON (d.id,d.tenant_id,d.branch_id)=(s.table_id,s.tenant_id,s.branch_id)
    WHERE o.tenant_id=${session.tenant_id} AND o.branch_id=${session.branch_id} AND s.table_id=${session.table_id}

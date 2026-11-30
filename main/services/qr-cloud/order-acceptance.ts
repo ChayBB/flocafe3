@@ -171,6 +171,7 @@ function resolveCloudOrder(raw: unknown, expectedId: unknown, db: ReturnType<typ
     db,
     lines.map((line) => ({
       product_id: line.product?.id,
+      customer_menu_locale: order.menu_locale,
       variant_id: line.variant_id,
       quantity: line.quantity,
       addons: line.addons,

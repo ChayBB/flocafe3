@@ -1,3 +1,7 @@
+import {
+  stripTranslatedVariantNotes,
+  translateOrderMenuItems,
+} from '../services/menu-translations';
 import { rejectBillWhileWeightPending } from '../lib/weight-pending';
 import { createHash, randomUUID } from 'crypto';
 import { Router, Request, Response } from 'express';
@@ -547,7 +551,10 @@ export function getOrderWithItems(
     ...order,
     items: sortBillItems(
       db,
-      attachEffectiveAddons(db, childScopedItems.map(parseItemJson)),
+      stripTranslatedVariantNotes(
+        db,
+        attachEffectiveAddons(db, childScopedItems.map(parseItemJson)),
+      ),
       table?.kitchen_station_id,
     ),
     ...(table ? { table: { name: table.number } } : {}),
@@ -645,6 +652,13 @@ router.get('/:id', requirePermission('bills.read'), (req: Request, res: Response
     }
 
     const order = getOrderWithItems(db, (bill as any).order_id, Number((bill as any).id));
+    let menuTranslationMissing = false;
+    if (order && req.query.menu_language === 'en') {
+      const translated = translateOrderMenuItems(db, order.items || [], 'en');
+      order.items = translated.items;
+      menuTranslationMissing = translated.missing;
+    }
+
     const customer = (bill as any).customer_id
       ? db.prepare('SELECT * FROM customers WHERE id = ?').get((bill as any).customer_id)
       : null;
@@ -652,6 +666,7 @@ router.get('/:id', requirePermission('bills.read'), (req: Request, res: Response
     res.json({
       bill: {
         ...bill,
+        menu_translation_missing: menuTranslationMissing,
         order,
         customer,
         payment_method_correction: paymentMethodCorrectionEligibility(

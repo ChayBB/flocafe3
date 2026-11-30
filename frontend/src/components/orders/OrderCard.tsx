@@ -33,7 +33,6 @@ import {
   Trash2,
   Lock,
   XCircle,
-  Download,
   Loader2,
   Pencil,
   UserCog,
@@ -178,7 +177,7 @@ interface OrderCardProps {
   onSelectCustomer?: (orderId: number, customerId: string) => void;
   onCreateCustomer?: (orderId: number, search: string) => void;
   onCreateNewOrderForCustomer: (order: Order) => void;
-  onDownloadPrintPreview?: (billId: number) => void;
+  onPrintEnglish?: (billId: number) => void;
   canEditItems?: boolean;
   onEditItem?: (order: Order, item: OrderItem) => void;
   onWeighItem?: (order: Order, item: OrderItem) => void;
@@ -224,7 +223,7 @@ export function OrderCard({
   onSelectCustomer,
   onCreateCustomer,
   onCreateNewOrderForCustomer,
-  onDownloadPrintPreview,
+  onPrintEnglish,
   canEditItems = false,
   onEditItem,
   onWeighItem,
@@ -445,10 +444,13 @@ export function OrderCard({
                   </DropdownMenuItem>
                 )}
 
-                {bill && !awaitingWeight && onDownloadPrintPreview && (
-                  <DropdownMenuItem onClick={() => onDownloadPrintPreview(bill.id)}>
-                    <Download size={14} className="me-2" />
-                    {tOrders('downloadPrintPreview')}
+                {bill && !awaitingWeight && onPrintEnglish && (
+                  <DropdownMenuItem
+                    data-testid="print-bill-english"
+                    onClick={() => onPrintEnglish(bill.id)}
+                  >
+                    <Printer size={14} className="me-2" />
+                    {tOrders('printEnglish')}
                   </DropdownMenuItem>
                 )}
 

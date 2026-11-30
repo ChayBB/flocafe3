@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/drawer';
 import type { Product } from '@/lib/types';
 import { Ltr } from '@/components/layout/Ltr';
+import { FONT_SCALE_MIN, FONT_SCALE_MAX, FONT_SCALE_STEP } from '@/lib/font-scale';
 
 const SEARCH_RESULTS = 20;
 
@@ -28,6 +29,8 @@ export function QuickOrderPinsDrawer({
   onChange,
   onReset,
   onSaveForStore,
+  fontScale,
+  onFontScale,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -41,8 +44,13 @@ export function QuickOrderPinsDrawer({
   onChange: (ids: string[]) => void;
   onReset: () => void;
   onSaveForStore: () => void;
+  fontScale: number;
+  onFontScale: (scale: number) => void;
 }) {
   const t = useTranslations('serverApp');
+  const kds = useTranslations('kds');
+  const profile = useTranslations('staffProfile');
+  const [sizeOpen, setSizeOpen] = useState(false);
   const [query, setQuery] = useState('');
   const ids = pins.map((product) => product.id);
   const matches = useMemo(() => {
@@ -72,6 +80,50 @@ export function QuickOrderPinsDrawer({
             {t('quickOrderPinsCount', { count: ids.length, max: maxPins })}
           </DrawerDescription>
         </DrawerHeader>
+        <div className="shrink-0 px-4 pb-3">
+          <button
+            type="button"
+            data-testid="quick-order-size-toggle"
+            aria-label={profile('fontSize')}
+            aria-expanded={sizeOpen}
+            onClick={() => setSizeOpen(!sizeOpen)}
+            className="flex h-10 items-center gap-1 rounded-lg bg-muted px-3 font-semibold"
+          >
+            <span className="text-xs">A</span>
+            <span className="text-xl">A</span>
+          </button>
+          {sizeOpen && (
+            <div
+              role="group"
+              aria-label={profile('fontSize')}
+              className="mt-2 flex items-center gap-3"
+            >
+              <button
+                type="button"
+                data-testid="quick-order-size-smaller"
+                aria-label={kds('fontSizeSmaller')}
+                disabled={fontScale <= FONT_SCALE_MIN}
+                onClick={() => onFontScale(fontScale - FONT_SCALE_STEP)}
+                className="size-10 rounded-lg bg-muted text-xl disabled:opacity-40"
+              >
+                −
+              </button>
+              <span aria-live="polite" className="tabular-nums">
+                {fontScale}%
+              </span>
+              <button
+                type="button"
+                data-testid="quick-order-size-larger"
+                aria-label={kds('fontSizeLarger')}
+                disabled={fontScale >= FONT_SCALE_MAX}
+                onClick={() => onFontScale(fontScale + FONT_SCALE_STEP)}
+                className="size-10 rounded-lg bg-muted text-xl disabled:opacity-40"
+              >
+                +
+              </button>
+            </div>
+          )}
+        </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <label className="relative mb-3 block">
             <Search

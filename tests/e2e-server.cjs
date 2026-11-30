@@ -20,7 +20,11 @@ if (new Set(services.map(({ port }) => port)).size !== services.length) {
   throw new Error('E2E Main API, KDS, and Server App require distinct ports');
 }
 
-const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flo-e2e-'));
+const qaBoundary =
+  process.env.FLO_QA_MODE === '1' ? require('../qa/scripts/container-boundary.cjs') : null;
+const testDir = qaBoundary
+  ? qaBoundary.prepareRuntime()
+  : fs.mkdtempSync(path.join(os.tmpdir(), 'flo-e2e-'));
 
 process.env.E2E_TASK_LOCAL_PORTS = '1';
 process.env.PORT = String(services[0].port);
@@ -391,6 +395,7 @@ async function stop(exitCode = 0) {
       seedUser('e2e-manager', 'manager@flo.local', 'manager');
       seedUser('e2e-server', 'server@flo.local', 'server');
       seedPosFixture();
+      qaBoundary?.seed(getDatabase(), now());
     },
     startServer,
     startKdsServer,

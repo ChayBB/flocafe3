@@ -2663,6 +2663,94 @@ async function main() {
       400,
       'MAX_CSV_BYTES bound still rejects oversized CSV even with leading BOM',
     );
+    const defaultTaxExport = await fetchText(baseUrl, '/api/menu/csv/export/products', authHeader);
+    const defaultTaxHeader = defaultTaxExport
+      .replace(/^\uFEFF/, '')
+      .split('\n')[0]
+      .split(',');
+    assertOrThrow(
+      !defaultTaxHeader.includes('tax_category') && !defaultTaxHeader.includes('tax_behavior'),
+      'default product export omits both tax columns',
+    );
+    const explicitTaxExport = await fetchText(
+      baseUrl,
+      '/api/menu/csv/export/products?include_tax=true',
+      authHeader,
+    );
+    const explicitTaxHeader = explicitTaxExport
+      .replace(/^\uFEFF/, '')
+      .split('\n')[0]
+      .split(',');
+    assertOrThrow(
+      explicitTaxHeader.includes('tax_category') && explicitTaxHeader.includes('tax_behavior'),
+      'opt-in export includes both tax columns',
+    );
+    db.prepare(
+      "UPDATE products SET tax_category_id = 'standard', tax_behavior = 'exclusive' WHERE id = ?",
+    ).run(existingProdId);
+    const noTaxColumnsImport = await api(baseUrl, '/api/menu/csv/import/products', {
+      method: 'POST',
+      headers: authHeader,
+      body: {
+        csv: `id,name,price\n${existingProdId},Existing tax preserved,15\nforeign-tax-free,Branch transfer product,25`,
+      },
+    });
+    assertEqualOrThrow(
+      noTaxColumnsImport.data.updated,
+      1,
+      'tax-free schema updates existing product',
+    );
+    assertEqualOrThrow(noTaxColumnsImport.data.created, 1, 'tax-free schema creates new product');
+    assertEqualOrThrow(
+      noTaxColumnsImport.data.created_without_tax_category,
+      1,
+      'only new unassigned products counted',
+    );
+    const preservedTax = db
+      .prepare('SELECT tax_category_id, tax_behavior FROM products WHERE id = ?')
+      .get(existingProdId);
+    assertEqualOrThrow(
+      preservedTax.tax_category_id,
+      'standard',
+      'omitted tax category preserves existing category',
+    );
+    assertEqualOrThrow(
+      preservedTax.tax_behavior,
+      'exclusive',
+      'omitted tax behavior preserves existing behavior',
+    );
+    const newTax = db
+      .prepare(
+        "SELECT tax_category_id, tax_behavior FROM products WHERE name = 'Branch transfer product'",
+      )
+      .get();
+    assertEqualOrThrow(
+      newTax.tax_category_id,
+      null,
+      'new product leaves destination tax category unassigned',
+    );
+    assertEqualOrThrow(
+      newTax.tax_behavior,
+      'country_default',
+      'new product retains normal destination default behavior',
+    );
+    const strictTaxImport = await api(baseUrl, '/api/menu/csv/import/products', {
+      method: 'POST',
+      headers: authHeader,
+      body: {
+        csv: 'name,price,tax_category,tax_behavior\nStrict tax transfer,25,standard,country_default',
+      },
+    });
+    assertEqualOrThrow(
+      strictTaxImport.data.failed,
+      1,
+      'explicit tax assignment still requires configured destination rules',
+    );
+    assertEqualOrThrow(
+      strictTaxImport.data.created_without_tax_category,
+      0,
+      'rejected rows are not counted as unassigned creations',
+    );
   } finally {
     server.close();
     closeDatabase();

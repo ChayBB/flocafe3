@@ -2,11 +2,23 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { LoaderCircle, Trash2 } from 'lucide-react';
+import {
+  Bell,
+  Flame,
+  Layers,
+  LoaderCircle,
+  Sparkles,
+  Star,
+  Tag,
+  ThumbsUp,
+  Trash2,
+  TrendingUp,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Toggle } from '@/components/settings/Toggle';
 import { useAuthStore } from '@/store/auth';
 import { tenantCan } from '@/lib/permissions';
@@ -76,6 +88,20 @@ type SwitchKey =
   | 'experiment';
 type SectionKey = 'badgesSection' | 'upsellSection' | 'fbtSection' | 'experimentSection';
 
+const MENU_TABS = [
+  { title: 'badgesSection', icon: Tag, sections: ['badgesSection'] },
+  { title: 'upsellSection', icon: ThumbsUp, sections: ['upsellSection', 'experimentSection'] },
+  { title: 'fbtSection', icon: Layers, sections: ['fbtSection'] },
+] as const;
+
+const BADGE_ICONS = {
+  trending: Flame,
+  signature: Star,
+  newMenu: Sparkles,
+  limited: Bell,
+  soldOutBadge: Tag,
+};
+
 const SECTIONS: {
   title: SectionKey;
   switches: [SwitchKey, Path][];
@@ -86,8 +112,8 @@ const SECTIONS: {
     switches: [
       ['enabled', 'enabled'],
       ['trending', 'trending.enabled'],
-      ['newMenu', 'newMenu.enabled'],
       ['signature', 'signature.enabled'],
+      ['newMenu', 'newMenu.enabled'],
       ['limited', 'limited.enabled'],
       ['soldOutBadge', 'soldOut.enabled'],
     ],
@@ -119,7 +145,7 @@ const SECTIONS: {
     fields: [
       ['lookbackDays', 'frequentlyBoughtTogether.lookbackDays'],
       ['minimumPairCount', 'frequentlyBoughtTogether.minimumPairCount'],
-      ['minimumSupport', 'frequentlyBoughtTogether.minimumSupport', 0.001],
+      ['minimumSupport', 'frequentlyBoughtTogether.minimumSupport'],
       ['minimumConfidence', 'frequentlyBoughtTogether.minimumConfidence', 0.01],
       ['minimumLift', 'frequentlyBoughtTogether.minimumLift', 0.1],
     ],
@@ -177,7 +203,7 @@ function MultiSelect({
         onChange={(event) =>
           onChange(Array.from(event.target.selectedOptions, (option) => option.value))
         }
-        className="h-24 rounded-md border border-border bg-background p-1 text-sm text-foreground"
+        className="h-24 rounded-md border border-input bg-transparent p-1 text-sm text-foreground"
       >
         {options.map((option) => (
           <option key={option.id} value={option.id}>
@@ -198,6 +224,11 @@ const EMPTY_RULE: Omit<Rule, 'id'> = {
   targets: {},
   channels: null,
 };
+
+function shiftDecimal(value: number | string, places: number): number {
+  const [digits, exponent = '0'] = String(value).toLowerCase().split('e');
+  return Number(`${digits}e${Number(exponent) + places}`);
+}
 
 export function SmartMenuSettingsCard() {
   const t = useTranslations('smartMenu');
@@ -291,7 +322,7 @@ export function SmartMenuSettingsCard() {
 
   if (!saved || !draft) {
     return (
-      <section className="rounded-xl border border-border bg-card p-5 flex justify-center">
+      <section className="flex justify-center bg-card p-4">
         <LoaderCircle className="animate-spin" />
       </section>
     );
@@ -371,64 +402,161 @@ export function SmartMenuSettingsCard() {
 
   return (
     <section
-      className="rounded-xl border border-border bg-card p-5 grid gap-5"
+      className="grid gap-3 bg-card p-4 [&_[data-slot=input]]:h-11 [&_[data-slot=input]]:shadow-none dark:[&_[data-slot=input]]:bg-transparent [&_[data-slot=button]]:shadow-none"
       data-testid="smart-menu-settings"
     >
-      <header className="grid gap-1">
-        <h2 className="text-lg font-semibold">{t('settingsTitle')}</h2>
-        <p className="text-sm text-muted-foreground">{t('settingsDescription')}</p>
-        <p className="text-xs text-muted-foreground">
-          {run
-            ? t('lastRun', {
-                baskets: run.basket_count ?? 0,
-                trending: run.trending_count ?? 0,
-                pairs: run.fbt_count ?? 0,
-              })
-            : t('noRun')}
-        </p>
+      <header className="flex items-start gap-3">
+        <TrendingUp size={20} aria-hidden="true" className="mt-1 shrink-0 text-brand" />
+        <div className="min-w-0 space-y-1">
+          <h2 className="text-xl font-bold">{t('settingsTitle')}</h2>
+          <p className="text-sm text-muted-foreground">{t('settingsDescription')}</p>
+          <p className="text-xs text-muted-foreground">
+            {run
+              ? t('lastRun', {
+                  baskets: run.basket_count ?? 0,
+                  trending: run.trending_count ?? 0,
+                  pairs: run.fbt_count ?? 0,
+                })
+              : t('noRun')}
+          </p>
+        </div>
       </header>
 
-      {SECTIONS.map((section) => (
-        <div key={section.title} className="grid gap-3">
-          <h3 className="text-sm font-semibold">{t(section.title)}</h3>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {section.switches.map(([label, path]) => (
-              <div key={path} className="flex items-center justify-between gap-3 text-sm">
-                <span>{t(label)}</span>
-                <Toggle
-                  label={t(label)}
-                  value={Boolean(read(draft, path))}
-                  disabled={!canManage}
-                  onChange={(value) => setDraft(write(draft, path, value))}
-                />
-              </div>
-            ))}
-          </div>
-          <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 items-start">
-            {section.fields.map(([label, path, step]) => (
-              <label key={path} className={fieldClass}>
-                {t(label)}
-                <Input
-                  type="number"
-                  step={step ?? 1}
-                  value={String(read(draft, path) ?? '')}
-                  disabled={!canManage}
-                  aria-invalid={!checked.ok && checked.field === path}
-                  onChange={(event) =>
-                    setDraft(
-                      write(
-                        draft,
-                        path,
-                        event.target.value === '' ? '' : Number(event.target.value),
-                      ),
-                    )
-                  }
-                />
-              </label>
-            ))}
-          </div>
-        </div>
-      ))}
+      <Tabs defaultValue="badgesSection" className="gap-0">
+        <TabsList
+          variant="line"
+          aria-label={t('settingsTitle')}
+          className="grid w-full grid-cols-3 gap-0 border-b border-border p-0 group-data-[orientation=horizontal]/tabs:h-auto"
+        >
+          {MENU_TABS.map(({ title, icon: Icon }) => (
+            <TabsTrigger
+              key={title}
+              value={title}
+              className="group/sales-tab min-h-12 justify-center! whitespace-normal rounded-none border-0 px-1 text-xs after:hidden focus-visible:outline-none focus-visible:underline focus-visible:underline-offset-4 data-[state=active]:text-brand dark:data-[state=active]:text-brand sm:gap-3 sm:px-3 sm:text-sm"
+              style={{ boxShadow: 'none' }}
+            >
+              <Icon aria-hidden="true" className="size-[18px] sm:size-5" />
+              {t(title)}
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 hidden h-0.5 bg-brand group-data-[state=active]/sales-tab:block"
+              />
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {MENU_TABS.map(({ title, sections }) => (
+          <TabsContent key={title} value={title} className="divide-y divide-border">
+            {SECTIONS.filter((section) => sections.some((key) => key === section.title)).map(
+              (section) => {
+                const [[mainLabel, mainPath], ...switches] = section.switches;
+                return (
+                  <div key={section.title} className="grid gap-3 py-3">
+                    <div className="flex min-h-11 items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-base font-semibold">{t(mainLabel)}</h3>
+                        {section.title === 'badgesSection' && (
+                          <p className="mt-1 text-sm text-muted-foreground">{t('enabledHint')}</p>
+                        )}
+                      </div>
+                      <Toggle
+                        label={t(mainLabel)}
+                        value={Boolean(read(draft, mainPath))}
+                        disabled={!canManage}
+                        onChange={(value) => setDraft(write(draft, mainPath, value))}
+                      />
+                    </div>
+                    {switches.length > 0 && (
+                      <div className="divide-y divide-border border-t border-border">
+                        {switches.map(([label, path]) => {
+                          const Icon = BADGE_ICONS[label as keyof typeof BADGE_ICONS];
+                          return (
+                            <div
+                              key={path}
+                              className="flex min-h-11 items-center gap-3 py-1.5 text-sm"
+                            >
+                              {Icon && (
+                                <Icon
+                                  aria-hidden="true"
+                                  className="size-[18px] shrink-0 text-brand"
+                                />
+                              )}
+                              <span className="min-w-0 flex-1 font-medium">{t(label)}</span>
+                              <Toggle
+                                label={t(label)}
+                                value={Boolean(read(draft, path))}
+                                disabled={!canManage}
+                                onChange={(value) => setDraft(write(draft, path, value))}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 items-start gap-3 border-t border-border pt-3 sm:grid-cols-6">
+                      {section.fields.map(([label, path, step]) => {
+                        const supportPercent = label === 'minimumSupport';
+                        const storedValue = read(draft, path) ?? '';
+                        const value =
+                          supportPercent && storedValue !== ''
+                            ? shiftDecimal(Number(storedValue), 2)
+                            : storedValue;
+                        return (
+                          <label
+                            key={path}
+                            className={`${fieldClass} min-w-0 ${label === 'newMenuDays' || label === 'limitedMaximum' ? 'sm:col-span-3' : 'sm:col-span-2'}`}
+                          >
+                            {t(label)}
+                            <div className="relative">
+                              <Input
+                                type="number"
+                                step={supportPercent ? 'any' : (step ?? 1)}
+                                min={supportPercent ? 0 : undefined}
+                                max={supportPercent ? 100 : undefined}
+                                value={String(value)}
+                                className={supportPercent ? 'pe-9' : undefined}
+                                aria-label={supportPercent ? t(label) : undefined}
+                                aria-describedby={
+                                  supportPercent ? 'smart-menu-support-hint' : undefined
+                                }
+                                disabled={!canManage}
+                                aria-invalid={!checked.ok && checked.field === path}
+                                onChange={(event) =>
+                                  setDraft(
+                                    write(
+                                      draft,
+                                      path,
+                                      event.target.value === ''
+                                        ? ''
+                                        : supportPercent
+                                          ? shiftDecimal(event.target.value, -2)
+                                          : Number(event.target.value),
+                                    ),
+                                  )
+                                }
+                              />
+                              {supportPercent && (
+                                <span
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute inset-y-0 end-3 flex items-center"
+                                >
+                                  %
+                                </span>
+                              )}
+                            </div>
+                            {supportPercent && (
+                              <span id="smart-menu-support-hint">{t('minimumSupportHint')}</span>
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              },
+            )}
+          </TabsContent>
+        ))}
+      </Tabs>
       {!checked.ok && (
         <p className="text-sm text-destructive">{t('invalidField', { field: checked.field })}</p>
       )}
@@ -442,7 +570,7 @@ export function SmartMenuSettingsCard() {
       )}
 
       {report && (
-        <div className="grid gap-2">
+        <div className="grid gap-3 border-t border-border pt-3">
           <h3 className="text-sm font-semibold">{t('reportSection')}</h3>
           <dl className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-sm">
             <div>
@@ -473,19 +601,16 @@ export function SmartMenuSettingsCard() {
         </div>
       )}
 
-      <div className="grid gap-2">
+      <div className="grid gap-3 border-t border-border pt-3">
         <h3 className="text-sm font-semibold">{t('itemsSection')}</h3>
         <Input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={t('searchItems')}
         />
-        <ul className="grid gap-1 max-h-72 overflow-y-auto">
+        <ul className="max-h-72 divide-y divide-border overflow-y-auto">
           {shownProducts.map((product) => (
-            <li
-              key={product.id}
-              className="flex items-center gap-2 rounded-md border border-border px-2 py-1 text-sm"
-            >
+            <li key={product.id} className="flex min-h-11 items-center gap-3 py-1.5 text-sm">
               <span className="min-w-0 flex-1 truncate">{product.name}</span>
               <select
                 aria-label={t('managerBadge')}
@@ -494,7 +619,7 @@ export function SmartMenuSettingsCard() {
                 onChange={(event) =>
                   void updateItem(product, { managerBadge: event.target.value || null })
                 }
-                className="rounded-md border border-border bg-background px-1 py-0.5 text-xs"
+                className="rounded-md border border-input bg-transparent px-1 py-0.5 text-xs"
               >
                 <option value="">{t('managerNone')}</option>
                 <option value="signature">{t('managerSignature')}</option>
@@ -514,11 +639,11 @@ export function SmartMenuSettingsCard() {
         </ul>
       </div>
 
-      <div className="grid gap-2">
+      <div className="grid gap-3 border-t border-border pt-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold">{t('rulesSection')}</h3>
           {canEditMenu && !ruleDraft && (
-            <Button variant="outline" size="sm" onClick={() => setRuleDraft({ ...EMPTY_RULE })}>
+            <Button variant="ghost" size="sm" onClick={() => setRuleDraft({ ...EMPTY_RULE })}>
               {t('newRule')}
             </Button>
           )}
@@ -526,12 +651,9 @@ export function SmartMenuSettingsCard() {
         {!rules.length && !ruleDraft && (
           <p className="text-sm text-muted-foreground">{t('rulesEmpty')}</p>
         )}
-        <ul className="grid gap-1">
+        <ul className="divide-y divide-border">
           {rules.map((rule) => (
-            <li
-              key={rule.id}
-              className="flex items-center gap-2 rounded-md border border-border px-2 py-1 text-sm"
-            >
+            <li key={rule.id} className="flex min-h-11 items-center gap-3 py-1.5 text-sm">
               <button
                 type="button"
                 className="min-w-0 flex-1 truncate text-start"
@@ -548,17 +670,14 @@ export function SmartMenuSettingsCard() {
                   onClick={() => void deleteRule(rule)}
                   className="text-muted-foreground hover:text-destructive"
                 >
-                  <Trash2 size={16} />
+                  <Trash2 size={18} />
                 </button>
               )}
             </li>
           ))}
         </ul>
         {ruleDraft && (
-          <div
-            className="grid gap-3 rounded-lg border border-border p-3"
-            data-testid="upsell-rule-form"
-          >
+          <div className="grid gap-3 border-t border-border pt-3" data-testid="upsell-rule-form">
             <div className="grid gap-3 sm:grid-cols-3 items-start">
               <label className={fieldClass}>
                 {t('ruleName')}
@@ -579,7 +698,7 @@ export function SmartMenuSettingsCard() {
                       targets: {},
                     })
                   }
-                  className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                  className="h-11 rounded-md border border-input bg-transparent px-2 text-sm text-foreground"
                 >
                   {UPSELL_RULE_TYPES.map((type) => (
                     <option key={type} value={type}>
@@ -688,7 +807,7 @@ export function SmartMenuSettingsCard() {
             </div>
             <div className="flex gap-2">
               <Button onClick={() => void saveRule()}>{t('ruleSave')}</Button>
-              <Button variant="outline" onClick={() => setRuleDraft(null)}>
+              <Button variant="ghost" onClick={() => setRuleDraft(null)}>
                 {t('close')}
               </Button>
             </div>

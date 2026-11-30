@@ -23,6 +23,15 @@ for (const screenSize of SCREENS) {
       data: { number: tableName, capacity: 4 },
     });
     expect(table.status()).toBe(201);
+    if (screenSize.phone) {
+      for (let index = 0; index < 12; index++) {
+        const extra = await page.request.post(`${E2E_BASE_URL}/api/tables`, {
+          headers,
+          data: { number: `Spacing ${run} ${index}`, capacity: 4 },
+        });
+        expect(extra.status()).toBe(201);
+      }
+    }
 
     await page.goto(`${E2E_SERVER_APP_BASE_URL}/server-standalone`);
     await page.evaluate(
@@ -55,6 +64,23 @@ for (const screenSize of SCREENS) {
 
     const picker = page.getByTestId('server-app-table-picker');
     await expect(picker).toBeInViewport();
+    if (screenSize.phone) {
+      const lastTable = picker.getByRole('button').last();
+      await lastTable.scrollIntoViewIfNeeded();
+      await expect(lastTable).toBeInViewport({ ratio: 1 });
+      const spacing = await picker.evaluate((element) => {
+        const lastCard = element.querySelector('.grid')?.lastElementChild;
+        const menu = element.nextElementSibling;
+        if (!lastCard || !menu) throw new Error('Missing table card or menu');
+        return {
+          overflow: element.scrollHeight - element.clientHeight,
+          gap: menu.getBoundingClientRect().top - lastCard.getBoundingClientRect().bottom,
+        };
+      });
+      expect(spacing.overflow).toBeLessThanOrEqual(1);
+      expect(spacing.gap).toBeGreaterThanOrEqual(16);
+      await page.screenshot({ path: test.info().outputPath('table-picker-spacing.png') });
+    }
     await picker.getByRole('button', { name: new RegExp(tableName) }).click();
     await expect(page.locator('header')).toContainText(tableName);
 

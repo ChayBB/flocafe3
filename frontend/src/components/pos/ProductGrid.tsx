@@ -14,7 +14,7 @@ import {
 import type { BestsellerBadgeStyle } from '@shared/bestseller';
 import type { SmartBadgeType } from '@shared/smart-menu';
 import { BestsellerBadge, SmartMenuBadge } from './BestsellerBadge';
-import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { SlidersHorizontal } from 'lucide-react';
 import { categoryMenuButton, type CategoryMenuProps } from './CategoryMenuButton';
 import toast from 'react-hot-toast';
 import type { Category, Product, ProductVariant } from '@/lib/types';
@@ -30,7 +30,8 @@ import { fractionalQuantityStep, parseDbTimestamp } from '@/lib/utils';
 import { useFormatCurrency } from '@/hooks/useFormatCurrency';
 import { resolveScannedProduct } from '@/lib/scale-barcode';
 import { subscribeToQuickSearch } from '@/lib/quick-search';
-import { parseQuantitySearch } from '@/lib/quantity-search';
+import { matchesProductSearch, parseQuantitySearch } from '@/lib/quantity-search';
+import { ProductSearchInput } from '@/components/pos/ProductSearchInput';
 import {
   sortCategories,
   sortProducts,
@@ -41,8 +42,8 @@ import CollapsiblePosChoices from './CollapsiblePosChoices';
 import { useDampedFlingScroll } from '@/hooks/useDampedFlingScroll';
 
 const FLAT_TAB =
-  'max-w-56 shrink-0 truncate border-b-2 px-0.5 py-1.5 text-[15px] whitespace-nowrap transition-colors';
-const FLAT_TAB_ACTIVE = 'border-brand font-medium text-foreground';
+  'max-w-56 shrink-0 truncate border-b-2 px-0.5 py-1.5 text-[15px] font-bold whitespace-nowrap transition-colors';
+const FLAT_TAB_ACTIVE = 'border-brand text-foreground';
 const FLAT_TAB_IDLE = 'border-transparent text-muted-foreground';
 
 /** The category chip shared by both category row modes. */
@@ -77,7 +78,7 @@ function CategoryChip({
       onClick={onSelect}
       title={categoryName}
       aria-pressed={isSelected}
-      className={`max-w-56 truncate px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
+      className={`max-w-56 truncate px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-colors ${
         isSelected
           ? colorClasses
             ? `${colorClasses.activeBg} ${colorClasses.activeText}`
@@ -142,7 +143,7 @@ function CategoryRow({
       className={
         flat
           ? `${FLAT_TAB} ${allSelected ? FLAT_TAB_ACTIVE : FLAT_TAB_IDLE}`
-          : `${collapse ? 'min-w-0 truncate ' : ''}px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
+          : `${collapse ? 'min-w-0 truncate ' : ''}px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-colors ${
               allSelected
                 ? 'bg-brand text-white'
                 : 'bg-card text-foreground border border-border hover:bg-muted'
@@ -473,7 +474,6 @@ export default function ProductGrid({
   const { showProductImages: showProductImagesSetting } = usePosSettingsStore();
   const showProductImages = showImages ?? showProductImagesSetting;
   const t = useTranslations('pos');
-  const tCommon = useTranslations('common');
   const validateSelectionQuantity = (product: Product, quantity: number) => {
     if (isValidProductQuantity(product, quantity)) return true;
     toast.error(t('orderQuantityInvalid'));
@@ -561,7 +561,7 @@ export default function ProductGrid({
       filterCategoryId === null ||
       (p.category_id != null && String(p.category_id) === filterCategoryId);
     const matchQuick = !quickFilter || quickFilter.match(p);
-    const matchSearch = !activeQuery || p.name.toLowerCase().includes(activeQuery.toLowerCase());
+    const matchSearch = matchesProductSearch(p.name, activeQuery);
     return matchCat && matchQuick && matchSearch;
   });
   const rankQuick = quickFilter?.rank;
@@ -852,12 +852,12 @@ export default function ProductGrid({
         {!showProductImages && bestsellerBadge}
 
         <h3
-          className={`text-foreground line-clamp-2 leading-snug ${flat ? 'text-[15px] font-normal' : 'font-medium text-sm'}`}
+          className={`text-foreground line-clamp-2 leading-snug ${flat ? 'menu-display-name text-[0.984375rem] font-normal' : 'font-medium text-[0.91875rem]'}`}
         >
-          {product.name}
+          <span className={flat ? 'menu-display-ink' : undefined}>{product.name}</span>
         </h3>
         <div className="flex items-center justify-between mt-1">
-          <p className={flat ? 'text-[15px] text-muted-foreground' : 'text-brand font-bold'}>
+          <p className={flat ? 'text-[0.9375rem] text-muted-foreground' : 'text-brand font-bold'}>
             {priceUnitOf(product) ? (
               <UnitPrice
                 amount={Number(product.price)}
@@ -902,98 +902,54 @@ export default function ProductGrid({
         }
       >
         <div className={`shrink-0 mb-3 ${flat ? 'flex items-center gap-2' : ''}`}>
-          <div
-            className={`relative ${flat ? `shrink-0 pb-1 ${searchCollapsed ? 'w-9' : 'w-40'}` : 'mb-2'}`}
-          >
-            <Search
-              size={searchCollapsed ? 18 : 16}
-              className={`absolute top-1/2 -translate-y-1/2 pointer-events-none ${searchCollapsed ? 'start-2.5 -mt-0.5 text-foreground' : 'start-3 text-muted-foreground'}`}
-            />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onFocus={() => setSearchOpen(true)}
-              onBlur={() => setSearchOpen(false)}
-              onKeyDown={(e) => {
-                if (
-                  e.nativeEvent?.isComposing ||
-                  (e as { isComposing?: boolean }).isComposing ||
-                  e.keyCode === 229
-                ) {
-                  return;
+          <ProductSearchInput
+            inputRef={searchInputRef}
+            value={search}
+            onChange={setSearch}
+            onFocusChange={setSearchOpen}
+            flat={flat}
+            collapsed={searchCollapsed}
+            showShortcut={!flat}
+            placeholder={searchPlaceholder ?? `${t('searchProducts')} [/]`}
+            testId="pos-product-search"
+            onSubmit={() => {
+              if (disabled) return;
+              // Typed or pasted barcode, or multiplier search (e.g. 3*latte)
+              const trimmed = search.trim();
+              if (!trimmed) return;
+              const rawMatch = resolveScannedProduct(trimmed, products);
+              const parsedQty = rawMatch ? null : parseQuantitySearch(trimmed);
+              const targetCode = parsedQty ? parsedQty.query : trimmed;
+              if (!targetCode) return;
+              const quantityToAdd = parsedQty ? parsedQty.quantity : 1;
+              const match = rawMatch ?? resolveScannedProduct(targetCode, products);
+              if (match) {
+                if (match.scaleBarcode) {
+                  const matchedQuantity = match.quantity * quantityToAdd;
+                  if (!validateSelectionQuantity(match.product, matchedQuantity)) return;
+                  onScaledProduct(match.product, matchedQuantity);
+                } else if (match.variant) {
+                  if (!validateSelectionQuantity(match.product, quantityToAdd)) return;
+                  onScannedVariant(match.product, match.variant, quantityToAdd);
+                } else {
+                  if (!validateSelectionQuantity(match.product, quantityToAdd)) return;
+                  onProductClick(match.product, quantityToAdd);
                 }
-                if (e.key === 'Escape' && search) {
-                  e.stopPropagation?.();
-                  setSearch('');
-                  return;
-                }
-                if (e.key !== 'Enter' || disabled) return;
-                // Typed or pasted barcode, or multiplier search (e.g. 3*latte)
-                const trimmed = search.trim();
-                if (!trimmed) return;
-                const rawMatch = resolveScannedProduct(trimmed, products);
-                const parsedQty = rawMatch ? null : parseQuantitySearch(trimmed);
-                const targetCode = parsedQty ? parsedQty.query : trimmed;
-                if (!targetCode) return;
-                const quantityToAdd = parsedQty ? parsedQty.quantity : 1;
-                const match = rawMatch ?? resolveScannedProduct(targetCode, products);
-                if (match) {
-                  if (match.scaleBarcode) {
-                    const matchedQuantity = match.quantity * quantityToAdd;
-                    if (!validateSelectionQuantity(match.product, matchedQuantity)) return;
-                    onScaledProduct(match.product, matchedQuantity);
-                  } else if (match.variant) {
-                    if (!validateSelectionQuantity(match.product, quantityToAdd)) return;
-                    onScannedVariant(match.product, match.variant, quantityToAdd);
-                  } else {
-                    if (!validateSelectionQuantity(match.product, quantityToAdd)) return;
-                    onProductClick(match.product, quantityToAdd);
-                  }
-                  setSearch('');
-                  return;
-                }
+                setSearch('');
+                return;
+              }
 
-                const matchedProduct =
-                  filtered.find((p) => p.name.toLowerCase() === targetCode.toLowerCase()) ||
-                  (filtered.length === 1 ? filtered[0] : null);
+              const matchedProduct =
+                filtered.find((p) => p.name.toLowerCase() === targetCode.toLowerCase()) ||
+                (filtered.length === 1 ? filtered[0] : null);
 
-                if (matchedProduct) {
-                  if (!validateSelectionQuantity(matchedProduct, quantityToAdd)) return;
-                  onProductClick(matchedProduct, quantityToAdd);
-                  setSearch('');
-                }
-              }}
-              placeholder={searchPlaceholder ?? `${t('searchProducts')} [/]`}
-              data-testid="pos-product-search"
-              className={`w-full py-2 border outline-none transition-colors text-sm ${searchCollapsed ? 'px-0' : 'ps-9 pe-8'} ${
-                flat
-                  ? `bg-muted/60 border-transparent rounded-full focus:border-brand/40 ${searchCollapsed ? 'cursor-pointer placeholder:text-transparent' : ''}`
-                  : 'bg-card border-border rounded-xl focus:border-brand'
-              }`}
-            />
-            {search ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch('');
-                  searchInputRef.current?.focus();
-                }}
-                aria-label={tCommon('clear')}
-                data-testid="pos-product-search-clear"
-                className="absolute end-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-              >
-                <X size={14} />
-              </button>
-            ) : (
-              !flat && (
-                <kbd className="hidden sm:inline-flex absolute end-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded border border-border bg-muted text-[10px] font-mono text-muted-foreground pointer-events-none">
-                  /
-                </kbd>
-              )
-            )}
-          </div>
+              if (matchedProduct) {
+                if (!validateSelectionQuantity(matchedProduct, quantityToAdd)) return;
+                onProductClick(matchedProduct, quantityToAdd);
+                setSearch('');
+              }
+            }}
+          />
           {flat && (
             <CategoryMenu
               label={t('categoryMenu')}
@@ -1085,8 +1041,8 @@ export default function ProductGrid({
                 <h2
                   className={
                     flat
-                      ? 'mb-3 text-lg font-medium text-foreground'
-                      : 'mb-2 text-sm font-semibold text-muted-foreground'
+                      ? 'mb-3 text-lg font-bold text-foreground'
+                      : 'mb-2 text-sm font-bold text-muted-foreground'
                   }
                 >
                   {section.name}

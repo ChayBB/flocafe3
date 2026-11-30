@@ -8,17 +8,7 @@ import api, {
 } from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
 import { Button } from '@/components/ui/button';
-import {
-  Trash2,
-  Printer,
-  Percent,
-  Banknote,
-  Search,
-  Plus,
-  Loader2,
-  Download,
-  X,
-} from 'lucide-react';
+import { Trash2, Printer, Percent, Banknote, Search, Plus, Loader2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import PaymentModal from '@/components/pos/PaymentModal';
 import CreateCustomerModal from '@/components/pos/CreateCustomerModal';
@@ -195,8 +185,6 @@ export default function OrdersPage() {
     kotPrintingEnabled,
     setAutoPrintKot,
     setKotPrintingEnabled,
-    printerUseUnicode,
-    printerArabicShaping,
   } = usePosSettingsStore();
   const tOrders = useTranslations('orders');
   const tPos = useTranslations('pos');
@@ -1324,7 +1312,11 @@ export default function OrdersPage() {
     }
   };
 
-  const handlePrint = async (billId: number, knownOrder?: Order): Promise<boolean> => {
+  const handlePrint = async (
+    billId: number,
+    knownOrder?: Order,
+    english = false,
+  ): Promise<boolean> => {
     let printed = false;
     const isReprint = (printHistory[billId]?.length ?? 0) > 0;
     const tenantIdAtStart = currentTenant?.id ?? null;
@@ -1336,7 +1328,9 @@ export default function OrdersPage() {
     if (!isOriginCurrent()) return false;
     setPrintingBillId(billId);
     try {
-      const { data } = await api.get<{ bill: Bill }>(`/bills/${billId}`);
+      const { data } = await api.get<{ bill: Bill & { menu_translation_missing?: boolean } }>(
+        `/bills/${billId}${english ? '?menu_language=en' : ''}`,
+      );
       if (!isOriginCurrent()) return false;
       const fallbackOrder =
         knownOrder ??
@@ -1366,11 +1360,13 @@ export default function OrdersPage() {
           number_digits: currentTenant?.number_digits,
           calendar: currentTenant?.calendar,
         },
-        { isReprint },
+        { isReprint, ...(english ? { languages: ['en'] as const } : {}) },
       );
       if (!isOriginCurrent()) return false;
       toast.success(isReprint ? tOrders('printReceiptReprint') : tOrders('printReceipt'));
       showPrintWarningsToast(printWarnings);
+      if (english && data.bill.menu_translation_missing)
+        toast(tOrders('englishTranslationMissing'));
       printed = true;
       // Only a bill that actually printed waits for the cashier to confirm the payment.
       if (needsBillPrintBeforePayment(order)) {
@@ -1490,31 +1486,10 @@ export default function OrdersPage() {
     }
   };
 
-  const handleDownloadPrintPreview = async (billId: number) => {
+  const handlePrintEnglish = async (billId: number) => {
     setPreviewingBillId(billId);
     try {
-      const isReprint = (printHistory[billId]?.length ?? 0) > 0;
-      const { data } = await api.post<{
-        columns: number;
-        printer: { name: string };
-        text: string;
-      }>('/printers/print-bill', {
-        billId,
-        useUnicode: printerUseUnicode,
-        arabicShaping: printerArabicShaping,
-        isReprint,
-        preview: true,
-      });
-      const contents = `Printer: ${data.printer.name}\nColumns: ${data.columns}\n\n${data.text}\n`;
-      const url = URL.createObjectURL(new Blob([contents], { type: 'text/plain;charset=utf-8' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `receipt-${billId}-${data.columns}cols.txt`;
-      link.click();
-      URL.revokeObjectURL(url);
-      toast.success(tOrders('printPreviewDownloaded'));
-    } catch {
-      toast.error(tOrders('printPreviewFailed'));
+      await handlePrint(billId, undefined, true);
     } finally {
       setPreviewingBillId(null);
     }
@@ -2357,7 +2332,7 @@ export default function OrdersPage() {
               onSelectCustomer={handleLinkCustomer}
               onCreateCustomer={openCustomerRegistration}
               onCreateNewOrderForCustomer={handleCreateNewOrderForCustomer}
-              onDownloadPrintPreview={handleDownloadPrintPreview}
+              onPrintEnglish={handlePrintEnglish}
               onDeleteItem={deleteItem}
               onVoidItem={(orderId, itemId, productName) =>
                 setVoidItemModal({
@@ -2428,7 +2403,7 @@ export default function OrdersPage() {
               onSelectCustomer={handleLinkCustomer}
               onCreateCustomer={openCustomerRegistration}
               onCreateNewOrderForCustomer={handleCreateNewOrderForCustomer}
-              onDownloadPrintPreview={handleDownloadPrintPreview}
+              onPrintEnglish={handlePrintEnglish}
               onDeleteItem={deleteItem}
               onVoidItem={(orderId, itemId, productName) =>
                 setVoidItemModal({
@@ -2551,16 +2526,16 @@ export default function OrdersPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => handleDownloadPrintPreview(confirmPrintBillId)}
+                onClick={() => handlePrintEnglish(confirmPrintBillId)}
                 disabled={previewingBillId === confirmPrintBillId}
-                title={tOrders('downloadPrintPreview')}
-                aria-label={tOrders('downloadPrintPreview')}
+                title={tOrders('printEnglish')}
+                aria-label={tOrders('printEnglish')}
                 className="w-9 px-0"
               >
                 {previewingBillId === confirmPrintBillId ? (
                   <Loader2 size={14} className="animate-spin" />
                 ) : (
-                  <Download size={14} />
+                  <Printer size={14} />
                 )}
               </Button>
               <Button

@@ -1042,6 +1042,25 @@ console.log('\n▶ Add-on quantity and charge financial parity');
     'a priced option keeps its row for the amount',
   );
   assert.equal(choiceBill.specialInstructions, 'ไม่เผ็ด');
+  const mixedVariantBill = buildBillPrintData(
+    {
+      order_number: 'ORD-MIXED',
+      items: [
+        {
+          ...choiceItem,
+          product_name: 'ข้าวผัดเครื่องแกง หมู/กุ้ง/ไก่/หมึก',
+          variant_selection: JSON.stringify({ name: 'Squid' }),
+          addons: [],
+          special_instructions: 'Squid | ไม่เผ็ด',
+        },
+      ],
+    },
+    { bill_number: 'INV-MIXED', subtotal: 70, discount_amount: 0, tax_amount: 0, total: 70 },
+    { country: 'TH', currency_symbol: '฿' },
+    false,
+  ).order.items[0];
+  assert.equal(mixedVariantBill.productName, 'ข้าวผัดเครื่องแกงหมึก');
+  assert.equal(mixedVariantBill.specialInstructions, 'ไม่เผ็ด');
   const choiceKot = buildKotPrintData({ order_number: 'ORD-CHOICE' }, [choiceItem], 'Kitchen')
     .items[0];
   assert.equal(choiceKot.productName, 'ข้าวผัดหมู ไข่ดาว');

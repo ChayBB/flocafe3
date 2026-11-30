@@ -11,7 +11,7 @@ export const GUEST_SESSION_RESET_HOUR = 7;
 /** Phones that may join one session, so a sticker photo cannot fill a bill from everywhere. */
 export const GUEST_DEVICES_PER_SESSION = 20;
 /** One phone waits this long between orders; a repeated send is a replay, not a new order. */
-export const GUEST_ORDER_COOLDOWN_SECONDS = 5;
+export const GUEST_ORDER_COOLDOWN_SECONDS = 2;
 /** Past these, a session's orders wait for staff before they reach the bill and the kitchen. */
 export const GUEST_SESSION_MAX_ORDERS = 20;
 export const GUEST_SESSION_MAX_ITEMS = 150;

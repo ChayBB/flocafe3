@@ -128,6 +128,8 @@ async function main() {
     setSetting('currency_symbol', '$');
     const copInfo = await getJson(baseUrl, '/api/server-app/info');
     assert.equal(copInfo.status, 200);
+    assert.equal(copInfo.body.staff_ordering_font, 'sukhumvit');
+    assert.equal(copInfo.body.staff_ordering_font_scale, 100);
     assert.deepEqual(
       {
         country: copInfo.body.country,
@@ -149,8 +151,12 @@ async function main() {
     setSetting('country', 'KW');
     setSetting('currency', 'KWD');
     setSetting('currency_symbol', 'KWD');
+    setSetting('staff_ordering_font', 'flo-sans-condensed');
+    setSetting('staff_ordering_font_scale', '120');
     const kwdInfo = await getJson(baseUrl, '/api/server-app/info');
     assert.equal(kwdInfo.status, 200);
+    assert.equal(kwdInfo.body.staff_ordering_font, 'flo-sans-condensed');
+    assert.equal(kwdInfo.body.staff_ordering_font_scale, 120);
     assert.deepEqual(
       {
         country: kwdInfo.body.country,
@@ -218,6 +224,12 @@ async function main() {
       headers: { Authorization: `Bearer ${roleTokens.server}` },
     });
     assert.equal(otherSetting.status, 404, 'Server App does not proxy general settings');
+    const fontWrite = await fetch(`${baseUrl}/api/settings/staff_ordering_font`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${roleTokens.owner}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ value: 'th-sarabun-new' }),
+    });
+    assert.equal(fontWrite.status, 404, 'Server App does not expose font writes');
 
     const liveServerLogin = await postJson(baseUrl, '/api/auth/login', {
       email: 'server@server-app.test',

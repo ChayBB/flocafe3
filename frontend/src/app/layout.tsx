@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import { Suspense } from 'react';
-import { Geist, Geist_Mono } from 'next/font/google';
+import { Geist_Mono } from 'next/font/google';
 import './globals.css';
+import { uiFontVariables } from '@/lib/local-ui-font';
 import MenuActionHandler from '@/components/layout/MenuActionHandler';
 import AuthGuard from '@/components/layout/AuthGuard';
 import { HtmlLangSync } from '@/components/layout/HtmlLangSync';
@@ -11,13 +12,6 @@ import { DirectionalToaster } from '@/components/layout/DirectionalToaster';
 import DesktopDragSurface from '@/components/layout/DesktopDragSurface';
 import { I18nProvider } from '@/components/providers/I18nProvider';
 import { PostHogBootstrap } from '@/components/analytics/PostHogBootstrap';
-
-const geistSans = Geist({
-  variable: '--font-geist-sans',
-  subsets: ['latin'],
-  // Avoid font preload warnings on standalone routes that initially render without text.
-  preload: false,
-});
 
 const geistMono = Geist_Mono({
   variable: '--font-geist-mono',
@@ -57,7 +51,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning className={uiFontVariables}>
       <head>
         {/* gh-513 FOUC guard: apply the last-resolved palette before first
             paint. Priority: ?theme= URL param (standalone windows opened by
@@ -74,7 +68,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+      <body className={`${geistMono.variable} antialiased`}>
         <Suspense fallback={null}>
           <PostHogBootstrap />
         </Suspense>

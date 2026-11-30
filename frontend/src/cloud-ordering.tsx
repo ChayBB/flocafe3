@@ -83,7 +83,7 @@ interface Line {
 
 interface Attempt {
   key: string;
-  body: { menu_revision?: string; note?: string; items: Line[] };
+  body: { menu_locale?: string; menu_revision?: string; note?: string; items: Line[] };
 }
 
 interface SentOrder {
@@ -92,6 +92,7 @@ interface SentOrder {
   pos_order_number: string | null;
   items: {
     name: string;
+    has_variant?: boolean;
     quantity: number;
     note: string;
     status?: string | null;
@@ -296,6 +297,18 @@ function readSentOrders(data: unknown): SentOrder[] | null {
     : null;
 }
 
+function sentItemLine(item: SentOrder['items'][number]) {
+  // The Cloud snapshots variant names as "Product – Variant".
+  const separator = ' – ';
+  const split = item.has_variant ? item.name.indexOf(separator) : -1;
+  return kdsItemLine({
+    product_name: split > 0 ? item.name.slice(0, split) : item.name,
+    variant_selection: split > 0 ? { name: item.name.slice(split + separator.length) } : null,
+    addons: item.addons,
+    special_instructions: item.note,
+  });
+}
+
 function SentStatus({ status }: { status: string }) {
   if (status === 'created' || status === 'sent_to_pos') {
     return (
@@ -399,7 +412,10 @@ function Ordering({
   const [ready, setReady] = useState(false);
   const flight = useRef(false);
   const context = useRef<{ token: string; storageKey: string; revision?: string } | null>(null);
-  const presentation = useMemo(() => presentCloudMenu(menu, snapshot), [menu, snapshot]);
+  const presentation = useMemo(
+    () => presentCloudMenu(menu, snapshot, language),
+    [menu, snapshot, language],
+  );
 
   const load = useCallback(async function loadSession(renewed = false): Promise<void> {
     try {
@@ -765,7 +781,12 @@ function Ordering({
       const note = orderNote.trim();
       attempt = {
         key: crypto.randomUUID(),
-        body: { menu_revision: current.revision, ...(note && { note }), items: cart },
+        body: {
+          menu_locale: language,
+          menu_revision: current.revision,
+          ...(note && { note }),
+          items: cart,
+        },
       };
       try {
         sessionStorage.setItem(current.storageKey, JSON.stringify(attempt));
@@ -1204,20 +1225,25 @@ function Ordering({
                             key: `${order.id}:${index}`,
                           })),
                         )
-                        .map(({ order, item, key }) => (
-                          <li key={key} className="flex items-start justify-between gap-2 py-3">
-                            <div className="min-w-0">
-                              <p className="text-sm font-medium">{item.name}</p>
-                              {item.note && (
-                                <p className="text-xs italic text-muted-foreground">{item.note}</p>
-                              )}
-                              <p className="text-xs text-muted-foreground">
-                                <Ltr>x {item.quantity}</Ltr>
-                              </p>
-                            </div>
-                            <SentStatus status={item.status ?? order.status} />
-                          </li>
-                        ))}
+                        .map(({ order, item, key }) => {
+                          const line = sentItemLine(item);
+                          return (
+                            <li key={key} className="flex items-start justify-between gap-2 py-3">
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium">{line.name}</p>
+                                {line.instructions && (
+                                  <p className="text-xs italic text-muted-foreground">
+                                    {line.instructions}
+                                  </p>
+                                )}
+                                <p className="text-xs text-muted-foreground">
+                                  <Ltr>x {item.quantity}</Ltr>
+                                </p>
+                              </div>
+                              <SentStatus status={item.status ?? order.status} />
+                            </li>
+                          );
+                        })}
                     </ul>
                   </div>
                 )}

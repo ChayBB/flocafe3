@@ -1,3 +1,5 @@
+import { canonicalMenuLocale } from '../../shared/menu-translations';
+import { stripTranslatedVariantNotes } from '../services/menu-translations';
 import {
   type PendingPriceMode,
   orderHasWeightPending,
@@ -1105,6 +1107,7 @@ type ProductRow = TaxProductRow & {
 };
 
 interface OrderItemInput {
+  customer_menu_locale?: string | null;
   expected_cloud_price_satang?: number;
   expected_cloud_addon_satang?: number;
   product_id: string;
@@ -1360,6 +1363,12 @@ function insertOrderItems(
       itemCreatedAt,
     );
     insertOrderItemAddons(db, insertItemResult.lastInsertRowid, item.addons, itemCreatedAt);
+    if (item.customer_menu_locale) {
+      db.prepare('UPDATE order_items SET customer_menu_locale = ? WHERE id = ?').run(
+        canonicalMenuLocale(item.customer_menu_locale),
+        insertItemResult.lastInsertRowid,
+      );
+    }
     insertedItemIds.push(insertItemResult.lastInsertRowid);
     if (priceOverride) {
       markItemPriceOverridden(db, insertItemResult.lastInsertRowid, {
@@ -1564,7 +1573,10 @@ function batchHydrateOrders(db: ReturnType<typeof getDatabase>, orders: any[]) {
     .all(...ids)
     .map(parseItemJson);
   // Attach resolved addons and audit metadata, then regroup by order_id.
-  const itemsWithAddons = attachEffectiveAddons(db, itemsRows as any[]);
+  const itemsWithAddons = stripTranslatedVariantNotes(
+    db,
+    attachEffectiveAddons(db, itemsRows as any[]),
+  );
   const itemsByOrder = new Map<number, any[]>();
   for (const it of itemsWithAddons) {
     const list = itemsByOrder.get(it.order_id) || [];
@@ -2834,6 +2846,12 @@ router.post(
             itemCreatedAt,
           );
           insertOrderItemAddons(db, insertItemResult.lastInsertRowid, item.addons, itemCreatedAt);
+          if (item.customer_menu_locale) {
+            db.prepare('UPDATE order_items SET customer_menu_locale = ? WHERE id = ?').run(
+              canonicalMenuLocale(item.customer_menu_locale),
+              insertItemResult.lastInsertRowid,
+            );
+          }
           tagRecommendedLine(db, insertItemResult.lastInsertRowid, item.recommendation_id);
           if (priceOverride) {
             markItemPriceOverridden(db, insertItemResult.lastInsertRowid, {

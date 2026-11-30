@@ -141,10 +141,10 @@ async function main() {
         const id = `prod-ws-${whitespaceTriggers.findIndex((t) => t[0] === label)}`;
         const row = csvRecordStartingAt(csv, id);
         assert(row !== null, `a record carrying the leading-${label} tag is present`);
-        // 15 columns means 14 separators; quoting the cell must not add one.
+        // Quoting a cell must not add a column separator.
         assertEqual(
           (row!.match(/,/g) || []).length,
-          14,
+          csv.split('\n')[0].split(',').length - 1,
           `the leading-${label} tag did not shift the surrounding columns`,
         );
       }

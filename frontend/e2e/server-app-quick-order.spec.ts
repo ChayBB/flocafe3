@@ -130,7 +130,7 @@ test.describe('Server App Quick Order', () => {
 
   test('opens, pins, scrolls, unpins and closes; the member button only shows while pinned', async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await resetPrefs(page, managerToken());
     const memberRequests: string[] = [];
@@ -148,6 +148,14 @@ test.describe('Server App Quick Order', () => {
 
     await page.getByTestId('quick-order-toggle').click();
     await expect(panel).toBeVisible();
+    await expect(page.getByTestId('quick-order-toggle')).toHaveCSS(
+      'border-top-color',
+      'rgb(255, 255, 255)',
+    );
+    await expect(page.getByTestId('quick-order-toggle').locator('svg')).toHaveAttribute(
+      'fill',
+      'none',
+    );
     await expect(catalog.getByTestId('quick-order-panel')).toHaveCount(1);
     await expect(member).toHaveCount(0);
 
@@ -158,11 +166,15 @@ test.describe('Server App Quick Order', () => {
     await expect(member).toBeDisabled();
 
     await page.waitForTimeout(300);
-    const before = (await panel.boundingBox())!.y;
+    const header = page.getByTestId('server-app-header');
+    const before = (await header.boundingBox())!.y;
     await catalog.evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
     await page.waitForTimeout(200);
-    expect(Math.abs((await panel.boundingBox())!.y - before)).toBeLessThan(1);
+    await expect.poll(async () => (await header.boundingBox())!.y).toBeLessThan(before);
+    await expect(page.getByTestId('server-app-table-button')).toBeInViewport();
+    await expect(page.getByTestId('server-app-history-button')).toBeInViewport();
     await expect(page.getByTestId('quick-order-toolbar')).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath('quick-menu-collapsed.png') });
 
     // Unpinned, the panel rides at the top of the menu and scrolls away with it.
     await page.getByTestId('quick-order-pin').click();
@@ -184,7 +196,7 @@ test.describe('Server App Quick Order', () => {
 
   test('pins in the edit drawer, adds without a table, keeps repeat taps, blocks sold out and opens options', async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await resetPrefs(page, managerToken());
     const orderPosts: string[] = [];
@@ -219,6 +231,8 @@ test.describe('Server App Quick Order', () => {
       await page.waitForTimeout(200);
     }
     await expect(plainCard.getByTestId('quick-order-qty')).toHaveText('3');
+    expect((await plainCard.boundingBox())!.width).toBeCloseTo(86.4, 1);
+    await expect(plainCard.locator('svg.lucide-pin')).toHaveAttribute('width', '12');
     await expect(page.getByTestId('server-app-cart-button')).toContainText('3');
 
     const soldOutCard = page.locator(
@@ -243,6 +257,28 @@ test.describe('Server App Quick Order', () => {
     await expect(optionCard.getByTestId('quick-order-qty')).toHaveText('1');
     await expect(page.getByTestId('server-app-cart-button')).toContainText('4');
     expect(orderPosts).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath('quick-menu-cards.png') });
+
+    await page.getByTestId('server-app-table-button').click();
+    await page
+      .getByTestId('server-app-table-picker')
+      .getByRole('button', { name: new RegExp(`QO ${run}`) })
+      .click();
+    await page.getByTestId('server-app-cart-button').click();
+    await page.getByRole('button', { name: 'Send to kitchen', exact: true }).last().click();
+    await expect(page.getByText('Order sent', { exact: true }).first()).toBeVisible();
+    await expect(page.getByTestId('quick-order-qty')).toHaveCount(0);
+    await page.getByTestId('server-app-table-button').click();
+    await page
+      .getByTestId('server-app-table-picker')
+      .getByRole('button', { name: new RegExp(`QO ${run}`) })
+      .click();
+    await page.getByTestId('server-app-cart-button').click();
+    await expect(
+      page.getByTestId('server-app-sent-heading').filter({ visible: true }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('quick-order-qty')).toHaveCount(0);
 
     // Pins and panel state come back after a reload.
     await page.waitForTimeout(600);
@@ -251,6 +287,37 @@ test.describe('Server App Quick Order', () => {
     if (await landing.isVisible().catch(() => false)) await leaveStaffLanding(page);
     await expect(page.getByTestId('quick-order-panel')).toBeVisible();
     await expect(pinned).toHaveCount(3);
+  });
+
+  test('pin menu resizes quick menu text and images together and remembers the size', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page, managerToken());
+    const image = page.getByTestId('quick-order-image').first();
+    const measure = () =>
+      image.evaluate((element) => ({
+        width: element.getBoundingClientRect().width,
+        font: parseFloat(
+          getComputedStyle(element.parentElement!.querySelector('.text-xs')!).fontSize,
+        ),
+      }));
+    const before = await measure();
+    await page.getByTestId('quick-order-edit-pins').click();
+    await page.getByTestId('quick-order-size-toggle').click();
+    await page.getByTestId('quick-order-size-larger').click();
+    await expect.poll(async () => (await measure()).width).toBeGreaterThan(before.width);
+    expect((await measure()).font).toBeGreaterThan(before.font);
+    await page.keyboard.press('Escape');
+    await page.reload();
+    const landing = page.getByTestId('server-app-staff-profile');
+    if (await landing.isVisible().catch(() => false)) await leaveStaffLanding(page);
+    await expect.poll(async () => (await measure()).width).toBeGreaterThan(before.width);
+    await page.screenshot({ path: test.info().outputPath('quick-menu-scaled.png') });
+    await page.getByTestId('quick-order-edit-pins').click();
+    await page.getByTestId('quick-order-size-toggle').click();
+    await page.getByTestId('quick-order-size-smaller').click();
+    await expect.poll(async () => (await measure()).width).toBeCloseTo(before.width, 0);
   });
 
   test('reorders pins, and another staff member keeps their own prefs', async ({ page }) => {

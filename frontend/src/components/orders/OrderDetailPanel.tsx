@@ -44,7 +44,6 @@ import {
   Trash2,
   Lock,
   XCircle,
-  Download,
   Loader2,
   ClipboardList,
   Bike,
@@ -144,7 +143,7 @@ export interface OrderDetailPanelProps {
   onSelectCustomer?: (orderId: number, customerId: string) => void;
   onCreateCustomer?: (orderId: number, search: string) => void;
   onCreateNewOrderForCustomer: (order: Order) => void;
-  onDownloadPrintPreview?: (billId: number) => void;
+  onPrintEnglish?: (billId: number) => void;
   onDeleteItem?: (orderId: number, itemId: number) => void;
   onVoidItem?: (orderId: number, itemId: number, productName: string) => void;
   onRestoreItem?: (orderId: number, itemId: number) => void;
@@ -206,7 +205,7 @@ function OrderDetailContent({
   onSelectCustomer,
   onCreateCustomer,
   onCreateNewOrderForCustomer,
-  onDownloadPrintPreview,
+  onPrintEnglish,
   onDeleteItem,
   onVoidItem,
   onRestoreItem,
@@ -442,10 +441,13 @@ function OrderDetailContent({
                     {order.customer ? tOrders('changeCustomer') : tOrders('linkCustomer')}
                   </DropdownMenuItem>
                 )}
-                {bill && !awaitingWeight && onDownloadPrintPreview && (
-                  <DropdownMenuItem onClick={() => onDownloadPrintPreview(bill.id)}>
-                    <Download size={14} className="me-2" />
-                    {tOrders('downloadPrintPreview')}
+                {bill && !awaitingWeight && onPrintEnglish && (
+                  <DropdownMenuItem
+                    data-testid="print-bill-english"
+                    onClick={() => onPrintEnglish(bill.id)}
+                  >
+                    <Printer size={14} className="me-2" />
+                    {tOrders('printEnglish')}
                   </DropdownMenuItem>
                 )}
                 {canCorrectPaymentMethod && onCorrectPaymentMethod && (

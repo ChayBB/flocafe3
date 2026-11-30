@@ -3,7 +3,7 @@ import {
   cleanItemText,
   itemLine,
   joinedDish,
-  variantIsListedChoice,
+  listedVariantChoice,
   type NamedOption,
 } from '../../../shared/item-line';
 
@@ -20,17 +20,19 @@ export function spokenItemName(
   addons: NamedOption[] | null | undefined,
 ): string {
   const variant = cleanItemText(String(variantName ?? ''));
-  const variantJoins = variantIsListedChoice(productName, variant);
+  const variantChoice = listedVariantChoice(productName, variant);
   const chosen = [
-    ...(variantJoins ? [variant] : []),
+    variantChoice,
     ...(addons ?? []).map((addon) => cleanItemText(addon.name)),
   ].filter(Boolean);
-  return [joinedDish(productName, chosen[0]), ...chosen.slice(1), variantJoins ? '' : variant]
+  return [joinedDish(productName, chosen[0]), ...chosen.slice(1), variantChoice ? '' : variant]
     .filter(Boolean)
     .join(' ');
 }
 
 interface KdsLineItem {
+  menu_display?: { thai: string; customer: string; locale: string };
+  menu_display_mode?: 'thai_customer' | 'customer';
   product_name: string;
   variant_selection?: unknown;
   addons?: NamedOption[] | null;
@@ -45,5 +47,11 @@ export function kdsItemLine(item: KdsLineItem): { name: string; instructions: st
     item.addons,
     item.special_instructions,
   );
-  return { name, instructions };
+  const display = item.menu_display;
+  if (!display) return { name, instructions };
+  const displayedName =
+    item.menu_display_mode === 'customer' || display.thai === display.customer
+      ? display.customer
+      : `${display.thai} / ${display.customer}`;
+  return { name: displayedName, instructions };
 }

@@ -37,6 +37,9 @@ import {
   type KitchenStage,
 } from '@/components/server-app/ItemStatus';
 
+const EXIT_BUTTON =
+  'flex h-12 min-w-20 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50';
+
 /** The dish as ordered, named the way the kitchen screen names it. */
 export function orderedItemName(item: OrderedItem): string {
   return kdsItemLine(item).name;
@@ -400,7 +403,6 @@ function ConfirmServedDialog({
   onConfirm: (items: OrderedItem[]) => Promise<boolean>;
 }) {
   const t = useTranslations('serverApp');
-  const tCommon = useTranslations('common');
   const [unticked, setUnticked] = useState<Set<number>>(new Set());
   const [saving, setSaving] = useState(false);
   const chosen = items.filter((item) => !unticked.has(item.id));
@@ -451,9 +453,11 @@ function ConfirmServedDialog({
             type="button"
             disabled={saving}
             onClick={onClose}
-            className="h-12 rounded-lg border border-border text-sm font-semibold"
+            data-testid="server-app-confirm-served-exit"
+            className={EXIT_BUTTON}
           >
-            {tCommon('cancel')}
+            <ArrowLeft size={24} strokeWidth={2.5} className="rtl-flip shrink-0" />
+            {t('exitOrderedItems')}
           </button>
           <button
             type="button"
@@ -479,6 +483,8 @@ function ConfirmServedDialog({
 /** Full-screen list of what a table has ordered and where each item stands in the kitchen. */
 export function OrderedItemsScreen({
   tableName,
+  orderLoading,
+  onRetryOrder,
   orderNumber,
   items,
   onBack,
@@ -500,6 +506,8 @@ export function OrderedItemsScreen({
   imageOf,
 }: {
   tableName: string;
+  orderLoading: boolean;
+  onRetryOrder?: () => void;
   orderNumber?: string;
   items: OrderedItem[];
   onBack: () => void;
@@ -528,6 +536,7 @@ export function OrderedItemsScreen({
   const t = useTranslations('serverApp');
   const tCommon = useTranslations('common');
   const [filter, setFilter] = useState<KitchenStage | 'all'>('all');
+  const tSettings = useTranslations('settings');
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmingMany, setConfirmingMany] = useState(false);
   const [confirmingOne, setConfirmingOne] = useState(false);
@@ -585,9 +594,11 @@ export function OrderedItemsScreen({
             type="button"
             onClick={onBack}
             aria-label={tCommon('back')}
-            className={`${iconButton} justify-self-start text-foreground`}
+            data-testid="server-app-ordered-back"
+            className={`${EXIT_BUTTON} justify-self-start`}
           >
-            <ArrowLeft size={20} className="rtl-flip" />
+            <ArrowLeft size={24} strokeWidth={2.5} className="rtl-flip shrink-0" />
+            <span>{t('exitOrderedItems')}</span>
           </button>
           <div className="min-w-0 text-center">
             <h2 className="truncate text-base font-bold">{t('orderedItemsTitle')}</h2>
@@ -690,7 +701,13 @@ export function OrderedItemsScreen({
           )}
           <OrderedItemList
             items={shown}
-            emptyText={t('noOrderedItems')}
+            emptyText={t(
+              onRetryOrder
+                ? 'couldNotLoadData'
+                : orderLoading
+                  ? 'orderHistoryLoading'
+                  : 'noOrderedItems',
+            )}
             formatPrice={formatPrice}
             imageOf={imageOf}
             kitchenPricesToApprove={kitchenPricesToApprove}
@@ -702,6 +719,15 @@ export function OrderedItemsScreen({
               else await onConfirmServed(item);
             }}
           />
+          {onRetryOrder && (
+            <button
+              type="button"
+              onClick={onRetryOrder}
+              className="mx-auto block min-h-11 rounded-lg border border-brand px-4 text-sm font-semibold text-brand"
+            >
+              {tSettings('retry')}
+            </button>
+          )}
           <div
             data-testid="server-app-ordered-actions"
             className="mb-4 mt-[70px] grid grid-cols-2 gap-2 border-t border-border pt-3"

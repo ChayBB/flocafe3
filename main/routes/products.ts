@@ -1,3 +1,4 @@
+import { attachMenuTranslations } from '../services/menu-translations';
 import {
   assertOnlineAllowed,
   getOfflineModeAbortSignal,
@@ -1269,7 +1270,16 @@ router.get('/', requirePermission('catalog.view'), (req: Request, res: Response)
       });
     });
 
-    res.json({ products: productsWithRelations });
+    res.json(
+      req.query.menu_translations === 'true'
+        ? {
+            products: attachMenuTranslations(db, {
+              categories: [],
+              products: productsWithRelations,
+            }).products,
+          }
+        : { products: productsWithRelations },
+    );
   } catch (error: any) {
     res.locals.postHogError = error;
     console.error('[API] Internal error:', error);

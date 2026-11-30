@@ -133,7 +133,7 @@ const AUTH_LABEL = {
   rejected: 'qcStateAuthFailed',
 } as const;
 
-const POLL_INTERVALS = [5, 10, 15, 30, 60, 120, 300];
+const POLL_INTERVALS = [2, 5, 10, 15, 30, 60, 120, 300];
 
 const SETTING_ERROR_KEYS = {
   cloud_url_invalid: 'qcErrorUrlInvalid',
@@ -978,7 +978,7 @@ export function CloudConnectorSettings({
               <input
                 type="number"
                 disabled={!canManage}
-                min={5}
+                min={2}
                 max={300}
                 value={intervalDraft}
                 onChange={(e) => setIntervalDraft(e.target.value)}

@@ -5996,7 +5996,7 @@ export default function SettingsPage() {
 
           {/* Kitchen Display — own tab under Operations */}
           <TabsContent value="qr-menu">
-            <div className="w-full max-w-3xl mb-6">
+            <div className="w-full max-w-[62.4rem] mb-6">
               <BestsellerSettingsCard />
               <SmartMenuSettingsCard />
             </div>

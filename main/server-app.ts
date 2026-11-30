@@ -59,6 +59,12 @@ import {
 import { API_JSON_BODY_LIMIT, GUEST_JSON_BODY_LIMIT } from './http-limits';
 import { buildCspHeader } from './csp';
 import { readPosSortSettings } from './lib/pos-sort';
+import {
+  readStaffOrderingFont,
+  STAFF_ORDERING_FONT_KEY,
+  STAFF_ORDERING_FONT_SCALE_KEY,
+} from '../shared/staff-ordering-font';
+import { DEFAULT_FONT_SCALE, isFontScale } from '../shared/font-scale';
 import { resolveContainedPath } from './lib/path-containment';
 import { hashedStaticAssets } from './lib/hashed-static';
 import { sendCachedJson } from './lib/compressed-json';
@@ -395,6 +401,7 @@ export function startServerApp(): Promise<void> {
       }[];
       const settings: Record<string, string> = {};
       for (const row of rows) settings[row.key] = row.value;
+      const staffFontScale = Number(settings[STAFF_ORDERING_FONT_SCALE_KEY]);
       let snapshot;
       try {
         snapshot = resolveRegionalSnapshot(settings);
@@ -418,6 +425,10 @@ export function startServerApp(): Promise<void> {
         timezone: snapshot.timezone,
         server_time: clockNow().toISOString(),
         frontend_build: frontendBuild(),
+        staff_ordering_font: readStaffOrderingFont(settings[STAFF_ORDERING_FONT_KEY]),
+        staff_ordering_font_scale: isFontScale(staffFontScale)
+          ? staffFontScale
+          : DEFAULT_FONT_SCALE,
         ...readPosSortSettings(settings),
       });
     });

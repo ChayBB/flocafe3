@@ -15,6 +15,10 @@ export function kdsOrderMatches(order: KdsOrder, query: string): boolean {
     return true;
   if (has(order.table?.name) || has(order.server_name)) return true;
   return (order.items || []).some(
-    (item) => has(item.product_name) || has(parseVariantSelection(item.variant_selection)?.name),
+    (item) =>
+      has(item.menu_display?.thai) ||
+      has(item.menu_display?.customer) ||
+      has(item.product_name) ||
+      has(parseVariantSelection(item.variant_selection)?.name),
   );
 }

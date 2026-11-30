@@ -254,6 +254,44 @@ async function main() {
       assert.equal(row?.value, 'dark', 'row persisted to SQLite as "dark"');
     }
 
+    {
+      const fontPath = '/api/settings/staff_ordering_font';
+      const initial = await httpRequest(baseUrl, fontPath);
+      assert.equal(initial.status, 200);
+      assert.equal(initial.data?.setting?.value, 'sukhumvit');
+      const valid = await httpRequest(baseUrl, fontPath, {
+        method: 'PUT',
+        body: JSON.stringify({ value: 'flo-sans-condensed' }),
+      });
+      assert.equal(valid.status, 200);
+      const invalid = await httpRequest(baseUrl, fontPath, {
+        method: 'PUT',
+        body: JSON.stringify({ value: 'bogus' }),
+      });
+      assert.equal(invalid.status, 400);
+      const persisted = await httpRequest(baseUrl, fontPath);
+      assert.equal(persisted.data?.setting?.value, 'flo-sans-condensed');
+    }
+
+    {
+      const scalePath = '/api/settings/staff_ordering_font_scale';
+      const initial = await httpRequest(baseUrl, scalePath);
+      assert.equal(initial.data?.setting?.value, '100');
+      for (const [value, status] of [
+        [120, 200],
+        [125, 400],
+        [210, 400],
+      ]) {
+        const response = await httpRequest(baseUrl, scalePath, {
+          method: 'PUT',
+          body: JSON.stringify({ value }),
+        });
+        assert.equal(response.status, status);
+      }
+      const persisted = await httpRequest(baseUrl, scalePath);
+      assert.equal(persisted.data?.setting?.value, '120');
+    }
+
     // ── IPC set-setting — negative path ─────────────────────────────────
     console.log('\n4. IPC set-setting("theme_mode", "bogus") → { success: false, error: ... }');
     {

@@ -387,7 +387,7 @@ orders with the device token it gets back. The slip QR joins with its token, an 
 `guest_qr_secret` of the session; the permanent table sticker (printed from "Table QR stickers" on
 the same tab, an HMAC of the table and its sticker version) joins after the guest taps to start, but
 only while the table has an open session: a scan at a table staff have not opened raises an unlock
-alert on the POS and Server App, and the phone joins once staff unlock it. Each phone waits 5 seconds between orders, and orders past 20 per
+alert on the POS and Server App, and the phone joins once staff unlock it. Each phone waits 2 seconds between orders, and orders past 20 per
 session or 150 items wait for staff approval on the POS or Server App. Staff open that session
 for each seated party from the QR button beside the table in the POS cart or the Server App header,
 which shows the QR and prints it as a slip; it ends when the table is freed (bill paid, order

@@ -1,5 +1,12 @@
 import { createHash, randomUUID } from 'crypto';
 import type Database from 'better-sqlite3';
+import {
+  itemLine,
+  optionsNote,
+  withoutOptionsNote,
+  type NamedOption,
+} from '../../shared/item-line';
+import { parseVariantSelection } from '../printers/formatting-helpers';
 import { getSettingValue, now, upsertSettings } from '../db';
 import {
   MAX_MENU_LOCALES,
@@ -141,6 +148,7 @@ export function listMenuTranslations(
   locale: string,
 ): Record<MenuEntity, MenuTranslationRow[]> {
   const result = {} as Record<MenuEntity, MenuTranslationRow[]>;
+  const available = publishedTranslations(db, [locale]);
   for (const entity of Object.keys(MENU_ENTITIES) as MenuEntity[]) {
     const { table, key, fields } = MENU_ENTITIES[entity];
     const translations = new Map(
@@ -156,7 +164,17 @@ export function listMenuTranslations(
     result[entity] = (db.prepare(LIST_QUERIES[entity]).all() as Array<Record<string, any>>).map(
       (row) => {
         const source = Object.fromEntries(fields.map((f) => [f, row[f] ?? null])) as TextFields;
-        const found = translations.get(row.id);
+        const inherited = available[entity].get(String(row.id))?.[locale];
+        const found =
+          translations.get(row.id) ??
+          (inherited
+            ? {
+                ...inherited,
+                status: 'published',
+                source_hash: menuSourceHash(entity, source),
+                updated_at: null,
+              }
+            : undefined);
         return {
           id: row.id,
           parent_id: row.parent_id ?? null,
@@ -253,16 +271,161 @@ function publishedTranslations(db: Database.Database, locales: string[]): Publis
     for (const row of rows) {
       const text: MenuTranslationText = { name: row.name };
       for (const field of fields) if (field !== 'name' && row[field]) text[field] = row[field];
-      const byLocale = map.get(row.ref) ?? {};
+      const byLocale = map.get(String(row.ref)) ?? {};
       byLocale[row.locale] = text;
-      map.set(row.ref, byLocale);
+      map.set(String(row.ref), byLocale);
     }
     maps[entity] = map;
+  }
+  for (const entity of ['variant', 'modifier_option'] as const) {
+    const { table, key } = MENU_ENTITIES[entity];
+    const sources = db.prepare(LIST_QUERIES[entity]).all() as { id: string; name: string }[];
+    const sourceById = new Map(sources.map((row) => [String(row.id), row]));
+    const translations = db
+      .prepare(`SELECT ${key} AS ref, locale, name, status, source_hash FROM ${table}
+      WHERE locale IN (${placeholders})`)
+      .all(...locales) as {
+      ref: string;
+      locale: string;
+      name: string;
+      status: string;
+      source_hash: string;
+    }[];
+    const own = new Set(translations.map((row) => JSON.stringify([String(row.ref), row.locale])));
+    const reusable = new Map<string, string | null>();
+    const nameKey = (name: string, locale: string) =>
+      JSON.stringify([name.normalize('NFC').trim(), locale]);
+    for (const row of translations) {
+      const source = sourceById.get(String(row.ref));
+      if (
+        !source ||
+        row.status !== 'published' ||
+        row.source_hash !== menuSourceHash(entity, { name: source.name })
+      )
+        continue;
+      const key = nameKey(source.name, row.locale);
+      reusable.set(key, !reusable.has(key) || reusable.get(key) === row.name ? row.name : null);
+    }
+    for (const source of sources)
+      for (const locale of locales) {
+        if (own.has(JSON.stringify([String(source.id), locale]))) continue;
+        const name = reusable.get(nameKey(source.name, locale));
+        if (!name) continue;
+        const byLocale = maps[entity].get(String(source.id)) ?? {};
+        byLocale[locale] = { name };
+        maps[entity].set(String(source.id), byLocale);
+      }
   }
   return maps;
 }
 
 type Row = Record<string, any>;
+
+/** Remove a generated note written with the translated variant instead of its sale snapshot. */
+export function stripTranslatedVariantNotes<T extends Row>(db: Database.Database, items: T[]): T[] {
+  const variantIds = items.map((item) => {
+    if (!item.special_instructions) return null;
+    const variant = parseVariantSelection(item.variant_selection) as { id?: string } | null;
+    return variant?.id ?? item.variant_id ?? null;
+  });
+  const ids = [...new Set(variantIds.filter(Boolean))];
+  if (ids.length === 0) return items;
+  const translations = db
+    .prepare(
+      `SELECT variant_id, name FROM product_variant_translations
+       WHERE status = 'published' AND variant_id IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify(ids)) as { variant_id: string; name: string }[];
+  const names = new Map<string, string[]>();
+  for (const { variant_id, name } of translations) {
+    const labels = names.get(variant_id) ?? [];
+    labels.push(name);
+    names.set(variant_id, labels);
+  }
+  return items.map((item, index) => {
+    const note = String(item.special_instructions ?? '').trim();
+    for (const label of names.get(variantIds[index]) ?? []) {
+      const cleaned = withoutOptionsNote(note, optionsNote(label, item.addons));
+      if (cleaned !== note) return { ...item, special_instructions: cleaned };
+    }
+    return item;
+  });
+}
+
+/** Presentation-only menu translation; never rewrites sale snapshots or amounts. */
+export function translateOrderMenuItems(db: Database.Database, items: Row[], locale: string) {
+  const base = menuBaseLocale();
+  const maps = publishedTranslations(db, [locale]);
+  let missing = false;
+  const nameFor = (entity: MenuEntity, id: unknown, original: string) => {
+    if (locale === base) return original;
+    const translated = maps[entity].get(String(id))?.[locale]?.name;
+    if (!translated) missing = true;
+    return translated || original;
+  };
+  const translated = items.map((item) => {
+    const variant = parseVariantSelection(item.variant_selection) as {
+      id?: string;
+      name?: string | null;
+    } | null;
+    const originalNote = itemLine(
+      item.product_name,
+      variant,
+      item.addons,
+      item.special_instructions,
+    ).instructions;
+    return {
+      ...item,
+      product_name: nameFor('product', item.product_id, item.product_name),
+      variant_selection: variant
+        ? {
+            ...variant,
+            name: nameFor('variant', variant.id ?? item.variant_id, variant.name ?? ''),
+          }
+        : null,
+      addons: (item.addons ?? []).map((addon: Row) => ({
+        ...addon,
+        name: nameFor('modifier_option', addon.id, addon.name),
+      })),
+      special_instructions: originalNote,
+    };
+  });
+  return { items: translated, missing };
+}
+
+/** Kitchen display names only; financial and stored order snapshots stay authoritative. */
+export function attachKdsMenuNames(db: Database.Database, items: Row[]): Row[] {
+  const base = menuBaseLocale();
+  const locales = [
+    ...new Set([
+      'th',
+      ...items.map((item) => canonicalMenuLocale(item.customer_menu_locale) ?? base),
+    ]),
+  ];
+  const maps = publishedTranslations(db, locales);
+  return items.map((item) => {
+    const locale = canonicalMenuLocale(item.customer_menu_locale) ?? base;
+    const variant = parseVariantSelection(item.variant_selection) as {
+      id?: string;
+      name?: string | null;
+    } | null;
+    const nameFor = (entity: MenuEntity, id: unknown, original: string, target: string) =>
+      target === base ? original : maps[entity].get(String(id))?.[target]?.name || original;
+    const lineFor = (target: string) =>
+      itemLine(
+        nameFor('product', item.product_id, item.product_name, target),
+        variant
+          ? { name: nameFor('variant', variant.id ?? item.variant_id, variant.name ?? '', target) }
+          : null,
+        (item.addons ?? []).map((addon: NamedOption & { id?: unknown }) => ({
+          ...addon,
+          name: nameFor('modifier_option', addon.id, addon.name, target),
+        })),
+        null,
+      ).name;
+    return { ...item, menu_display: { thai: lineFor('th'), customer: lineFor(locale), locale } };
+  });
+}
 
 /** Adds published `translations` to a guest menu's categories, products, variants and add-ons. */
 export function attachMenuTranslations<T extends { categories: Row[]; products: Row[] }>(

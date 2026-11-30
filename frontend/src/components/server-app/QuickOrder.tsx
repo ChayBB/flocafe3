@@ -1,6 +1,6 @@
 'use client';
 
-import { Link, Plus, SlidersHorizontal, Unlink, UserRound, Zap } from 'lucide-react';
+import { Link, Pin, SlidersHorizontal, Unlink, UserRound, Zap } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import type { QuickOrderPanelState, QuickOrderTab } from '@shared/quick-order';
 import type { Product } from '@/lib/types';
@@ -11,6 +11,8 @@ import { Ltr } from '@/components/layout/Ltr';
 
 const ROUND_BUTTON =
   'mb-1 flex size-10 shrink-0 items-center justify-center rounded-full transition-colors duration-150 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-40';
+const INACTIVE_ACTION = 'bg-muted/60 text-foreground hover:bg-muted';
+const ACTIVE_ACTION = 'bg-brand-light text-brand dark:bg-brand/25';
 
 export function quickOrderImageUrl(product: Product): string | null {
   if (!product.has_image) return null;
@@ -56,9 +58,9 @@ export function QuickOrderToolbar({
         aria-label={t('quickOrder')}
         title={t('quickOrder')}
         onClick={onToggle}
-        className={`${ROUND_BUTTON} ${open ? 'bg-brand text-white' : 'bg-muted/60 text-brand hover:bg-muted'}`}
+        className={`${ROUND_BUTTON} border-2 text-orange-500 ${open ? 'border-white bg-orange-500/25' : 'border-transparent bg-muted/60 hover:bg-muted'}`}
       >
-        <Zap size={18} fill={open ? 'currentColor' : 'none'} />
+        <Zap size={18} fill="none" strokeWidth={2} />
       </button>
       {stickyEnabled && !compact && (
         <button
@@ -68,7 +70,7 @@ export function QuickOrderToolbar({
           aria-label={pinned ? t('quickOrderUnpinPanel') : t('quickOrderPinPanel')}
           title={pinned ? t('quickOrderUnpinPanel') : t('quickOrderPinPanel')}
           onClick={pinned ? onUnpin : onPin}
-          className={`${ROUND_BUTTON} ${pinned ? 'bg-brand-light text-brand dark:bg-brand/25' : 'bg-muted/60 text-foreground hover:bg-muted'}`}
+          className={`${ROUND_BUTTON} ${pinned ? ACTIVE_ACTION : INACTIVE_ACTION}`}
         >
           {pinned ? <Unlink size={18} /> : <Link size={18} />}
         </button>
@@ -115,7 +117,7 @@ function QuickOrderCard({
     <li
       data-testid="quick-order-card"
       data-product-id={product.id}
-      className="relative w-[72px] shrink-0"
+      className="relative w-[5.4rem] shrink-0"
     >
       <button
         type="button"
@@ -125,7 +127,10 @@ function QuickOrderCard({
         onClick={() => onAdd(product)}
         className="flex w-full flex-col items-stretch text-start touch-manipulation transition-opacity duration-150 active:opacity-70 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-xl"
       >
-        <span className="relative block size-[72px] overflow-hidden rounded-xl">
+        <span
+          data-testid="quick-order-image"
+          className="relative block size-[5.4rem] overflow-hidden rounded-xl"
+        >
           <span
             className="absolute inset-0 flex items-center justify-center text-lg font-bold text-white/80"
             style={{ backgroundColor: nameToColor(product.name) }}
@@ -150,8 +155,8 @@ function QuickOrderCard({
               {t('quickOrderSoldOut')}
             </span>
           ) : (
-            <span className="absolute bottom-1 end-1 flex size-7 items-center justify-center rounded-full bg-brand text-white shadow">
-              <Plus size={16} strokeWidth={3} />
+            <span className="absolute bottom-1 end-1 flex size-5 items-center justify-center rounded-full bg-brand text-white shadow">
+              <Pin size={12} strokeWidth={2} />
             </span>
           )}
           {quantity > 0 && (
@@ -163,7 +168,9 @@ function QuickOrderCard({
             </span>
           )}
         </span>
-        <span className="mt-1 line-clamp-1 text-xs leading-4 text-foreground">{product.name}</span>
+        <span className="menu-display-name mt-1 line-clamp-1 text-[0.7875rem] leading-4 text-foreground">
+          <span className="menu-display-ink">{product.name}</span>
+        </span>
         <span className="text-xs leading-4 text-muted-foreground">
           <Ltr>{formatPrice(Number(product.price))}</Ltr>
         </span>
@@ -256,7 +263,7 @@ export function QuickOrderPanel({
       ) : (
         <ul
           data-testid="quick-order-items"
-          className="flex h-[112px] gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none]"
+          className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none]"
         >
           {cards.map((info) => (
             <QuickOrderCard

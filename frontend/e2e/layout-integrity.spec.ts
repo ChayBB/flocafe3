@@ -227,12 +227,21 @@ test('sidebar theme toggle button does not clip horizontally or vertically acros
           ).toBeLessThanOrEqual(span.clientHeight + 2);
         }
 
+        await themeButton.click();
+        const nextMode =
+          locale.modes[
+            (locale.modes.findIndex((item) => item.mode === mode) + 1) % locale.modes.length
+          ];
         await Promise.all([
           page.waitForResponse(
             (r) => r.url().includes('/api/settings/theme_mode') && r.request().method() === 'PUT',
           ),
-          themeButton.click(),
+          page
+            .getByTestId('theme-settings-dialog')
+            .getByRole('button', { name: nextMode.label, exact: true })
+            .click(),
         ]);
+        await page.keyboard.press('Escape');
       }
 
       await page.keyboard.press('Control+b');
@@ -277,12 +286,21 @@ test('sidebar theme toggle button does not clip horizontally or vertically acros
           );
         }
 
+        await themeButton.click();
+        const nextMode =
+          locale.modes[
+            (locale.modes.findIndex((item) => item.mode === mode) + 1) % locale.modes.length
+          ];
         await Promise.all([
           page.waitForResponse(
             (r) => r.url().includes('/api/settings/theme_mode') && r.request().method() === 'PUT',
           ),
-          themeButton.click(),
+          page
+            .getByTestId('theme-settings-dialog')
+            .getByRole('button', { name: nextMode.label, exact: true })
+            .click(),
         ]);
+        await page.keyboard.press('Escape');
       }
 
       await page.keyboard.press('Control+b');

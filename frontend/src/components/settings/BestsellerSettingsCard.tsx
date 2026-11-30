@@ -2,15 +2,17 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { LoaderCircle, RefreshCw, X } from 'lucide-react';
+import { LoaderCircle, Plus, RefreshCw, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Toggle } from '@/components/settings/Toggle';
 import { BestsellerBadge } from '@/components/pos/BestsellerBadge';
+import { ProductSearchInput } from '@/components/pos/ProductSearchInput';
 import { useAuthStore } from '@/store/auth';
 import { tenantCan } from '@/lib/permissions';
+import { matchesProductSearch, parseQuantitySearch } from '@/lib/quantity-search';
 import { useFormatDate } from '@/hooks/useFormatDate';
 import {
   BESTSELLER_BADGE_STYLES,
@@ -61,6 +63,7 @@ function ExclusionList({
   disabled,
   onChange,
   removeLabel,
+  searchLabel,
 }: {
   label: string;
   placeholder: string;
@@ -69,11 +72,59 @@ function ExclusionList({
   disabled: boolean;
   onChange: (ids: string[]) => void;
   removeLabel: string;
+  searchLabel?: string;
 }) {
+  const tCommon = useTranslations('common');
+  const [search, setSearch] = useState('');
+  const query = parseQuantitySearch(search)?.query ?? search.trim();
   const nameOf = new Map(options.map((option) => [option.id, option.name]));
+  const available = options.filter(
+    (option) => !selected.includes(option.id) && matchesProductSearch(option.name, query),
+  );
+  const add = (id: string) => onChange([...selected, id].sort());
   return (
     <div className="grid gap-1.5">
       <span className="text-sm text-muted-foreground">{label}</span>
+      {searchLabel && (
+        <ProductSearchInput
+          placeholder={searchLabel}
+          value={search}
+          onChange={setSearch}
+          disabled={disabled}
+          onSubmit={() => {
+            if (!query) return;
+            const match =
+              available.find((option) => option.name.toLowerCase() === query.toLowerCase()) ??
+              (available.length === 1 ? available[0] : undefined);
+            if (match) add(match.id);
+          }}
+        />
+      )}
+      {query &&
+        (available.length ? (
+          <ul
+            aria-label={label}
+            className="mb-2 grid max-h-48 gap-1 overflow-y-auto rounded-lg border border-border bg-background p-1"
+          >
+            {available.map((option) => (
+              <li key={option.id}>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => add(option.id)}
+                  className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-sm hover:bg-muted focus-visible:outline-brand disabled:opacity-50"
+                >
+                  <Plus size={14} aria-hidden="true" className="shrink-0 text-brand" />
+                  <span className="min-w-0 break-words">{option.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p role="status" className="mb-2 text-sm text-muted-foreground">
+            {tCommon('noResults')}
+          </p>
+        ))}
       <div className="flex flex-wrap gap-1.5">
         {selected.map((id) => (
           <span
@@ -93,23 +144,24 @@ function ExclusionList({
             )}
           </span>
         ))}
-        <select
-          value=""
-          disabled={disabled}
-          onChange={(event) => {
-            if (event.target.value) onChange([...selected, event.target.value].sort());
-          }}
-          className="h-8 rounded-md border border-border bg-background px-2 text-xs"
-        >
-          <option value="">{placeholder}</option>
-          {options
-            .filter((option) => !selected.includes(option.id))
-            .map((option) => (
+        {!query && (
+          <select
+            aria-label={label}
+            value=""
+            disabled={disabled}
+            onChange={(event) => {
+              if (event.target.value) add(event.target.value);
+            }}
+            className="h-8 max-w-full rounded-md border border-border bg-background px-2 text-xs"
+          >
+            <option value="">{placeholder}</option>
+            {available.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.name}
               </option>
             ))}
-        </select>
+          </select>
+        )}
       </div>
     </div>
   );
@@ -405,6 +457,7 @@ export function BestsellerSettingsCard() {
         <p className="text-xs text-muted-foreground">{t('exclusionsHint')}</p>
         <ExclusionList
           label={t('excludedProducts')}
+          searchLabel={t('searchExcludedProducts')}
           placeholder={t('addExclusion')}
           options={menuItems}
           selected={draft.excludedProductIds}
