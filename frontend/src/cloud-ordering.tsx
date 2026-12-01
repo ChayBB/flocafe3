@@ -342,25 +342,22 @@ function Ordering({
   const [liveBranding, setLiveBranding] = useState<Branding>();
   const [bestsellerBadge, setBestsellerBadge] = useState<BestsellerBadgeConfig | null>(null);
   const [smartMeta, setSmartMeta] = useState<SmartMenuMeta | null>(null);
-  const smartSession = useRef(newSessionKey('cloud'));
+  const [smartSession] = useState(() => newSessionKey('cloud'));
   const suggestionIdMap = useRef(new Map<string, string>());
   const pendingSuggestion = useRef<{ productId: string; id: string } | null>(null);
   const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]);
   const [suggestionSheet, setSuggestionSheet] = useState(false);
-  const [suggestionOffer, setSuggestionOffer] = useState(0);
-  const smartEvents = useMemo(
-    () =>
-      createEventQueue((events) => {
-        const current = context.current;
-        if (!current) return Promise.resolve();
-        return request('/api/v1/recommendation-events', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${current.token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ events: events.map(cloudEvent) }),
-        });
-      }),
-    [],
-  );
+  const smartEventQueue = useRef<ReturnType<typeof createEventQueue> | null>(null);
+  const smartEvents = () =>
+    (smartEventQueue.current ??= createEventQueue((events) => {
+      const current = context.current;
+      if (!current) return Promise.resolve();
+      return request('/api/v1/recommendation-events', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${current.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ events: events.map(cloudEvent) }),
+      });
+    }));
   const branding = liveBranding ?? bakedBranding;
   const [tableName, setTableName] = useState('');
   const [qrOpen, setQrOpen] = useState(false);
@@ -405,83 +402,86 @@ function Ordering({
     [menu, snapshot, language],
   );
 
-  const load = useCallback(async function loadSession(renewed = false): Promise<void> {
-    try {
-      const params = new URLSearchParams(location.hash.slice(1));
-      const table = params.get('table');
-      const stored = table && sessionStorage.getItem(`flocafe-table-session:${table}`);
-      const preview =
-        table && uuid.test(table) && !params.has('table_token') && !stored
-          ? request('/api/v1/menu', { headers: { 'X-Flo-Table-Key': table } }).catch(() => null)
-          : null;
-      const current = await session();
-      const browse = async () => {
-        const table = new URLSearchParams(location.hash.slice(1)).get('table');
-        if (!table || !uuid.test(table)) throw new Error('กรุณาสแกน QR ประจำโต๊ะจากร้าน');
-        const data = await readMenu(
-          (await preview) ??
-            (await request('/api/v1/menu', { headers: { 'X-Flo-Table-Key': table } })),
-        );
-        context.current = null;
+  const load = useCallback(
+    async function loadSession(renewed = false): Promise<void> {
+      try {
+        const params = new URLSearchParams(location.hash.slice(1));
+        const table = params.get('table');
+        const stored = table && sessionStorage.getItem(`flocafe-table-session:${table}`);
+        const preview =
+          table && uuid.test(table) && !params.has('table_token') && !stored
+            ? request('/api/v1/menu', { headers: { 'X-Flo-Table-Key': table } }).catch(() => null)
+            : null;
+        const current = await session();
+        const browse = async () => {
+          const table = new URLSearchParams(location.hash.slice(1)).get('table');
+          if (!table || !uuid.test(table)) throw new Error('กรุณาสแกน QR ประจำโต๊ะจากร้าน');
+          const data = await readMenu(
+            (await preview) ??
+              (await request('/api/v1/menu', { headers: { 'X-Flo-Table-Key': table } })),
+          );
+          context.current = null;
+          setMenu(data.items);
+          setScrollPercent(data.scrollPercent);
+          if (data.branding) setLiveBranding(data.branding);
+          setBestsellerBadge(data.bestsellerBadge);
+          setSmartMeta(data.smartMeta);
+          setReady(true);
+          setExpired(true);
+          setCanReload(true);
+          setStatus('ดูเมนูได้ QR โต๊ะนี้ไม่พร้อมใช้งาน กรุณาแจ้งพนักงาน');
+        };
+        if (!current) {
+          await browse();
+          return;
+        }
+        const { token, cache } = current;
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+        const storageKey =
+          'flocafe-order:' +
+          Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null') as Attempt | null;
+        context.current = { token, storageKey };
+        setPending(saved ?? undefined);
+        if (saved) setOpen(true);
+        const prefetched = await preview;
+        const response = prefetched?.ok
+          ? prefetched
+          : await request('/api/v1/menu', {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+        if (response.status === 401) {
+          if (cache && !saved) sessionStorage.removeItem(cache);
+          setExpired(true);
+          if (saved) throw new Error('QR หมดอายุและยังไม่ทราบผล กรุณาให้พนักงานตรวจสอบออเดอร์');
+          if (cache) {
+            if (!renewed) {
+              await loadSession(true);
+              return;
+            }
+            await browse();
+            return;
+          }
+          throw new Error('QR หมดอายุ กรุณาลองใหม่หรือขอ QR จากพนักงาน');
+        }
+        const data = await readMenu(response);
+        context.current.revision = data.revision;
         setMenu(data.items);
         setScrollPercent(data.scrollPercent);
         if (data.branding) setLiveBranding(data.branding);
         setBestsellerBadge(data.bestsellerBadge);
         setSmartMeta(data.smartMeta);
         setReady(true);
-        setExpired(true);
+        setCanReload(false);
+        setExpired(false);
+        setStatus(saved ? 'ยังไม่ทราบผลของรายการก่อนหน้า กดส่งรายการเดิมอีกครั้งเพื่อตรวจผล' : '');
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : 'เปิดรายการสั่งอาหารไม่ได้ กรุณาลองใหม่');
         setCanReload(true);
-        setStatus('ดูเมนูได้ QR โต๊ะนี้ไม่พร้อมใช้งาน กรุณาแจ้งพนักงาน');
-      };
-      if (!current) {
-        await browse();
-        return;
       }
-      const { token, cache } = current;
-      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-      const storageKey =
-        'flocafe-order:' +
-        Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-      const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null') as Attempt | null;
-      context.current = { token, storageKey };
-      setPending(saved ?? undefined);
-      if (saved) setOpen(true);
-      const prefetched = await preview;
-      const response = prefetched?.ok
-        ? prefetched
-        : await request('/api/v1/menu', {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-      if (response.status === 401) {
-        if (cache && !saved) sessionStorage.removeItem(cache);
-        setExpired(true);
-        if (saved) throw new Error('QR หมดอายุและยังไม่ทราบผล กรุณาให้พนักงานตรวจสอบออเดอร์');
-        if (cache) {
-          if (!renewed) {
-            await loadSession(true);
-            return;
-          }
-          await browse();
-          return;
-        }
-        throw new Error('QR หมดอายุ กรุณาลองใหม่หรือขอ QR จากพนักงาน');
-      }
-      const data = await readMenu(response);
-      context.current.revision = data.revision;
-      setMenu(data.items);
-      setScrollPercent(data.scrollPercent);
-      if (data.branding) setLiveBranding(data.branding);
-      setBestsellerBadge(data.bestsellerBadge);
-      setSmartMeta(data.smartMeta);
-      setReady(true);
-      setCanReload(false);
-      setExpired(false);
-      setStatus(saved ? 'ยังไม่ทราบผลของรายการก่อนหน้า กดส่งรายการเดิมอีกครั้งเพื่อตรวจผล' : '');
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'เปิดรายการสั่งอาหารไม่ได้ กรุณาลองใหม่');
-      setCanReload(true);
-    }
-  }, []);
+    },
+    [setOpen],
+  );
 
   const sentRequest = useRef(0);
   const refreshSent = useCallback(async () => {
@@ -695,27 +695,37 @@ function Ordering({
     }
     if (weighedLimit([{ ...line, quantity }])) return;
     setStatus('');
-    setCart(
+    const nextCart =
       index < 0
         ? [...cart, line]
-        : cart.map((item, i) => (i === index ? { ...line, quantity } : item)),
-    );
-    if (!fromSuggestion) setSuggestionOffer((offer) => offer + 1);
+        : cart.map((item, i) => (i === index ? { ...line, quantity } : item));
+    setCart(nextCart);
+    if (
+      !fromSuggestion &&
+      suggestionsFor(nextCart).length > 0 &&
+      mayShowPopup(smartMeta, smartSession)
+    ) {
+      recordPopup(smartSession);
+      setSuggestionSheet(true);
+    }
   }
 
-  const suggestions = suggestFor({
-    meta: smartMeta,
-    products: presentation.products,
-    cart: cart.flatMap((line) => {
-      const info = lineInfo(line);
-      return info.product
-        ? [{ productId: info.product.id, addonIds: line.addons?.map((addon) => addon.id) }]
-        : [];
-    }),
-    channel: 'qr',
-    sessionKey: smartSession.current,
-    dismissed: dismissedSuggestions,
-  });
+  function suggestionsFor(items: Line[]) {
+    return suggestFor({
+      meta: smartMeta,
+      products: presentation.products,
+      cart: items.flatMap((line) => {
+        const info = lineInfo(line);
+        return info.product
+          ? [{ productId: info.product.id, addonIds: line.addons?.map((addon) => addon.id) }]
+          : [];
+      }),
+      channel: 'qr',
+      sessionKey: smartSession,
+      dismissed: dismissedSuggestions,
+    });
+  }
+  const suggestions = suggestionsFor(cart);
   const suggestionId = (suggestion: Suggestion) => {
     const key = suggestion.recommendation.key;
     let id = suggestionIdMap.current.get(key);
@@ -727,7 +737,7 @@ function Ordering({
   };
   const pickSuggestion = (suggestion: Suggestion) => {
     const id = suggestionId(suggestion);
-    smartEvents.push({ kind: 'accepted', ...eventFields(suggestion, id) });
+    smartEvents().push({ kind: 'accepted', ...eventFields(suggestion, id) });
     setSuggestionSheet(false);
     pendingSuggestion.current = { productId: suggestion.product.id, id };
     if (productNeedsCustomizer(suggestion.product)) {
@@ -737,21 +747,14 @@ function Ordering({
     }
   };
   const dismissSuggestion = (suggestion: Suggestion) => {
-    smartEvents.push({ kind: 'dismissed', ...eventFields(suggestion, suggestionId(suggestion)) });
+    smartEvents().push({ kind: 'dismissed', ...eventFields(suggestion, suggestionId(suggestion)) });
     setDismissedSuggestions((keys) => [...keys, suggestion.recommendation.key]);
   };
   const showSuggestion = (suggestion: Suggestion) =>
-    smartEvents.push(
+    smartEvents().push(
       { kind: 'impression', ...eventFields(suggestion, suggestionId(suggestion)) },
       suggestion.recommendation.key,
     );
-  useEffect(() => {
-    if (!suggestionOffer || !suggestions.length) return;
-    if (!mayShowPopup(smartMeta, smartSession.current)) return;
-    recordPopup(smartSession.current);
-    setSuggestionSheet(true);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [suggestionOffer]);
 
   async function send(confirmed = false) {
     const current = context.current;
