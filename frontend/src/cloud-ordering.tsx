@@ -21,7 +21,7 @@ import {
   type GuestOrderItem,
 } from '@/components/server-app/GuestOrderHistory';
 import type { GuestBillRequestFailure } from '@/components/server-app/GuestBill';
-import { cloudGuestOrder } from '@/lib/cloud-guest-order';
+import { cloudGuestOrder, cloudSentItemLine } from '@/lib/cloud-guest-order';
 import { Ltr } from '@/components/layout/Ltr';
 import {
   presentCloudMenu,
@@ -295,18 +295,6 @@ function readSentOrders(data: unknown): SentOrder[] | null {
   )
     ? orders
     : null;
-}
-
-function sentItemLine(item: SentOrder['items'][number]) {
-  // The Cloud snapshots variant names as "Product – Variant".
-  const separator = ' – ';
-  const split = item.has_variant ? item.name.indexOf(separator) : -1;
-  return kdsItemLine({
-    product_name: split > 0 ? item.name.slice(0, split) : item.name,
-    variant_selection: split > 0 ? { name: item.name.slice(split + separator.length) } : null,
-    addons: item.addons,
-    special_instructions: item.note,
-  });
 }
 
 function SentStatus({ status }: { status: string }) {
@@ -1226,7 +1214,7 @@ function Ordering({
                           })),
                         )
                         .map(({ order, item, key }) => {
-                          const line = sentItemLine(item);
+                          const line = cloudSentItemLine(item);
                           return (
                             <li key={key} className="flex items-start justify-between gap-2 py-3">
                               <div className="min-w-0">

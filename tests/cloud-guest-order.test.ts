@@ -1,6 +1,6 @@
 /** Cloud table-QR guests: the order history and bill read the POS bill the Cloud relays. */
 import assert from 'node:assert/strict';
-import { cloudGuestOrder } from '../frontend/src/lib/cloud-guest-order';
+import { cloudGuestOrder, cloudSentItemLine } from '../frontend/src/lib/cloud-guest-order';
 
 const posBill = {
   order_number: 'ORD-26',
@@ -70,4 +70,29 @@ assert.equal(
   'a malformed POS bill is ignored',
 );
 assert.equal(cloudGuestOrder({}, []), null, 'nothing ordered shows the empty state');
+
+const variants = cloudGuestOrder({ bill: null }, [
+  {
+    status: 'created',
+    pos_order_number: null,
+    items: [
+      { name: 'ข้าวไข่เจียว หมู/กุ้ง/ไก่ – หมู', has_variant: true, note: 'หมู', quantity: 1 },
+      { name: 'Ice – Medium', has_variant: true, note: 'Medium', quantity: 1 },
+      { name: 'Tea – Cold brew', has_variant: false, quantity: 1 },
+    ],
+  },
+]);
+assert.deepEqual(
+  variants?.items.map((item) => item.product_name),
+  [
+    cloudSentItemLine({ name: 'ข้าวไข่เจียว หมู/กุ้ง/ไก่ – หมู', has_variant: true, note: 'หมู', quantity: 1 }).name,
+    cloudSentItemLine({ name: 'Ice – Medium', has_variant: true, note: 'Medium', quantity: 1 }).name,
+    'Tea – Cold brew',
+  ],
+  'Cloud-only orders name variants the way the KDS does; a dash in a plain name stays',
+);
+assert.ok(
+  !variants?.items[0].product_name.includes(' – '),
+  'the variant is merged into the name, not appended after a dash',
+);
 console.log('Cloud guest order checks passed');

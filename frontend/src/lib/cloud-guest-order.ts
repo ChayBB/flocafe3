@@ -1,10 +1,26 @@
 import type { GuestOrder, GuestOrderItem } from '@/components/server-app/GuestOrderHistory';
+import { kdsItemLine } from '@/lib/item-options-note';
 
 interface CloudSentItem {
   name: string;
+  has_variant?: boolean;
   quantity: number;
+  note?: string;
   status?: string | null;
   total_satang?: number;
+  addons?: { name: string; quantity: number }[];
+}
+
+/** A Cloud order line as the KDS shows it; the Cloud snapshots variants as "Product – Variant". */
+export function cloudSentItemLine(item: CloudSentItem) {
+  const separator = ' – ';
+  const split = item.has_variant ? item.name.indexOf(separator) : -1;
+  return kdsItemLine({
+    product_name: split > 0 ? item.name.slice(0, split) : item.name,
+    variant_selection: split > 0 ? { name: item.name.slice(split + separator.length) } : null,
+    addons: item.addons ?? [],
+    special_instructions: item.note ?? '',
+  });
 }
 
 interface CloudSentOrder {
@@ -97,7 +113,7 @@ export function cloudGuestOrder(
       items.push({
         id: items.length + 1,
         product_id: '',
-        product_name: item.name,
+        product_name: cloudSentItemLine(item).name,
         quantity: item.quantity,
         status:
           item.status ??
