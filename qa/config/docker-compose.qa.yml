@@ -1,0 +1,56 @@
+name: flocafe3-qa
+
+x-qa-boundary: &qa-boundary
+  image: flocafe3-qa-local:phase32-review
+  pull_policy: never
+  profiles: [validation]
+  user: '10001:10001'
+  read_only: true
+  init: true
+  restart: 'no'
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  networks: [qa_only]
+
+services:
+  flocafe:
+    <<: *qa-boundary
+    entrypoint: [node, --eval]
+    command: ["throw new Error('Phase 3.2 review only. Verified runtime launcher required.')"]
+    working_dir: /app
+    cpus: 1.0
+    mem_limit: 1024m
+    pids_limit: 128
+    environment:
+      NODE_ENV: test
+      TMPDIR: /qa/runtime
+      E2E_BASE_URL: http://127.0.0.1:31641
+      E2E_KDS_BASE_URL: http://127.0.0.1:31642
+      E2E_SERVER_APP_BASE_URL: http://127.0.0.1:31643
+      FLO_MATRIX_OFFLINE: '1'
+      FLO_WHATSAPP_SOCKET_DISABLED: '1'
+      FLO_E2E_SKIP_OPTIONAL_NETWORK: '1'
+    ports:
+      - '127.0.0.1:31641:31641'
+      - '127.0.0.1:31642:31642'
+      - '127.0.0.1:31643:31643'
+    volumes:
+      - qa_runtime:/qa/runtime
+      - qa_logs:/qa/logs
+
+  mock-printer:
+    <<: *qa-boundary
+    entrypoint: [node, --eval]
+    command: ["throw new Error('Phase 3.2 review only. Approved ESC/POS mock adapter required.')"]
+    cpus: 0.25
+    mem_limit: 128m
+    pids_limit: 32
+
+networks:
+  qa_only:
+    driver: bridge
+    internal: true
+
+volumes:
+  qa_runtime:
+  qa_logs:

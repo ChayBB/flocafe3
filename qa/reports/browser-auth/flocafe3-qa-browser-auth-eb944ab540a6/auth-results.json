@@ -1,0 +1,42 @@
+{
+  "scope": "Master plan first authentication batch",
+  "browserSandboxRequested": true,
+  "cases": [
+    {
+      "id": "QA-AUTH-001",
+      "status": "BLOCKED",
+      "actual": "Runner setup did not complete; case not executed"
+    },
+    {
+      "id": "QA-AUTH-002",
+      "status": "BLOCKED",
+      "actual": "Runner setup did not complete; case not executed"
+    },
+    {
+      "id": "QA-AUTH-003",
+      "status": "BLOCKED",
+      "actual": "Runner setup did not complete; case not executed"
+    },
+    {
+      "id": "QA-AUTH-004",
+      "status": "BLOCKED",
+      "actual": "Runner setup did not complete; case not executed"
+    },
+    {
+      "id": "QA-AUTH-005",
+      "status": "BLOCKED",
+      "actual": "Runner setup did not complete; case not executed"
+    }
+  ],
+  "setupError": "browserType.launch: Target page, context or browser has been closed\nBrowser logs:\n\n<launching> /ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --user-data-dir=/tmp/playwright_chromiumdev_profile-8bkjMx --remote-debugging-pipe --no-startup-window\n<launched> pid=20\n[pid=20][err] Check failed: sys_chroot(\"/proc/self/fdinfo/\") == 0\n[pid=20][err] [1129/053202.679525:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:268] Zygote process exited prematurely with exit code -1 (namespace sandbox)\nCall log:\n  - <launching> /ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --user-data-dir=/tmp/playwright_chromiumdev_profile-8bkjMx --remote-debugging-pipe --no-startup-window\n  - <launched> pid=20\n  - [pid=20][err] Check failed: sys_chroot(\"/proc/self/fdinfo/\") == 0\n  - [pid=20][err] [1129/053202.679525:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:268] Zygote process exited prematurely with exit code -1 (namespace sandbox)\n  - [pid=20] <gracefully close start>\n  - [pid=20] <kill>\n  - [pid=20] <will force kill>\n  - [pid=20] <process did exit: exitCode=null, signal=SIGTRAP>\n  - [pid=20] starting temporary directories cleanup\n  - [pid=20] finished temporary directories cleanup\n  - [pid=20] <gracefully close end>\n",
+  "status": "FAIL",
+  "runtimeDatabase": "/qa/runtime/run-285eee6bfea6e775/appdata/flo.db",
+  "runner": {
+    "name": "flocafe3-qa-browser-auth-eb944ab540a6",
+    "imageId": "sha256:8284fda3143b00bc017ddaf330c8142a7662d94a723557c96f207113195d42ea",
+    "seccompSha256": "cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849",
+    "volume": "flocafe3-qa-browser-auth-eb944ab540a6-results",
+    "evidenceDirectory": "qa/reports/browser-auth/flocafe3-qa-browser-auth-eb944ab540a6",
+    "cleanup": "PASS"
+  }
+}

@@ -1,0 +1,19 @@
+# Phase 3 design reference. This file is not executable startup configuration.
+# Existing browser harness variables. Proposed ports are not reserved.
+E2E_BASE_URL=http://127.0.0.1:31641
+E2E_KDS_BASE_URL=http://127.0.0.1:31642
+E2E_SERVER_APP_BASE_URL=http://127.0.0.1:31643
+
+# Existing selective runtime switches, not a process isolation boundary.
+FLO_MATRIX_OFFLINE=1
+FLO_WHATSAPP_SOCKET_DISABLED=1
+FLO_E2E_SKIP_OPTIONAL_NETWORK=1
+
+# Proposed filesystem layout, to be bound and verified by an approved QA launcher.
+# Runtime: qa/runtime/<run-id>
+# Application data: qa/runtime/<run-id>/appdata
+# SQLite: qa/runtime/<run-id>/appdata/flo.db
+# Logs: qa/runtime/<run-id>/logs
+# External integrations: disabled by default. Mock printing on a dedicated loopback sink.
+# No real PromptPay accounts, payment provider, Connector identity or notifications.
+# Do not load .env files or inherit live application settings.

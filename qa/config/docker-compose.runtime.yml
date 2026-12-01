@@ -1,0 +1,59 @@
+name: flocafe3-qa
+
+x-qa-boundary: &qa-boundary
+  image: flocafe3-qa-local:phase3-runtime
+  pull_policy: never
+  user: '10001:10001'
+  read_only: true
+  init: true
+  restart: 'no'
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  networks: [qa_only]
+  dns: [127.0.0.1]
+  tmpfs: ['/tmp:size=67108864,mode=1777,noexec,nosuid']
+
+services:
+  flocafe:
+    <<: *qa-boundary
+    entrypoint: [node]
+    command: [tests/e2e-server.cjs]
+    working_dir: /app
+    cpus: 1.0
+    mem_limit: 1024m
+    pids_limit: 128
+    environment:
+      NODE_ENV: test
+      TMPDIR: /qa/runtime
+      E2E_BASE_URL: http://127.0.0.1:31641
+      E2E_KDS_BASE_URL: http://127.0.0.1:31642
+      E2E_SERVER_APP_BASE_URL: http://127.0.0.1:31643
+      FLO_MATRIX_OFFLINE: '1'
+      FLO_WHATSAPP_SOCKET_DISABLED: '1'
+      FLO_E2E_SKIP_OPTIONAL_NETWORK: '1'
+    volumes:
+      - qa_runtime:/qa/runtime
+      - qa_logs:/qa/logs
+    depends_on:
+      mock-printer:
+        condition: service_started
+
+  mock-printer:
+    <<: *qa-boundary
+    entrypoint: [node]
+    command: [qa/scripts/mock-printer.cjs]
+    working_dir: /app
+    cpus: 0.25
+    mem_limit: 128m
+    pids_limit: 32
+    volumes:
+      - qa_logs:/qa/logs
+
+networks:
+  qa_only:
+    driver: bridge
+    internal: true
+
+volumes:
+  qa_runtime:
+  qa_logs:

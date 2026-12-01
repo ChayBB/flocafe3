@@ -1,0 +1,42 @@
+{
+  "environmentId": "flocafe3-phase3-20261128",
+  "status": "BLOCKED",
+  "checkType": "read_only_discovery",
+  "runtimePreflightExecuted": false,
+  "approvedFollowUp": {
+    "command": "node qa/scripts/preflight.cjs --qa <absolute QA database path>",
+    "exitCode": 1,
+    "passed": ["explicit QA mode", "canonical path for the proposed database", "point-in-time port snapshot"],
+    "failedCheck": "runtime-containment",
+    "rejectionTestsPassed": ["missing QA mode", "repository-root database path", "runtime sibling path", "parent traversal", "relative path"],
+    "actualJunctionFixtureTested": false,
+    "containerEngineAvailable": false,
+    "wslInstalled": true,
+    "dedicatedWslContainmentVerified": false
+  },
+  "mandatoryChecks": [
+    { "id": 1, "check": "Explicit QA mode", "result": "NOT_RUN", "evidence": "No approved Phase 3 runtime or launcher was created." },
+    { "id": 2, "check": "Database belongs to approved QA runtime", "result": "BLOCKED", "evidence": "Existing harness uses an OS temporary directory. No canonical approved-root check was found." },
+    { "id": 3, "check": "Database differs from production", "result": "NOT_RUN", "evidence": "No database was opened by this phase." },
+    { "id": 4, "check": "Alias, symlink and junction protection", "result": "BLOCKED", "evidence": "The existing launch path does not verify canonical containment or all reparse points." },
+    { "id": 5, "check": "QA ports isolated", "result": "BLOCKED", "evidence": "No matching listener in observed TCP snapshot. All three services bind to 0.0.0.0 and no contained runtime verified." },
+    { "id": 6, "check": "Production credentials absent in QA process", "result": "NOT_RUN", "evidence": "No QA process launched. Environment values and credential files were not read." },
+    { "id": 7, "check": "Production endpoints blocked", "result": "BLOCKED", "evidence": "No enforced QA-wide HTTP, socket or network allowlist verified. Local Docker engine unavailable." },
+    { "id": 8, "check": "Real printer queues blocked", "result": "BLOCKED", "evidence": "Mock ESC/POS exists. Existing bootstrap does not enforce mock-only transport or block the host spooler." },
+    { "id": 9, "check": "Live KDS endpoints blocked", "result": "BLOCKED", "evidence": "Loopback client settings alone do not enforce LAN isolation." },
+    { "id": 10, "check": "Real payment providers blocked", "result": "NOT_RUN", "evidence": "Synthetic payment settings and network containment not established." },
+    { "id": 11, "check": "Production Connector polling disabled", "result": "NOT_RUN", "evidence": "No Connector launched or polled. Runtime containment and configuration verification remain pending." },
+    { "id": 12, "check": "Customer notifications disabled or mocked", "result": "NOT_RUN", "evidence": "Source confirms an existing WhatsApp switch. Runtime egress and notification isolation have not been verified." }
+  ],
+  "validation": {
+    "startup": "NOT_RUN",
+    "health": "NOT_RUN",
+    "databaseInitialization": "NOT_RUN",
+    "sqliteIntegrityCheck": "NOT_RUN",
+    "foreignKeyCheck": "NOT_RUN",
+    "unexpectedWritesCheck": "NOT_RUN",
+    "unsafeConfigurationRejections": "NOT_RUN",
+    "shutdown": "NOT_RUN",
+    "reset": "NOT_RUN"
+  }
+}

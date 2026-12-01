@@ -1,0 +1,13 @@
+**
+!frontend/
+!frontend/node_modules/
+!frontend/node_modules/playwright/
+!frontend/node_modules/playwright/**
+!frontend/node_modules/playwright-core/
+!frontend/node_modules/playwright-core/**
+!qa/
+!qa/scripts/
+!qa/scripts/browser-auth.cjs
+!qa/config/
+!qa/config/Dockerfile.browser
+!qa/config/Dockerfile.browser.dockerignore

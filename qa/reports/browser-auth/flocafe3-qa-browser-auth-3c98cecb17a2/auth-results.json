@@ -1,0 +1,64 @@
+{
+  "scope": "Master plan first authentication batch",
+  "browserSandboxRequested": true,
+  "cases": [
+    {
+      "id": "QA-AUTH-001",
+      "status": "FAIL",
+      "error": "page.waitForFunction: Timeout 15000ms exceeded."
+    },
+    {
+      "id": "QA-AUTH-002",
+      "status": "PASS",
+      "actual": {
+        "loginAttempts": 1,
+        "role": "server",
+        "tablePickerVisible": true,
+        "uiLanguage": "th",
+        "theme": "light"
+      }
+    },
+    {
+      "id": "QA-AUTH-003",
+      "status": "PASS",
+      "actual": {
+        "login": 401,
+        "authenticatedSession": false,
+        "protectedOrders": 401,
+        "code": "ambiguous_credentials"
+      }
+    },
+    {
+      "id": "QA-AUTH-004",
+      "status": "PASS",
+      "actual": {
+        "login": 401,
+        "authenticatedSession": false,
+        "protectedOrders": 401,
+        "posRevisitRedirectedToLogin": true
+      }
+    },
+    {
+      "id": "QA-AUTH-005",
+      "status": "PASS",
+      "actual": {
+        "logout": 200,
+        "staleProtectedOrders": 401
+      }
+    }
+  ],
+  "browserVersion": "159.0.8154.6",
+  "sandboxDisableFlagAbsent": true,
+  "browserSandboxVerified": true,
+  "status": "FAIL",
+  "runtimeDatabase": "/qa/runtime/run-285eee6bfea6e775/appdata/flo.db",
+  "runner": {
+    "name": "flocafe3-qa-browser-auth-3c98cecb17a2",
+    "imageId": "sha256:8284fda3143b00bc017ddaf330c8142a7662d94a723557c96f207113195d42ea",
+    "seccompSha256": "cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849",
+    "volume": "flocafe3-qa-browser-auth-3c98cecb17a2-results",
+    "addedCapability": "SYS_CHROOT for Chromium namespace sandbox filesystem jail",
+    "evidenceDirectory": "qa/reports/browser-auth/flocafe3-qa-browser-auth-3c98cecb17a2",
+    "cleanup": "PASS"
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "status": "PASS",
+  "runId": "flocafe3-qa-probe-25d14e81c2ea",
+  "scope": "Disposable infrastructure probes only; no FloCafe workload",
+  "checks": [
+    {
+      "name": "inside network is internal",
+      "status": "PASS"
+    },
+    {
+      "name": "outside network is internal",
+      "status": "PASS"
+    },
+    {
+      "name": "flocafe3-qa-probe-25d14e81c2ea-peer-0 boundary",
+      "status": "PASS"
+    },
+    {
+      "name": "flocafe3-qa-probe-25d14e81c2ea-peer-1 boundary",
+      "status": "PASS"
+    },
+    {
+      "name": "private peer responds",
+      "status": "PASS"
+    },
+    {
+      "name": "disallowed synthetic peer is healthy",
+      "status": "PASS"
+    },
+    {
+      "name": "cross-network synthetic destination blocked",
+      "status": "PASS"
+    },
+    {
+      "name": "no IPv4 default route",
+      "status": "PASS"
+    },
+    {
+      "name": "root filesystem rejects writes",
+      "status": "PASS"
+    }
+  ],
+  "cleanup": [
+    {
+      "name": "flocafe3-qa-probe-25d14e81c2ea-peer-1",
+      "status": "PASS"
+    },
+    {
+      "name": "flocafe3-qa-probe-25d14e81c2ea-peer-0",
+      "status": "PASS"
+    },
+    {
+      "name": "flocafe3-qa-probe-25d14e81c2ea-outside",
+      "status": "PASS"
+    },
+    {
+      "name": "flocafe3-qa-probe-25d14e81c2ea-inside",
+      "status": "PASS"
+    }
+  ],
+  "engineVersion": "29.9.2",
+  "imageId": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+}

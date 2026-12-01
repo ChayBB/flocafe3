@@ -1,0 +1,11 @@
+{
+  "status": "PASS",
+  "scope": "QA services only; no reset or production data operation",
+  "applicationShutdownExitCode": 0,
+  "stopThenStart": "PASS",
+  "previousDatabasePreserved": "/qa/runtime/run-64a74b5c8872344b/appdata/flo.db",
+  "currentDatabase": "/qa/runtime/run-285eee6bfea6e775/appdata/flo.db",
+  "previousDatabaseExistsAfterRestart": true,
+  "volumesRetained": ["flocafe3-qa_qa_runtime", "flocafe3-qa_qa_logs"],
+  "finalState": "Both QA services running; no published ports"
+}

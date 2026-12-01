@@ -1,0 +1,70 @@
+{
+  "environmentId": "flocafe3-phase3-20261128",
+  "status": "DOCKER_BROWSER_READY_WINDOWS_PENDING",
+  "composeReview": {
+    "status": "PASS",
+    "unsafeMutationsRejected": 20,
+    "runtimeContainment": "VERIFIED_FOR_INTERNAL_API_AND_MOCK_PRINTER",
+    "engineAvailable": true,
+    "evidence": "qa/reports/QA_COMPOSE_REVIEW_RESULTS.json"
+  },
+  "dockerProbe": {
+    "status": "PASS",
+    "checksPassed": 9,
+    "cleanup": "PASS",
+    "scope": "Disposable Redis infrastructure only; FloCafe containment not verified",
+    "evidence": "qa/reports/QA_DOCKER_PROBE_RESULTS.json"
+  },
+  "applicationVersion": "3.14.1",
+  "branch": "master",
+  "commit": "ad05d91c72b5159d70b45d5723c868b0dfb452ca",
+  "workingTree": "Existing local changes preserved",
+  "actualDatabasePath": "/qa/runtime/run-285eee6bfea6e775/appdata/flo.db",
+  "actualPorts": [31641, 31642, 31643],
+  "portExposure": "Internal container network only; no published host ports",
+  "qaContainers": ["26a384dd4bee", "cd13a4bce4f0"],
+  "qaProcessIds": [],
+  "proposedPorts": { "api": 31641, "kds": 31642, "serverApp": 31643 },
+  "database": { "schemaVersion": 154, "integrityCheck": "ok", "foreignKeyCheck": "PASS" },
+  "configurationSources": [
+    "package.json",
+    "frontend/playwright.config.ts",
+    "tests/e2e-urls.cjs",
+    "tests/e2e-server.cjs",
+    "main/index.ts",
+    "main/db.ts",
+    "main/server.ts",
+    "main/kds-server.ts",
+    "main/server-app.ts",
+    "main/services/qr-cloud/config.ts",
+    "main/routes/payment-methods.ts"
+  ],
+  "mockServices": { "printer": "Internal TCP capture on mock-printer:19100; actual printer API smoke passed", "payment": "QA Manual Tender; no provider transaction executed", "connector": "Fresh synthetic database without production identity; outbound network absent", "kds": "Internal KDS health passed", "notifications": "WhatsApp disabled in fixture settings and process environment" },
+  "evidence": ["qa/reports/QA_RUNTIME_RESULTS.json", "qa/reports/QA_RUNTIME_SMOKE_RESULTS.json", "qa/reports/QA_RUNTIME_LIFECYCLE_RESULTS.json", "qa/reports/QA_DOCKER_PROBE_RESULTS.json"],
+  "createdFiles": [
+    "qa/reports/QA_ENVIRONMENT_REPORT.md",
+    "qa/reports/QA_ISOLATION_REPORT.md",
+    "qa/config/QA_ENVIRONMENT_CONFIG.example",
+    "qa/reports/QA_RUN_GUIDE.md",
+    "qa/reports/QA_PREFLIGHT_RESULTS.json",
+    "qa/reports/QA_ENVIRONMENT_MANIFEST.json",
+    "qa/reports/QA_PHASE3_SUMMARY.md"
+  ],
+  "followUpFiles": ["qa/.gitignore", "qa/scripts/preflight.cjs", "qa/scripts/preflight.test.cjs"],
+  "modifiedApplicationFiles": [],
+  "modifiedHarnessFiles": ["tests/e2e-server.cjs"],
+  "browserBatch": {
+    "status": "PASS",
+    "casesPassed": 5,
+    "browserSandboxVerified": true,
+    "evidence": "qa/reports/QA_BROWSER_AUTH_RESULTS.json",
+    "liveCaseResults": "qa/reports/QA_EXECUTION_RESULTS.json"
+  },
+  "masterPlan": {
+    "file": "FloCafe3-QA-Master-Test-Plan.xlsx",
+    "sha256": "D8D249FBC529B6CEF9796B49E903CB0FF4C4D3DFBDE03DFF5ADF02360E216764",
+    "cases": 204,
+    "executedThisPhase": 5,
+    "status": "5_PASS_199_NOT_RUN_BASELINE_WORKBOOK_UNCHANGED"
+  }
+}

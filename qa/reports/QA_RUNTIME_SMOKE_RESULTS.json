@@ -1,0 +1,44 @@
+{
+  "status": "PASS",
+  "scope": "Environment smoke checks; no master-plan cases",
+  "checks": [
+    {
+      "name": "no IPv4 default route",
+      "status": "PASS"
+    },
+    {
+      "name": "mock printer resolves on private network",
+      "status": "PASS"
+    },
+    {
+      "name": "unapproved DNS name does not resolve",
+      "status": "PASS"
+    },
+    {
+      "name": "synthetic external destination unreachable",
+      "status": "PASS"
+    },
+    {
+      "name": "synthetic manager login",
+      "status": "PASS"
+    },
+    {
+      "name": "real printer API sends to mock",
+      "status": "PASS"
+    },
+    {
+      "name": "mock captures print bytes",
+      "status": "PASS"
+    }
+  ],
+  "printCaptures": [
+    {
+      "bytes": 429,
+      "sha256": "20fc9f510b83d53f21c7592a23475989420f6e1b32fd8dc9e560e90447295a8e"
+    },
+    {
+      "bytes": 9,
+      "sha256": "5433630ed11d03fd11a5aaa7e8fdf36f3d21901b85716f42d06e002c0c0a865a"
+    }
+  ]
+}

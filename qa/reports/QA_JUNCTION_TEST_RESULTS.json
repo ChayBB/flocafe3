@@ -1,0 +1,45 @@
+{
+  "status": "PASS",
+  "checks": [
+    {
+      "name": "normal QA path",
+      "result": "PASS",
+      "detail": "No database file was created."
+    },
+    {
+      "name": "relative traversal",
+      "result": "PASS",
+      "detail": "Relative path rejected."
+    },
+    {
+      "name": "absolute outside path",
+      "result": "PASS",
+      "detail": "Synthetic outside path rejected."
+    },
+    {
+      "name": "case-insensitive filesystem alias",
+      "result": "PASS",
+      "detail": "Case-only aliases to an existing directory are rejected by the canonical spelling rule."
+    },
+    {
+      "name": "Windows junction",
+      "result": "PASS",
+      "detail": "Created a live link to a synthetic target and checked the database candidate."
+    },
+    {
+      "name": "Windows symbolic link",
+      "result": "PASS",
+      "detail": "Created a live link to a synthetic target and checked the database candidate."
+    },
+    {
+      "name": "nested junction",
+      "result": "PASS",
+      "detail": "Created a live link to a synthetic target and checked the database candidate."
+    },
+    {
+      "name": "unsafe reset path input",
+      "result": "PASS",
+      "detail": "The preflight rejects a synthetic outside directory. No reset command exists or was invoked."
+    }
+  ]
+}

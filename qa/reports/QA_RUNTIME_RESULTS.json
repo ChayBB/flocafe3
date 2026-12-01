@@ -1,0 +1,75 @@
+{
+  "database": "/qa/runtime/run-285eee6bfea6e775/appdata/flo.db",
+  "schemaVersion": 154,
+  "integrity": "ok",
+  "foreignKeys": [],
+  "health": [
+    {
+      "port": 31641,
+      "status": 200,
+      "service": "Flo Local API",
+      "healthy": true
+    },
+    {
+      "port": 31642,
+      "status": 200,
+      "service": "Flo KDS Server",
+      "healthy": true
+    },
+    {
+      "port": 31643,
+      "status": 200,
+      "service": "Flo Server App",
+      "healthy": true
+    }
+  ],
+  "users": [
+    {
+      "role": "cashier",
+      "count": 1
+    },
+    {
+      "role": "chef",
+      "count": 1
+    },
+    {
+      "role": "manager",
+      "count": 1
+    },
+    {
+      "role": "owner",
+      "count": 1
+    },
+    {
+      "role": "server",
+      "count": 7
+    }
+  ],
+  "tables": 14,
+  "printers": [
+    {
+      "connection_type": "network",
+      "ip_address": "mock-printer",
+      "port": 19100
+    }
+  ],
+  "manualTender": true,
+  "fixtureValid": true,
+  "status": "PASS",
+  "containers": [
+    {
+      "id": "26a384dd4bee",
+      "service": "flocafe",
+      "running": true,
+      "startedAt": "2026-11-29T03:30:07.90554141Z",
+      "imageId": "sha256:df40cdee0e278e8c53b1bca6d6ab4061e09ed64b278e6b9b79f1b987b3cd831c"
+    },
+    {
+      "id": "cd13a4bce4f0",
+      "service": "mock-printer",
+      "running": true,
+      "startedAt": "2026-11-29T03:30:07.743332883Z",
+      "imageId": "sha256:df40cdee0e278e8c53b1bca6d6ab4061e09ed64b278e6b9b79f1b987b3cd831c"
+    }
+  ]
+}

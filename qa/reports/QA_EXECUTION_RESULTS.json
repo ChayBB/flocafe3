@@ -1,0 +1,1681 @@
+{
+  "planSha256": "d8d249fbc529b6cef9796b49e903cb0ff4c4d3dfbde03dff5adf02360e216764",
+  "planModified": false,
+  "counts": {
+    "PASS": 5,
+    "NOT_RUN": 199
+  },
+  "cases": [
+    {
+      "id": "QA-AUTH-001",
+      "module": "Login and permissions",
+      "priority": "P1",
+      "scenario": "Owner sign-in",
+      "expected": "The owner session loads the expected store and retains owner permissions after reload.",
+      "status": "PASS",
+      "actual": {
+        "login": 200,
+        "roleAfterReload": "owner",
+        "tenantId": 1,
+        "staffAdministration": 200
+      },
+      "evidence": "qa/reports/QA_BROWSER_AUTH_RESULTS.json",
+      "runtimeDatabase": "/qa/runtime/run-285eee6bfea6e775/appdata/flo.db"
+    },
+    {
+      "id": "QA-AUTH-002",
+      "module": "Login and permissions",
+      "priority": "P1",
+      "scenario": "Server four-digit code",
+      "expected": "The server session starts once and exposes the authorized ordering screen.",
+      "status": "PASS",
+      "actual": {
+        "loginAttempts": 1,
+        "role": "server",
+        "tablePickerVisible": true,
+        "uiLanguage": "th",
+        "theme": "light"
+      },
+      "evidence": "qa/reports/QA_BROWSER_AUTH_RESULTS.json",
+      "runtimeDatabase": "/qa/runtime/run-285eee6bfea6e775/appdata/flo.db"
+    },
+    {
+      "id": "QA-AUTH-003",
+      "module": "Login and permissions",
+      "priority": "P1",
+      "scenario": "Ambiguous staff code",
+      "expected": "The app refuses to resolve an ambiguous account and exposes no authenticated session.",
+      "status": "PASS",
+      "actual": {
+        "login": 401,
+        "authenticatedSession": false,
+        "protectedOrders": 401,
+        "code": "ambiguous_credentials"
+      },
+      "evidence": "qa/reports/QA_BROWSER_AUTH_RESULTS.json",
+      "runtimeDatabase": "/qa/runtime/run-285eee6bfea6e775/appdata/flo.db"
+    },
+    {
+      "id": "QA-AUTH-004",
+      "module": "Login and permissions",
+      "priority": "P0",
+      "scenario": "Disabled staff sign-in",
+      "expected": "Authentication fails and protected order data remains unavailable.",
+      "status": "PASS",
+      "actual": {
+        "login": 401,
+        "authenticatedSession": false,
+        "protectedOrders": 401,
+        "posRevisitRedirectedToLogin": true
+      },
+      "evidence": "qa/reports/QA_BROWSER_AUTH_RESULTS.json",
+      "runtimeDatabase": "/qa/runtime/run-285eee6bfea6e775/appdata/flo.db"
+    },
+    {
+      "id": "QA-AUTH-005",
+      "module": "Login and permissions",
+      "priority": "P0",
+      "scenario": "Revoked session",
+      "expected": "The revoked session cannot read orders after logout.",
+      "status": "PASS",
+      "actual": {
+        "logout": 200,
+        "staleProtectedOrders": 401
+      },
+      "evidence": "qa/reports/QA_BROWSER_AUTH_RESULTS.json",
+      "runtimeDatabase": "/qa/runtime/run-285eee6bfea6e775/appdata/flo.db"
+    },
+    {
+      "id": "QA-AUTH-006",
+      "module": "Login and permissions",
+      "priority": "P1",
+      "scenario": "Inactivity lock with failed logout",
+      "expected": "The app locks locally, clears the local session and does not show a catalog error due to the clock advance.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-AUTH-007",
+      "module": "Login and permissions",
+      "priority": "P0",
+      "scenario": "Role permitted to act on another waiter’s order",
+      "expected": "The append succeeds on the existing order and audit attribution identifies W02.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-AUTH-008",
+      "module": "Login and permissions",
+      "priority": "P0",
+      "scenario": "Server access to staff administration",
+      "expected": "Protected staff data remains inaccessible and the UI follows the configured page policy.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-AUTH-009",
+      "module": "Login and permissions",
+      "priority": "P0",
+      "scenario": "Permission change during a session",
+      "expected": "The backend refuses the now-unauthorized mutation and the source order stays assigned to its table.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-AUTH-010",
+      "module": "Login and permissions",
+      "priority": "P1",
+      "scenario": "Cashier credential isolation",
+      "expected": "The new session displays its own identity and is not given the prior actor’s unsent cart.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-AUTH-011",
+      "module": "Login and permissions",
+      "priority": "P1",
+      "scenario": "Session expiry on mobile",
+      "expected": "The app redirects or asks for sign-in and no order is created.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-AUTH-012",
+      "module": "Login and permissions",
+      "priority": "P0",
+      "scenario": "Sensitive action requires authorized actor",
+      "expected": "Only the permitted actor can approve and the audit identifies that actor.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-MENU-001",
+      "module": "Menu and modifiers",
+      "priority": "P1",
+      "scenario": "Thai and English lookup",
+      "expected": "The matching products appear and unrelated products are filtered.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-MENU-002",
+      "module": "Menu and modifiers",
+      "priority": "P0",
+      "scenario": "Independent variant pricing",
+      "expected": "Two variant IDs remain distinct and extended pre-tax prices are THB 60 and THB 180.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-MENU-003",
+      "module": "Menu and modifiers",
+      "priority": "P0",
+      "scenario": "Variant plus modifier price",
+      "expected": "Authoritative add-on and variant prices produce the expected amount for the configured add-on quantity.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-MENU-004",
+      "module": "Menu and modifiers",
+      "priority": "P1",
+      "scenario": "Required modifier minimum",
+      "expected": "The control prevents the incomplete line and accepts the valid selection.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-MENU-005",
+      "module": "Menu and modifiers",
+      "priority": "P1",
+      "scenario": "Modifier maximum selection",
+      "expected": "The third option cannot be added and existing choices are retained.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-MENU-006",
+      "module": "Menu and modifiers",
+      "priority": "P1",
+      "scenario": "Edit draft variant",
+      "expected": "Only Large reaches the order and the existing notes are retained.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-MENU-007",
+      "module": "Menu and modifiers",
+      "priority": "P1",
+      "scenario": "Different notes preserve line identity",
+      "expected": "Both notes remain distinguishable in the order and kitchen ticket.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-MENU-008",
+      "module": "Menu and modifiers",
+      "priority": "P0",
+      "scenario": "Stale catalog selection",
+      "expected": "The server rejects the invalid option without substitution or partial creation.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-MENU-009",
+      "module": "Menu and modifiers",
+      "priority": "P1",
+      "scenario": "Inventory portion by variant",
+      "expected": "Ledger quantity follows the respective recipe multipliers.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-MENU-010",
+      "module": "Menu and modifiers",
+      "priority": "P1",
+      "scenario": "Kitchen-priced item",
+      "expected": "The line is visibly pending before pricing and receives the authorized price once.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-MENU-011",
+      "module": "Menu and modifiers",
+      "priority": "P1",
+      "scenario": "Item availability refresh",
+      "expected": "Sold-out state follows each surface policy and unavailable selections cannot be submitted.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-MENU-012",
+      "module": "Menu and modifiers",
+      "priority": "P1",
+      "scenario": "Print bilingual modifiers",
+      "expected": "Both printed artifacts identify the same variant and modifier without losing text.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-TABLE-001",
+      "module": "Table management",
+      "priority": "P0",
+      "scenario": "Open a vacant table",
+      "expected": "The accepted order is assigned to A01 and the table shows the active order.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-TABLE-002",
+      "module": "Table management",
+      "priority": "P0",
+      "scenario": "Append to occupied table",
+      "expected": "The existing active order receives the item and no extra open order is created.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-TABLE-003",
+      "module": "Table management",
+      "priority": "P1",
+      "scenario": "Visible identifier in multiple sections",
+      "expected": "Each item belongs to the table actually chosen in its section.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-TABLE-004",
+      "module": "Table management",
+      "priority": "P0",
+      "scenario": "Transfer to vacant table",
+      "expected": "The order ID and items are retained, A01 clears and A02 owns the order.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-TABLE-005",
+      "module": "Table management",
+      "priority": "P0",
+      "scenario": "Merge two open tables",
+      "expected": "All eligible lines appear once on the destination with no active duplicate at source.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-TABLE-006",
+      "module": "Table management",
+      "priority": "P0",
+      "scenario": "Transfer collision with another device",
+      "expected": "Only a permitted outcome persists and no order or line is overwritten.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-TABLE-007",
+      "module": "Table management",
+      "priority": "P0",
+      "scenario": "Merge during concurrent append",
+      "expected": "Each accepted item appears once on the final intended order or receives a definitive rejection.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-TABLE-008",
+      "module": "Table management",
+      "priority": "P0",
+      "scenario": "Transfer during settlement",
+      "expected": "The application applies the payment-state policy without misassigning the bill or items.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-TABLE-009",
+      "module": "Table management",
+      "priority": "P0",
+      "scenario": "Previous table QR after transfer",
+      "expected": "Each link follows the documented session lifecycle and exposes only its authorized table.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-TABLE-010",
+      "module": "Table management",
+      "priority": "P1",
+      "scenario": "Backup table visibility",
+      "expected": "Groups and ordering match the staff plan and the toggle policy.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-TABLE-011",
+      "module": "Table management",
+      "priority": "P1",
+      "scenario": "Table ready counts",
+      "expected": "Displayed counts update for the correct table and status.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-TABLE-012",
+      "module": "Table management",
+      "priority": "P0",
+      "scenario": "Table reuse after payment",
+      "expected": "The old order remains historical and the new party receives a distinct order.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-WAITER-001",
+      "module": "Waiter mobile ordering",
+      "priority": "P0",
+      "scenario": "Double-tap send",
+      "expected": "Exactly one accepted intent and one line are persisted.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-WAITER-002",
+      "module": "Waiter mobile ordering",
+      "priority": "P0",
+      "scenario": "Accepted send loses response",
+      "expected": "The retry returns the original outcome and no duplicate line appears.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-WAITER-003",
+      "module": "Waiter mobile ordering",
+      "priority": "P0",
+      "scenario": "Stale table history response",
+      "expected": "The open history stays associated with A02 and shows no A01 lines.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-WAITER-004",
+      "module": "Waiter mobile ordering",
+      "priority": "P1",
+      "scenario": "Table history retry",
+      "expected": "A load error appears first, and the successful retry displays the existing lines.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-WAITER-005",
+      "module": "Waiter mobile ordering",
+      "priority": "P0",
+      "scenario": "Table change while sending",
+      "expected": "The in-flight intent remains bound to A01 and table switching follows the busy-state policy.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-WAITER-006",
+      "module": "Waiter mobile ordering",
+      "priority": "P1",
+      "scenario": "Edit draft on phone",
+      "expected": "The cart returns with the updated option and preserved table.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-WAITER-007",
+      "module": "Waiter mobile ordering",
+      "priority": "P1",
+      "scenario": "Send kitchen notes",
+      "expected": "The accepted order contains the exact normalized notes and shows kitchen status.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-WAITER-008",
+      "module": "Waiter mobile ordering",
+      "priority": "P1",
+      "scenario": "Confirm several dishes served",
+      "expected": "Only selected dishes move to served, while the other remains ready.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-WAITER-009",
+      "module": "Waiter mobile ordering",
+      "priority": "P1",
+      "scenario": "Cancel pending versus served",
+      "expected": "Only allowed transitions occur and the KDS reflects the cancellation once.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-WAITER-010",
+      "module": "Waiter mobile ordering",
+      "priority": "P1",
+      "scenario": "Physical iPhone Safari flow",
+      "expected": "Controls are reachable, item reaches the correct table, and history opens without error.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-WAITER-011",
+      "module": "Waiter mobile ordering",
+      "priority": "P0",
+      "scenario": "LAN drop during send and reopen",
+      "expected": "The original intent is resolved without losing or duplicating an accepted order.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-WAITER-012",
+      "module": "Waiter mobile ordering",
+      "priority": "P1",
+      "scenario": "Server rejects unchanged draft",
+      "expected": "The server denies the addition and the app provides an actionable outcome with no extra line.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QUICK-001",
+      "module": "Quick Order",
+      "priority": "P1",
+      "scenario": "Open and close quick panel",
+      "expected": "The panel toggles once per action and the toolbar reflects its state.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QUICK-002",
+      "module": "Quick Order",
+      "priority": "P1",
+      "scenario": "Pin while scrolling",
+      "expected": "Pinned content remains accessible while unpinned content follows the menu.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QUICK-003",
+      "module": "Quick Order",
+      "priority": "P1",
+      "scenario": "Narrow responsive toolbar",
+      "expected": "The toolbar and panel stay within viewport width.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QUICK-004",
+      "module": "Quick Order",
+      "priority": "P1",
+      "scenario": "Personal pin order",
+      "expected": "W01 retains order and W02 retains separate preferences.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QUICK-005",
+      "module": "Quick Order",
+      "priority": "P1",
+      "scenario": "Edit-drawer pin controls",
+      "expected": "The default quick panel reflects the saved selection once.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QUICK-006",
+      "module": "Quick Order",
+      "priority": "P1",
+      "scenario": "Repeated quick taps",
+      "expected": "Draft quantity reflects intended taps and no order has been submitted.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QUICK-007",
+      "module": "Quick Order",
+      "priority": "P1",
+      "scenario": "Variant opens options",
+      "expected": "Customizer opens and the chosen variant enters the draft exactly once.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QUICK-008",
+      "module": "Quick Order",
+      "priority": "P1",
+      "scenario": "Sold-out quick item",
+      "expected": "The unavailable item cannot enter the draft.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QUICK-009",
+      "module": "Quick Order",
+      "priority": "P1",
+      "scenario": "Shared store pins versus personal pins",
+      "expected": "New profile sees defaults and W01’s overrides follow precedence.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QUICK-010",
+      "module": "Quick Order",
+      "priority": "P1",
+      "scenario": "Sticky menu and search focus",
+      "expected": "Search remains usable and the chosen quick state is preserved.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QUICK-011",
+      "module": "Quick Order",
+      "priority": "P2",
+      "scenario": "Quick Order after orientation change",
+      "expected": "Controls remain usable and content does not obscure the send button.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QUICK-012",
+      "module": "Quick Order",
+      "priority": "P2",
+      "scenario": "Member shortcut capability",
+      "expected": "The shortcut visibility and enabled state match current settings and implemented member lookup capability.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QR-001",
+      "module": "QR Ordering",
+      "priority": "P0",
+      "scenario": "Two devices order simultaneously",
+      "expected": "Both accepted intents reach one open order for the table without duplicate lines.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QR-002",
+      "module": "QR Ordering",
+      "priority": "P0",
+      "scenario": "Identical intent replay",
+      "expected": "Outcome is replayed and order and print counts remain unchanged.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QR-003",
+      "module": "QR Ordering",
+      "priority": "P1",
+      "scenario": "Same-device cooldown",
+      "expected": "Early request receives cooldown, and the later eligible request is accepted once.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QR-004",
+      "module": "QR Ordering",
+      "priority": "P1",
+      "scenario": "Visible cooldown feedback",
+      "expected": "The cart remains and the guest can see why it was not sent. Phase 1 identified a likely failure.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QR-005",
+      "module": "QR Ordering",
+      "priority": "P0",
+      "scenario": "Two variants in one guest cart",
+      "expected": "Both variant IDs, prices and quantities appear in the correct order and history.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QR-006",
+      "module": "QR Ordering",
+      "priority": "P0",
+      "scenario": "Server catalog price controls guest bill",
+      "expected": "Accepted line is rebuilt from catalog pricing.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QR-007",
+      "module": "QR Ordering",
+      "priority": "P0",
+      "scenario": "Expired table session",
+      "expected": "The previous session cannot submit into the next party’s order.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QR-008",
+      "module": "QR Ordering",
+      "priority": "P1",
+      "scenario": "Sticker unlock",
+      "expected": "Guest cannot send before approval and can send after the intended table opens.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QR-009",
+      "module": "QR Ordering",
+      "priority": "P1",
+      "scenario": "Guest bill request",
+      "expected": "Correct table is alerted and follows the configured bill workflow.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QR-010",
+      "module": "QR Ordering",
+      "priority": "P0",
+      "scenario": "Guest token table scope",
+      "expected": "Each device can read or order only under its allowed table session.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QR-011",
+      "module": "QR Ordering",
+      "priority": "P1",
+      "scenario": "Quota and staff approval",
+      "expected": "Submission waits without adding lines before approval and adds exactly once after approval.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-QR-012",
+      "module": "QR Ordering",
+      "priority": "P1",
+      "scenario": "Real QR scanner and mobile browser",
+      "expected": "Scanning reaches the correct table, and the intended variant appears once.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CLOUD-001",
+      "module": "Cloud Connector",
+      "priority": "P1",
+      "scenario": "Connector configuration round trip",
+      "expected": "The accepted value is 2,000 ms and existing unrelated settings are preserved.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CLOUD-002",
+      "module": "Cloud Connector",
+      "priority": "P1",
+      "scenario": "Polling floor validation",
+      "expected": "The boundary rejects below floor and accepts 2,000 ms.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CLOUD-003",
+      "module": "Cloud Connector",
+      "priority": "P0",
+      "scenario": "Cloud submission delivery",
+      "expected": "Exactly one POS order and one acknowledged cloud outcome are correlated.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CLOUD-004",
+      "module": "Cloud Connector",
+      "priority": "P0",
+      "scenario": "Lost ACK and redelivery",
+      "expected": "Redelivery recovers the recorded result and creates no extra restaurant item.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CLOUD-005",
+      "module": "Cloud Connector",
+      "priority": "P0",
+      "scenario": "Connector restart mid-batch",
+      "expected": "All eligible jobs complete once and no pending job disappears.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CLOUD-006",
+      "module": "Cloud Connector",
+      "priority": "P1",
+      "scenario": "WebSocket fallback to polling",
+      "expected": "Eligible work drains by the supported fallback and health state reflects transport change.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CLOUD-007",
+      "module": "Cloud Connector",
+      "priority": "P0",
+      "scenario": "Authoritative price mismatch",
+      "expected": "Configured review behavior applies without unintended POS write or success ACK.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CLOUD-008",
+      "module": "Cloud Connector",
+      "priority": "P0",
+      "scenario": "Awaiting payment on target table",
+      "expected": "The order follows the documented hold/review path and does not alter the frozen bill.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CLOUD-009",
+      "module": "Cloud Connector",
+      "priority": "P0",
+      "scenario": "Settle and close remote bill",
+      "expected": "Correct remote bill closes once and payment matches the local settlement.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CLOUD-010",
+      "module": "Cloud Connector",
+      "priority": "P1",
+      "scenario": "Backlog drain after offline window",
+      "expected": "All eligible queued work eventually reconciles, with drift and drain time recorded.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CLOUD-011",
+      "module": "Cloud Connector",
+      "priority": "P1",
+      "scenario": "Cloud venue scale",
+      "expected": "No unreconciled delivery remains and latency is recorded against the approved budget.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CLOUD-012",
+      "module": "Cloud Connector",
+      "priority": "P0",
+      "scenario": "Connector ownership boundaries",
+      "expected": "A store’s identity cannot read or acknowledge the other store’s delivery.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-KDS-001",
+      "module": "KDS and TTS",
+      "priority": "P0",
+      "scenario": "Category routing",
+      "expected": "Every line appears on the configured station without appearing on an unrelated station.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-KDS-002",
+      "module": "KDS and TTS",
+      "priority": "P0",
+      "scenario": "Station reassignment during open service",
+      "expected": "Visibility follows the approved station policy with complete item accountability.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-KDS-003",
+      "module": "KDS and TTS",
+      "priority": "P1",
+      "scenario": "Item lifecycle",
+      "expected": "KDS and waiter show the same durable status.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-KDS-004",
+      "module": "KDS and TTS",
+      "priority": "P0",
+      "scenario": "Unauthorized KDS transition",
+      "expected": "Only actors allowed for that action and station can change state.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-KDS-005",
+      "module": "KDS and TTS",
+      "priority": "P1",
+      "scenario": "Thai TTS queue",
+      "expected": "Speech payload contains the intended language and dish information.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-KDS-006",
+      "module": "KDS and TTS",
+      "priority": "P1",
+      "scenario": "Cancellation announcement",
+      "expected": "KDS records the cancellation and generates the configured announcement.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-KDS-007",
+      "module": "KDS and TTS",
+      "priority": "P1",
+      "scenario": "Takeaway change announcement",
+      "expected": "Configured takeaway notice appears for the correct item.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-KDS-008",
+      "module": "KDS and TTS",
+      "priority": "P0",
+      "scenario": "KDS reconnect and order replay",
+      "expected": "Both accepted orders reappear once in the correct station view.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-KDS-009",
+      "module": "KDS and TTS",
+      "priority": "P1",
+      "scenario": "Reopen announcement freshness",
+      "expected": "Only eligible events announce according to freshness policy.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-KDS-010",
+      "module": "KDS and TTS",
+      "priority": "P1",
+      "scenario": "Burst and audio backpressure",
+      "expected": "No eligible station item is lost and queue behavior meets the configured speech policy.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-KDS-011",
+      "module": "KDS and TTS",
+      "priority": "P0",
+      "scenario": "Order paid before served",
+      "expected": "The kitchen retains visibility of owed food until its lifecycle is complete.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-KDS-012",
+      "module": "KDS and TTS",
+      "priority": "P2",
+      "scenario": "Physical audio and reconnect",
+      "expected": "Audio is audible when enabled and mute policy behaves consistently.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PRINT-001",
+      "module": "Printer routing",
+      "priority": "P0",
+      "scenario": "Route KOT by station",
+      "expected": "Each KOT contains only lines routed to its intended station.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PRINT-002",
+      "module": "Printer routing",
+      "priority": "P0",
+      "scenario": "Order replay does not reprint KOT",
+      "expected": "The same durable intent does not produce duplicate automatic KOT output.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PRINT-003",
+      "module": "Printer routing",
+      "priority": "P1",
+      "scenario": "Receipt printer selection",
+      "expected": "Receipt reaches the mapped receipt printer only.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PRINT-004",
+      "module": "Printer routing",
+      "priority": "P1",
+      "scenario": "Thai mixed-script layout",
+      "expected": "Golden-width rules hold and totals remain aligned.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PRINT-005",
+      "module": "Printer routing",
+      "priority": "P1",
+      "scenario": "Printer disconnected before write",
+      "expected": "Order stays durable and print failure or recovery is observable.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PRINT-006",
+      "module": "Printer routing",
+      "priority": "P0",
+      "scenario": "Uncertain write acknowledgment",
+      "expected": "The job is classified according to uncertainty policy and duplicates are detectable.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PRINT-007",
+      "module": "Printer routing",
+      "priority": "P1",
+      "scenario": "Reprint distinguishable from automatic send",
+      "expected": "Explicit reprint is attributable and does not alter billing.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PRINT-008",
+      "module": "Printer routing",
+      "priority": "P1",
+      "scenario": "Route change with queued work",
+      "expected": "Pending work follows documented route policy without disappearing.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PRINT-009",
+      "module": "Printer routing",
+      "priority": "P1",
+      "scenario": "Paper-width calibration",
+      "expected": "Effective column widths and wrapping match the active profile.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PRINT-010",
+      "module": "Printer routing",
+      "priority": "P1",
+      "scenario": "Physical receipt cut",
+      "expected": "Hardware output is legible and cut action matches its profile.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PRINT-011",
+      "module": "Printer routing",
+      "priority": "P1",
+      "scenario": "Physical multi-station KOT routing",
+      "expected": "Each station receives the intended slip once.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PRINT-012",
+      "module": "Printer routing",
+      "priority": "P2",
+      "scenario": "Printer queue drain at peak",
+      "expected": "All eligible jobs reconcile and latency is assessed against the approved budget.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PAY-001",
+      "module": "Billing and payment",
+      "priority": "P0",
+      "scenario": "Minor-unit bill math",
+      "expected": "Stored line taxation and total match the configured rounding and expected minor units.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PAY-002",
+      "module": "Billing and payment",
+      "priority": "P0",
+      "scenario": "Cash rounding and change",
+      "expected": "Applied payment and change follow configured cash rules and balance reaches zero.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PAY-003",
+      "module": "Billing and payment",
+      "priority": "P0",
+      "scenario": "Mock PromptPay settlement",
+      "expected": "One payment reaches the intended bill and the synthetic provider result reconciles.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PAY-004",
+      "module": "Billing and payment",
+      "priority": "P0",
+      "scenario": "Partial cash and PromptPay balance",
+      "expected": "Remaining balance is exact after first payment and zero at final settlement.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PAY-005",
+      "module": "Billing and payment",
+      "priority": "P0",
+      "scenario": "Concurrent payment retry",
+      "expected": "One business settlement occurs and replay has a consistent outcome.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PAY-006",
+      "module": "Billing and payment",
+      "priority": "P0",
+      "scenario": "Competing cashiers",
+      "expected": "Total applied remains bounded by the intended collectible amount.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PAY-007",
+      "module": "Billing and payment",
+      "priority": "P0",
+      "scenario": "Lost confirmation after commit",
+      "expected": "Payment is recovered without charging or deducting twice.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PAY-008",
+      "module": "Billing and payment",
+      "priority": "P0",
+      "scenario": "Split by selected items",
+      "expected": "Each item is allocated once and total tax/discount reconcile across splits.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PAY-009",
+      "module": "Billing and payment",
+      "priority": "P0",
+      "scenario": "Equal-share rounding",
+      "expected": "Share amounts sum to the original collectible amount exactly.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PAY-010",
+      "module": "Billing and payment",
+      "priority": "P0",
+      "scenario": "Refund settled sale",
+      "expected": "Refund remains bounded by the recorded sale and produces one adjustment.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PAY-011",
+      "module": "Billing and payment",
+      "priority": "P0",
+      "scenario": "Restart during partial settlement",
+      "expected": "Previous tender remains recorded and residual balance can be settled once.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-PAY-012",
+      "module": "Billing and payment",
+      "priority": "P0",
+      "scenario": "Mixed-payment reconciliation",
+      "expected": "Every bill satisfies its balance equation and tender totals match the ledger.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CASH-001",
+      "module": "Cash drawer and end-of-day",
+      "priority": "P1",
+      "scenario": "Open shift with float",
+      "expected": "The opening float is recorded once for the correct shift.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CASH-002",
+      "module": "Cash drawer and end-of-day",
+      "priority": "P0",
+      "scenario": "Close shift ties to transactions",
+      "expected": "Expected cash matches independent reconstruction and counted variance is explicit.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CASH-003",
+      "module": "Cash drawer and end-of-day",
+      "priority": "P1",
+      "scenario": "End-of-day daily boundary",
+      "expected": "Each transaction appears only in its assigned business day.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CASH-004",
+      "module": "Cash drawer and end-of-day",
+      "priority": "P1",
+      "scenario": "Two cashier shifts overlap",
+      "expected": "Each close attributes its permitted cash movements to the correct register session.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CASH-005",
+      "module": "Cash drawer and end-of-day",
+      "priority": "P1",
+      "scenario": "Close with discrepancy",
+      "expected": "Discrepancy is recorded explicitly without changing underlying payments.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CASH-006",
+      "module": "Cash drawer and end-of-day",
+      "priority": "P0",
+      "scenario": "Close duplicate request",
+      "expected": "The shift is not closed twice and the original result remains auditable.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CASH-007",
+      "module": "Cash drawer and end-of-day",
+      "priority": "P1",
+      "scenario": "Cash drawer trigger by tender",
+      "expected": "Drawer command follows the configured tender and printer policy.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CASH-008",
+      "module": "Cash drawer and end-of-day",
+      "priority": "P1",
+      "scenario": "Physical drawer pulse",
+      "expected": "The correct physical drawer opens under the selected pulse profile.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CASH-009",
+      "module": "Cash drawer and end-of-day",
+      "priority": "P1",
+      "scenario": "Print Z report after closure",
+      "expected": "Printed monetary totals and period match the closed shift report.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CASH-010",
+      "module": "Cash drawer and end-of-day",
+      "priority": "P1",
+      "scenario": "Open-order carryover into next day",
+      "expected": "Unpaid balances are preserved and totals exclude or include them according to report semantics.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CASH-011",
+      "module": "Cash drawer and end-of-day",
+      "priority": "P1",
+      "scenario": "Close while another till is active",
+      "expected": "C01 closes exactly once and C02 sale attribution is correct.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-CASH-012",
+      "module": "Cash drawer and end-of-day",
+      "priority": "P1",
+      "scenario": "Receipt reprint after close",
+      "expected": "Print action does not change tender, variance, or closing totals.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SMART-001",
+      "module": "Smart Sales",
+      "priority": "P1",
+      "scenario": "Three-tab settings persistence",
+      "expected": "Every field reads back from its original setting key with the expected value.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SMART-002",
+      "module": "Smart Sales",
+      "priority": "P1",
+      "scenario": "Support percentage round trip",
+      "expected": "0.5 maps to 0.005 and 1.25 maps to 0.0125 with consistent UI formatting.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SMART-003",
+      "module": "Smart Sales",
+      "priority": "P1",
+      "scenario": "Support rejects out-of-range input",
+      "expected": "Save is prevented or rejected, and the prior valid setting is retained.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SMART-004",
+      "module": "Smart Sales",
+      "priority": "P1",
+      "scenario": "Minimum pair count independent of Support",
+      "expected": "Support equals 0.5%, but the pair is filtered by minimum count.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SMART-005",
+      "module": "Smart Sales",
+      "priority": "P1",
+      "scenario": "Confidence and Lift thresholds",
+      "expected": "Candidates meet all configured thresholds and confidence direction is preserved.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SMART-006",
+      "module": "Smart Sales",
+      "priority": "P1",
+      "scenario": "Support uses paid basket denominator",
+      "expected": "Computed denominator and pair counts include only eligible baskets.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SMART-007",
+      "module": "Smart Sales",
+      "priority": "P1",
+      "scenario": "Bestseller exclusions",
+      "expected": "Excluded item and category are skipped while the eligible product remains ranked.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SMART-008",
+      "module": "Smart Sales",
+      "priority": "P2",
+      "scenario": "Auto-search excludes selected products",
+      "expected": "Results update immediately, selected items leave results and draft saves normally.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SMART-009",
+      "module": "Smart Sales",
+      "priority": "P1",
+      "scenario": "Manual recommendation rule",
+      "expected": "Persisted rule and channel policy control eligible recommendations.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SMART-010",
+      "module": "Smart Sales",
+      "priority": "P1",
+      "scenario": "Recommendation cooldown",
+      "expected": "Popup display follows interval and maximum-per-session policy.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SMART-011",
+      "module": "Smart Sales",
+      "priority": "P1",
+      "scenario": "Sold-out filtering",
+      "expected": "The unavailable item follows current eligibility policy even if ranked earlier.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SMART-012",
+      "module": "Smart Sales",
+      "priority": "P2",
+      "scenario": "Responsive and dark settings",
+      "expected": "Controls remain usable and values survive tab switches in both themes.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-LOYAL-001",
+      "module": "Member and promotion",
+      "priority": "P1",
+      "scenario": "Member earns points after payment",
+      "expected": "Eligible points accrue once after the required settlement state.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-LOYAL-002",
+      "module": "Member and promotion",
+      "priority": "P0",
+      "scenario": "Redeem points on bill",
+      "expected": "Discount and point deduction match configuration and happen once.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-LOYAL-003",
+      "module": "Member and promotion",
+      "priority": "P0",
+      "scenario": "Concurrent point redemption",
+      "expected": "Ledger does not overdraw and any invalid attempt is denied.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-LOYAL-004",
+      "module": "Member and promotion",
+      "priority": "P1",
+      "scenario": "Automatic promotion eligibility",
+      "expected": "Required promotion applies only to eligible lines and windows.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-LOYAL-005",
+      "module": "Member and promotion",
+      "priority": "P1",
+      "scenario": "Promotion code validity",
+      "expected": "Only the valid code adjusts the bill.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-LOYAL-006",
+      "module": "Member and promotion",
+      "priority": "P1",
+      "scenario": "Promotion crosses business-day boundary",
+      "expected": "Eligibility is consistent with the configured time semantics.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-LOYAL-007",
+      "module": "Member and promotion",
+      "priority": "P0",
+      "scenario": "Member and promotion on split bill",
+      "expected": "Proration and eligible points reconcile against original order and policy.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-LOYAL-008",
+      "module": "Member and promotion",
+      "priority": "P0",
+      "scenario": "Refund with earned points",
+      "expected": "Reversal follows the configured rules exactly once.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-LOYAL-009",
+      "module": "Member and promotion",
+      "priority": "P1",
+      "scenario": "No reward for failed payment",
+      "expected": "No paid-event points accrue until a valid settlement.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-LOYAL-010",
+      "module": "Member and promotion",
+      "priority": "P1",
+      "scenario": "Owner promotion edits during draft",
+      "expected": "Backend authoritative promotion decision is applied and displayed consistently.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-LOYAL-011",
+      "module": "Member and promotion",
+      "priority": "P1",
+      "scenario": "Membership disabled mode",
+      "expected": "Membership actions follow configured availability and no unintended points accrue.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-LOYAL-012",
+      "module": "Member and promotion",
+      "priority": "P2",
+      "scenario": "Member search with Thai data",
+      "expected": "Correct synthetic member is linked and similarly named account remains unchanged.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-STOCK-001",
+      "module": "Stock and inventory",
+      "priority": "P0",
+      "scenario": "Order deducts stock once",
+      "expected": "Recorded movements reflect one 3-unit deduction.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-STOCK-002",
+      "module": "Stock and inventory",
+      "priority": "P0",
+      "scenario": "Concurrent use of final stock",
+      "expected": "Results follow configured oversell policy with fully attributed stock movements.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-STOCK-003",
+      "module": "Stock and inventory",
+      "priority": "P0",
+      "scenario": "Cancel item reversal",
+      "expected": "Stock restoration matches the cancellation policy and is applied once.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-STOCK-004",
+      "module": "Stock and inventory",
+      "priority": "P1",
+      "scenario": "Variant recipe deduction",
+      "expected": "Ingredient movements match the recipe multipliers exactly.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-STOCK-005",
+      "module": "Stock and inventory",
+      "priority": "P1",
+      "scenario": "Add-on ledger movement",
+      "expected": "Add-on stock changes according to selected per-item quantity.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-STOCK-006",
+      "module": "Stock and inventory",
+      "priority": "P1",
+      "scenario": "Stock adjustment permissions",
+      "expected": "Only authorized adjustment appears in ledger and audit.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-STOCK-007",
+      "module": "Stock and inventory",
+      "priority": "P1",
+      "scenario": "Changing recipe after sale",
+      "expected": "Historical movement remains tied to prior recipe and new sale uses updated recipe.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-STOCK-008",
+      "module": "Stock and inventory",
+      "priority": "P0",
+      "scenario": "Move or merge does not rededuct",
+      "expected": "Inventory totals do not change solely because assignment changes.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-STOCK-009",
+      "module": "Stock and inventory",
+      "priority": "P1",
+      "scenario": "Restore preserves inventory precision",
+      "expected": "Amounts and precision survive restore with no extra deduction.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-STOCK-010",
+      "module": "Stock and inventory",
+      "priority": "P1",
+      "scenario": "Low-stock badge and actual stock",
+      "expected": "Badge tracks configured threshold and current availability policy.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-STOCK-011",
+      "module": "Stock and inventory",
+      "priority": "P0",
+      "scenario": "Full-day inventory tie-out",
+      "expected": "All SKU and ingredient movements reconcile without unexplained drift.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-STOCK-012",
+      "module": "Stock and inventory",
+      "priority": "P1",
+      "scenario": "Inactive ingredient linkage",
+      "expected": "The system follows supported validation or deduction rules without orphaned movement.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REPORT-001",
+      "module": "Reports and dashboard",
+      "priority": "P0",
+      "scenario": "Dashboard reconciles with paid bills",
+      "expected": "Revenue and paid bill counts match independently calculated amounts.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REPORT-002",
+      "module": "Reports and dashboard",
+      "priority": "P1",
+      "scenario": "Business timezone range",
+      "expected": "Each payment is attributed to the correct day with no overlap.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REPORT-003",
+      "module": "Reports and dashboard",
+      "priority": "P1",
+      "scenario": "Older sale found by search",
+      "expected": "An eligible older sale is retrievable. Phase 1 identified a known excluded finding.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REPORT-004",
+      "module": "Reports and dashboard",
+      "priority": "P1",
+      "scenario": "Accounting export accuracy",
+      "expected": "Export values match ledger and currency round-trip.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REPORT-005",
+      "module": "Reports and dashboard",
+      "priority": "P1",
+      "scenario": "Refund represented once",
+      "expected": "Sale and refund appear according to posting semantics without duplication.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REPORT-006",
+      "module": "Reports and dashboard",
+      "priority": "P1",
+      "scenario": "Split check aggregation",
+      "expected": "Parent and child totals do not double-count collected amounts.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REPORT-007",
+      "module": "Reports and dashboard",
+      "priority": "P1",
+      "scenario": "Table-turn metrics",
+      "expected": "Metrics follow supported definitions and exclude ineligible records.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REPORT-008",
+      "module": "Reports and dashboard",
+      "priority": "P1",
+      "scenario": "Role permissions in reports",
+      "expected": "Only configured roles can retrieve authorized reports or exports.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REPORT-009",
+      "module": "Reports and dashboard",
+      "priority": "P1",
+      "scenario": "Report refresh after delayed payment",
+      "expected": "Updated totals reflect eligible settlement exactly once.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REPORT-010",
+      "module": "Reports and dashboard",
+      "priority": "P2",
+      "scenario": "Empty report window",
+      "expected": "Zero/empty output is clear and no previous interval data is shown.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REPORT-011",
+      "module": "Reports and dashboard",
+      "priority": "P1",
+      "scenario": "Day close all-channel tie-out",
+      "expected": "All differences are zero or explained by documented report semantics.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REPORT-012",
+      "module": "Reports and dashboard",
+      "priority": "P2",
+      "scenario": "Report latency at volume",
+      "expected": "Measurements are captured against approved budgets and values remain correct.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REC-001",
+      "module": "Offline, recovery and performance",
+      "priority": "P0",
+      "scenario": "Core POS without WAN",
+      "expected": "Core workflow remains operational and use of external integrations follows offline policy.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REC-002",
+      "module": "Offline, recovery and performance",
+      "priority": "P0",
+      "scenario": "Restart after order acceptance",
+      "expected": "Accepted order is recoverable once with correct table and item quantities.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REC-003",
+      "module": "Offline, recovery and performance",
+      "priority": "P0",
+      "scenario": "Restart after tender commit",
+      "expected": "Persisted tender is recognized without duplicate charge or balance change.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REC-004",
+      "module": "Offline, recovery and performance",
+      "priority": "P0",
+      "scenario": "Restore valid backup",
+      "expected": "Restored dataset is authoritative, passes integrity checks and remains operational.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REC-005",
+      "module": "Offline, recovery and performance",
+      "priority": "P0",
+      "scenario": "Reject corrupt backup",
+      "expected": "Restore is refused and healthy baseline data remains intact.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REC-006",
+      "module": "Offline, recovery and performance",
+      "priority": "P0",
+      "scenario": "Pre-restore recovery copy",
+      "expected": "Recovery backup exists and represents the pre-restore state.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REC-007",
+      "module": "Offline, recovery and performance",
+      "priority": "P0",
+      "scenario": "Invalidate transient sessions on restore",
+      "expected": "Stale credentials and transient pairings are refused according to policy.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REC-008",
+      "module": "Offline, recovery and performance",
+      "priority": "P0",
+      "scenario": "Upgrade historical database fixture",
+      "expected": "Data and identifiers survive and migration is not reapplied inconsistently.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REC-009",
+      "module": "Offline, recovery and performance",
+      "priority": "P0",
+      "scenario": "Recovery of open service",
+      "expected": "Accepted state is retained and ambiguous drafts are recoverable by supported paths.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REC-010",
+      "module": "Offline, recovery and performance",
+      "priority": "P1",
+      "scenario": "Target business-day load",
+      "expected": "Accepted intents, line quantities, tender totals and close totals reconcile. Compare timings with approved budgets.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REC-011",
+      "module": "Offline, recovery and performance",
+      "priority": "P1",
+      "scenario": "Peak burst and service degradation",
+      "expected": "No accepted transaction disappears, and queues recover within the agreed budget.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-REC-012",
+      "module": "Offline, recovery and performance",
+      "priority": "P1",
+      "scenario": "Recovery time and recovery point",
+      "expected": "Record actual recovery time and the last recoverable transaction against agreed objectives.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SEC-001",
+      "module": "Security and tenant isolation",
+      "priority": "P0",
+      "scenario": "Unauthenticated protected reads",
+      "expected": "The application denies access without returning protected order data.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SEC-002",
+      "module": "Security and tenant isolation",
+      "priority": "P0",
+      "scenario": "Unauthorized role cannot refund",
+      "expected": "The controlled mutation is denied and the payment ledger is unchanged.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SEC-003",
+      "module": "Security and tenant isolation",
+      "priority": "P0",
+      "scenario": "KDS station authorization",
+      "expected": "The actor can modify only items permitted under the station policy.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SEC-004",
+      "module": "Security and tenant isolation",
+      "priority": "P0",
+      "scenario": "Guest surface excludes staff records",
+      "expected": "Only guest-scoped data is returned and staff records are protected.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SEC-005",
+      "module": "Security and tenant isolation",
+      "priority": "P0",
+      "scenario": "Separate desktop stores",
+      "expected": "Both installations remain isolated across sessions and records.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SEC-006",
+      "module": "Security and tenant isolation",
+      "priority": "P0",
+      "scenario": "Cloud delivery store isolation",
+      "expected": "Only the authorized store can view or acknowledge its configured work.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SEC-007",
+      "module": "Security and tenant isolation",
+      "priority": "P0",
+      "scenario": "Cloud report and config isolation",
+      "expected": "Neither store can retrieve the other store’s reports or connector settings.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SEC-008",
+      "module": "Security and tenant isolation",
+      "priority": "P0",
+      "scenario": "Session rotation after recovery",
+      "expected": "Required session invalidation preserves only a valid post-recovery session.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SEC-009",
+      "module": "Security and tenant isolation",
+      "priority": "P1",
+      "scenario": "Safe rate limiting",
+      "expected": "Configured limit activates and allowed clients recover after the window.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SEC-010",
+      "module": "Security and tenant isolation",
+      "priority": "P1",
+      "scenario": "Authorization audit attribution",
+      "expected": "Each audit row identifies its authenticated actor, table and action.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SEC-011",
+      "module": "Security and tenant isolation",
+      "priority": "P1",
+      "scenario": "Credential handling in diagnostics",
+      "expected": "Captured artifacts exclude secret material and unnecessary personal data.",
+      "status": "NOT_RUN"
+    },
+    {
+      "id": "QA-SEC-012",
+      "module": "Security and tenant isolation",
+      "priority": "P0",
+      "scenario": "Isolation under parallel connector work",
+      "expected": "Each order, bill and queue acknowledgment stays within its store scope.",
+      "status": "NOT_RUN"
+    }
+  ]
+}
