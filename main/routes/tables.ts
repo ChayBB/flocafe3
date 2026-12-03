@@ -64,6 +64,7 @@ import {
   type TableOwnerAssignmentMode,
   REZONE_SKIP_MAX_LENGTH,
   saveRezoneSkip,
+  reassignAfterRezone,
   setTableStaff,
   shuffleTableStaffNow,
 } from '../services/table-owner-rotation';
@@ -1096,6 +1097,7 @@ router.put('/zones', requirePermission('tables.manage'), (req: Request, res: Res
         );
         close.run(now(), id);
       }
+      reassignAfterRezone(db, actorOf(req), businessDate);
     });
     const numbers = db.prepare('SELECT number FROM tables WHERE id = ?');
     const label = (id: string) =>

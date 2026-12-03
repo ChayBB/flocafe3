@@ -28,6 +28,7 @@ const SHUFFLE_DAYS_KEY = 'table_owner_shuffle_days';
 const LAST_RUN_KEY = 'table_owner_assignment_last_run';
 const BACKUP_ENABLED_KEY = 'table_backup_enabled';
 const REZONE_SKIP_KEY = 'table_rezone_skip';
+const DAY_START_OWNERS_KEY = 'table_rotation_day_start_owners';
 export const REZONE_SKIP_MAX_LENGTH = 500;
 
 export interface TableOwnerAssignmentSettings {
@@ -301,10 +302,118 @@ function seededRandom(seed: string): () => number {
   };
 }
 
+/** Owners each table had when the business day began; later replans the same day avoid them too. */
+function dayStartOwners(db: Db, businessDate: string): Map<string, string> {
+  try {
+    const saved = JSON.parse(readSetting(db, DAY_START_OWNERS_KEY) ?? '') as {
+      date?: unknown;
+      owners?: Record<string, unknown>;
+    };
+    if (saved.date === businessDate && saved.owners && typeof saved.owners === 'object') {
+      return new Map(
+        Object.entries(saved.owners).filter(
+          (entry): entry is [string, string] => typeof entry[1] === 'string',
+        ),
+      );
+    }
+  } catch {
+    // A missing or unreadable snapshot is replaced by today's current owners below.
+  }
+  const owners = new Map(
+    activeTablesInOrder(db)
+      .filter((table) => table.owner_user_id)
+      .map((table) => [table.id, table.owner_user_id as string]),
+  );
+  writeSetting(
+    db,
+    DAY_START_OWNERS_KEY,
+    JSON.stringify({ date: businessDate, owners: Object.fromEntries(owners) }),
+  );
+  return owners;
+}
+
+/** Minimum-cost perfect matching on a square cost matrix; returns the column chosen for each row. */
+export function minimumCostAssignment(cost: number[][]): number[] {
+  const n = cost.length;
+  const u = new Array<number>(n + 1).fill(0);
+  const v = new Array<number>(n + 1).fill(0);
+  const match = new Array<number>(n + 1).fill(0);
+  const way = new Array<number>(n + 1).fill(0);
+  for (let row = 1; row <= n; row += 1) {
+    match[0] = row;
+    let column = 0;
+    const minimum = new Array<number>(n + 1).fill(Infinity);
+    const used = new Array<boolean>(n + 1).fill(false);
+    do {
+      used[column] = true;
+      const current = match[column];
+      let delta = Infinity;
+      let nextColumn = 0;
+      for (let j = 1; j <= n; j += 1) {
+        if (used[j]) continue;
+        const reduced = cost[current - 1][j - 1] - u[current] - v[j];
+        if (reduced < minimum[j]) {
+          minimum[j] = reduced;
+          way[j] = column;
+        }
+        if (minimum[j] < delta) {
+          delta = minimum[j];
+          nextColumn = j;
+        }
+      }
+      for (let j = 0; j <= n; j += 1) {
+        if (used[j]) {
+          u[match[j]] += delta;
+          v[j] -= delta;
+        } else {
+          minimum[j] -= delta;
+        }
+      }
+      column = nextColumn;
+    } while (match[column] !== 0);
+    do {
+      const previous = way[column];
+      match[column] = match[previous];
+      column = previous;
+    } while (column !== 0);
+  }
+  const result = new Array<number>(n).fill(0);
+  for (let j = 1; j <= n; j += 1) if (match[j] > 0) result[match[j] - 1] = j - 1;
+  return result;
+}
+
+/**
+ * Seats the rotated order on the runs so staff repeat as few of their day-start tables as possible;
+ * among equally fresh plans it keeps the plain daily shift.
+ */
+function leastRepeatOrder(
+  order: string[],
+  runs: ActiveTable[][],
+  previous: Map<string, string>,
+): string[] {
+  const n = order.length;
+  const cost = order.map((member, baseline) =>
+    order.map((_, slot) => {
+      const repeats =
+        slot < runs.length
+          ? runs[slot].filter((table) => previous.get(table.id) === member).length
+          : 0;
+      return repeats * (n + 1) + (slot === baseline ? 0 : 1);
+    }),
+  );
+  const seats = minimumCostAssignment(cost);
+  const seated = new Array<string>(n);
+  seats.forEach((slot, member) => {
+    seated[slot] = order[member];
+  });
+  return seated;
+}
+
 /**
  * The first `table_count` active tables, in zone then table order, are cut into one contiguous run
- * per staff member (see zoneRuns). Rotation shifts who takes which run by one every business day;
- * shuffle draws a fresh order per interval. Backups come from the neighbouring zone's staff.
+ * per staff member (see zoneRuns). Rotation shifts who takes which run every business day, seating
+ * staff away from the tables they held when the day began; shuffle draws a fresh order per
+ * interval. Backups come from the neighbouring zone's staff.
  */
 function plannedOwners(
   db: Db,
@@ -332,6 +441,9 @@ function plannedOwners(
     tables.map((table) => [table.id, { owner: null, backup: null }]),
   );
   const groups = zoneRuns(tables.slice(0, roster.table_count), order.length);
+  if (mode === 'rotate_daily') {
+    order = leastRepeatOrder(order, groups.flat(), dayStartOwners(db, businessDate));
+  }
   let next = 0;
   const owned = groups.map((group) => group.map((run) => ({ run, owner: order[next++] })));
   const spare = order[next] ?? null;
@@ -485,6 +597,18 @@ function applyAssignment(
       mode: settings.mode,
     }),
   );
+}
+
+/** After the floor plan is re-zoned, an automatic mode reassigns today's staff to the new zones. */
+export function reassignAfterRezone(
+  db: Db,
+  actorUserId: string | null,
+  businessDate = currentBusinessDate(db),
+): TableAssignmentChange[] {
+  return applyAssignment(db, businessDate, readTableOwnerAssignmentSettings(db), {
+    action: 'rezoned',
+    actorUserId,
+  });
 }
 
 export type StaffTablesValidation =

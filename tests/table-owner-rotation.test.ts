@@ -29,6 +29,7 @@ const {
 } = require('./helpers/test-setup');
 const { tableRoutes } = require('../main/routes/tables');
 const {
+  minimumCostAssignment,
   readTableOwnerAssignmentSettings,
   readTableStaffRoster,
   runTableOwnerAssignmentIfDue,
@@ -681,6 +682,75 @@ async function main() {
     assertOrThrow(
       onRes.data.changes > 0 && Object.values(backupsOf(db)).some((backup) => backup !== null),
       'turning backups on in an automatic mode replans them at once',
+    );
+    updateTableOwnerAssignmentSettings(db, { mode: 'manual', shuffle_days: 3 }, owner.userId);
+
+    // ── Daily rotation avoids repeat tables ──
+    assertEqualOrThrow(
+      minimumCostAssignment([
+        [4, 1, 3],
+        [2, 0, 5],
+        [3, 2, 2],
+      ]).join(','),
+      '1,0,2',
+      'the matching picks the cheapest seating',
+    );
+    const staffIds = ['staff-a', 'staff-b', 'staff-c'];
+    const repeats = (before: Record<string, string | null>, after: Record<string, string | null>) =>
+      ORDERED.filter((id) => before[id] && before[id] === after[id]).length;
+    saveTableStaffRoster(db, roster(staffIds), owner.userId);
+    updateTableOwnerAssignmentSettings(db, { mode: 'rotate_daily', shuffle_days: 3 }, owner.userId);
+    const dayOne = '2031-01-10';
+    const dayTwo = '2031-01-11';
+    runTableOwnerAssignmentIfDue(db, { businessDate: dayOne });
+    const dayOneOwners = owners(db);
+    runTableOwnerAssignmentIfDue(db, { businessDate: dayTwo });
+    assertEqualOrThrow(
+      repeats(dayOneOwners, owners(db)),
+      0,
+      'the next day every server moves to tables they did not hold',
+    );
+    saveTableStaffRoster(db, roster(['staff-a', 'staff-b']), owner.userId, dayTwo);
+    const twoStaff = owners(db);
+    const swapped = Object.fromEntries(
+      Object.entries(twoStaff).map(([id, member]) => [
+        id,
+        member === 'staff-a' ? 'staff-b' : member === 'staff-b' ? 'staff-a' : member,
+      ]),
+    );
+    assertOrThrow(
+      repeats(dayOneOwners, twoStaff) <= repeats(dayOneOwners, swapped),
+      'a smaller roster the same day still seats servers away from their day-start tables',
+    );
+    saveTableStaffRoster(db, roster(staffIds), owner.userId, dayTwo);
+    assertEqualOrThrow(
+      repeats(dayOneOwners, owners(db)),
+      0,
+      'restoring the roster the same day still avoids the day-start tables',
+    );
+    const rezoneRes = await api(baseUrl, '/api/tables/zones', {
+      method: 'PUT',
+      headers: owner.authHeader,
+      body: {
+        zones: [
+          { name: '1-2', table_ids: ['t1', 't2'] },
+          { name: '3-5', table_ids: ['t3', 't4', 't5'] },
+          { name: '6-7', table_ids: ['t6', 't7'] },
+        ],
+      },
+    });
+    assertEqualOrThrow(rezoneRes.status, 200, 'manager re-zones the floor plan');
+    const rezoned = owners(db);
+    assertOrThrow(
+      rezoned.t1 === rezoned.t2 &&
+        rezoned.t3 === rezoned.t5 &&
+        rezoned.t6 === rezoned.t7 &&
+        new Set([rezoned.t1, rezoned.t3, rezoned.t6]).size === 3,
+      'an automatic mode reassigns one server per new zone straight after re-zoning',
+    );
+    assertOrThrow(
+      db.prepare("SELECT 1 FROM table_owner_audit WHERE action = 'rezoned'").get() !== undefined,
+      'the re-zone reassignment is audited',
     );
     updateTableOwnerAssignmentSettings(db, { mode: 'manual', shuffle_days: 3 }, owner.userId);
 
