@@ -437,6 +437,20 @@ function readServerAppFontScale(): number | null {
   return null;
 }
 
+/** A guest keeps one suggestion session per table for the browser tab's lifetime. */
+function guestSuggestionSession(tableId: string): string {
+  const key = `flocafe-suggestion-session:${tableId}`;
+  try {
+    const stored = sessionStorage.getItem(key);
+    if (stored) return stored;
+    const fresh = newSessionKey('guest');
+    sessionStorage.setItem(key, fresh);
+    return fresh;
+  } catch {
+    return newSessionKey('guest');
+  }
+}
+
 function ownedOrAllTables<T extends { owner_user_id?: string | null }>(
   tables: T[],
   userId: string | undefined,
@@ -571,7 +585,9 @@ export default function ServerStandalonePage() {
   } | null>(null);
   const [guestTable, setGuestTable] = useState<{ id: string; name: string } | null>(null);
   const customerFacingRef = useRef(true);
-  customerFacingRef.current = !user;
+  useEffect(() => {
+    customerFacingRef.current = !user;
+  }, [user]);
   // Customers never see error messages; the staff app still does.
   const showError = useCallback((message: string) => {
     const customer = customerFacingRef.current;
@@ -899,16 +915,20 @@ export default function ServerStandalonePage() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<DraftLine[]>([]);
-  const smartSession = useRef(newSessionKey('staff'));
+  const [staffSessionKey, setStaffSessionKey] = useState(() => newSessionKey('staff'));
+  const smartSession = useRef(staffSessionKey);
   const suggestionIdMap = useRef(new Map<string, string>());
   const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]);
   const [suggestionSheet, setSuggestionSheet] = useState(false);
   const [suggestionOffer, setSuggestionOffer] = useState(0);
   const offerSuggestions = () => setSuggestionOffer((count) => count + 1);
-  const smartSender = useRef<(events: SuggestionEvent[]) => Promise<unknown>>(() =>
-    Promise.resolve(),
-  );
-  const smartEvents = useMemo(() => createEventQueue((events) => smartSender.current(events)), []);
+  const [{ sender: smartSender, queue: smartEvents }] = useState(() => {
+    const sender: { send: (events: SuggestionEvent[]) => Promise<unknown> } = {
+      send: () => Promise.resolve(),
+    };
+    return { sender, queue: createEventQueue((events) => sender.send(events)) };
+  });
+
   const [orderNotes, setOrderNotes] = useState('');
   const [addonModalProduct, setAddonModalProduct] = useState<Product | null>(null);
   const [addonModalQuantity, setAddonModalQuantity] = useState(1);
@@ -1398,6 +1418,11 @@ export default function ServerStandalonePage() {
     };
   }, [api, userId, autoLockMinutes]);
 
+  const [quickOrderUser, setQuickOrderUser] = useState(user);
+  if (quickOrderUser !== user) {
+    setQuickOrderUser(user);
+    setQuickOrder(EMPTY_QUICK_ORDER);
+  }
   useEffect(() => {
     if (!userId || !api) return;
     let cancelled = false;
@@ -1413,7 +1438,6 @@ export default function ServerStandalonePage() {
       .get('/api/smart-menu/menu-meta')
       .then((res) => !cancelled && setStaffSmartMeta(readSmartMenuMeta(res.data)))
       .catch(() => !cancelled && setStaffSmartMeta(null));
-    setQuickOrder(EMPTY_QUICK_ORDER);
     api
       .get('/api/quick-order')
       .then((res) => !cancelled && setQuickOrder(readQuickOrderData(res.data)))
@@ -1662,12 +1686,17 @@ export default function ServerStandalonePage() {
     setGuestJoinRound((round) => round + 1);
   };
 
+  const orderLookupKey = `${userId ?? ''}|${selectedTableId ?? ''}`;
+  const [lookedUpKey, setLookedUpKey] = useState(orderLookupKey);
+  if (lookedUpKey !== orderLookupKey) {
+    setLookedUpKey(orderLookupKey);
+    setOrderLookupFailed(false);
+  }
   useEffect(() => {
     if (!selectedTableId || !userId || !api) return;
     let cancelled = false;
     const loadSeq = ++orderLoadSeqRef.current;
     const targetTableId = selectedTableId;
-    setOrderLookupFailed(false);
     orderLoadedTableIdRef.current = '';
     cancelPendingCustomerLookup();
     fetchTableOrder(targetTableId)
@@ -2572,7 +2601,9 @@ export default function ServerStandalonePage() {
         { kind: 'exposure', order_id: String(orderId), session_key: smartSession.current },
         `exposure:${orderId}`,
       );
-      smartSession.current = newSessionKey('staff');
+      const nextSessionKey = newSessionKey('staff');
+      smartSession.current = nextSessionKey;
+      setStaffSessionKey(nextSessionKey);
       if (!isCurrent()) return;
       toast.success(t('orderSent'));
       refreshQuickOrderLists();
@@ -2675,6 +2706,15 @@ export default function ServerStandalonePage() {
     guestMode ? menuLocale || language : language,
     guestMode ? undefined : smartMeta?.badges,
   );
+  const joinedGuestTableId = guestTable?.id;
+  const guestSessionKey = useMemo(
+    () => (joinedGuestTableId ? guestSuggestionSession(joinedGuestTableId) : null),
+    [joinedGuestTableId],
+  );
+  const smartSessionKey = guestMode && guestSessionKey ? guestSessionKey : staffSessionKey;
+  useEffect(() => {
+    smartSession.current = smartSessionKey;
+  }, [smartSessionKey]);
   const suggestions = useMemo(
     () =>
       suggestFor({
@@ -2689,10 +2729,10 @@ export default function ServerStandalonePage() {
           .filter((item) => item.product_id && !isCancelledItem(String(item.status)))
           .map((item) => ({ productId: String(item.product_id) })),
         channel: guestMode ? 'qr' : 'pos',
-        sessionKey: smartSession.current,
+        sessionKey: smartSessionKey,
         dismissed: dismissedSuggestions,
       }),
-    [smartMeta, products, draft, currentOrder, guestMode, dismissedSuggestions],
+    [smartMeta, products, draft, currentOrder, guestMode, dismissedSuggestions, smartSessionKey],
   );
   const suggestionId = (suggestion: Suggestion) => {
     const key = suggestion.recommendation.key;
@@ -2796,15 +2836,7 @@ export default function ServerStandalonePage() {
     setDismissedSuggestions((keys) => [...keys, suggestion.recommendation.key]);
   };
   useEffect(() => {
-    if (guestMode && guestTable) {
-      const key = `flocafe-suggestion-session:${guestTable.id}`;
-      const stored = sessionStorage.getItem(key);
-      smartSession.current = stored ?? newSessionKey('guest');
-      if (!stored) sessionStorage.setItem(key, smartSession.current);
-    }
-  }, [guestMode, guestTable]);
-  useEffect(() => {
-    smartSender.current = (events) => {
+    smartSender.send = (events) => {
       if (!api) return Promise.resolve();
       const stamped = events.map((event) => ({
         session_key: smartSession.current,
