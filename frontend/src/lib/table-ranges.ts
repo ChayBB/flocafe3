@@ -152,3 +152,26 @@ export function tableNamesForZone(zoneName: string): string[] | null {
   if (to < from || to - from + 1 > MAX_RANGE_TABLES) return null;
   return Array.from({ length: to - from + 1 }, (_, index) => String(from + index));
 }
+
+const LABELLED_NUMBER = /^(.*?)(\d{1,4})(\D*)$/;
+
+/** Tables from "from" to "to" sharing a label around the number: "1"-"10", "B1"-"B7", "A01"-"A12", "B1"-"7". */
+export function tableNamesBetween(from: string, to: string): string[] | null {
+  const start = LABELLED_NUMBER.exec(from.trim());
+  const end = LABELLED_NUMBER.exec(to.trim());
+  if (!start || !end) return null;
+  const [, prefix, startDigits, suffix] = start;
+  const sameLabel =
+    (end[1] === '' && end[3] === '') ||
+    (end[1].toLowerCase() === prefix.toLowerCase() &&
+      end[3].toLowerCase() === suffix.toLowerCase());
+  if (!sameLabel) return null;
+  const low = Number(startDigits);
+  const high = Number(end[2]);
+  if (high < low || high - low + 1 > MAX_RANGE_TABLES) return null;
+  const width = startDigits.startsWith('0') ? startDigits.length : 0;
+  return Array.from(
+    { length: high - low + 1 },
+    (_, index) => `${prefix}${String(low + index).padStart(width, '0')}${suffix}`,
+  );
+}

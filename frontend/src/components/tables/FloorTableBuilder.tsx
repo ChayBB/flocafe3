@@ -3,17 +3,17 @@
 import { X } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { Button } from '@/components/ui/button';
-import { tableNamesForZone } from '@/lib/table-ranges';
+import { tableNamesBetween } from '@/lib/table-ranges';
 
 export const DEFAULT_TABLE_SEATS = '4';
 
-/** Tables "from" to "to" (e.g. 1 and 10), or just "from" when "to" is blank; null when invalid. */
+/** Tables "from" to "to" (e.g. 1 and 10, or B1 and B7), or just "from" when "to" is blank; null when invalid. */
 export function generateTableNames(from: string, to: string): string[] | null {
   const start = from.trim();
   const end = to.trim();
   if (!start) return null;
   if (!end || end === start) return [start];
-  return tableNamesForZone(`${start}-${end}`);
+  return tableNamesBetween(start, end);
 }
 
 /** Adds the generated tables to the list, keeping order and skipping names already listed. */
@@ -96,7 +96,6 @@ export function FloorTableBuilder({
           <input
             id={`${idPrefix}-floor-to`}
             type="text"
-            inputMode="numeric"
             value={to}
             aria-label={t('floorTableTo')}
             placeholder={t('floorTableTo')}

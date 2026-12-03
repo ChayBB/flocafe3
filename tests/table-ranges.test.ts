@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {
   backupTableGroups,
+  tableNamesBetween,
   neighbourRanges,
   resolveTableRange,
   tablesToRanges,
@@ -59,3 +60,15 @@ assert.deepEqual(backupTableGroups(named(15, 16), named(11, 14, 17, 18), numbere
 ]);
 assert.deepEqual(backupTableGroups([], named(3, 5), numbered).map(labels), [['3', '4', '5']]);
 assert.deepEqual(backupTableGroups(named(1, 2), [], numbered), []);
+
+assert.deepEqual(tableNamesBetween('1', '10'), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+assert.deepEqual(tableNamesBetween('B1', 'B7'), ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7']);
+assert.deepEqual(tableNamesBetween('B1', '3'), ['B1', 'B2', 'B3']);
+assert.deepEqual(tableNamesBetween('b8', 'B10'), ['b8', 'b9', 'b10']);
+assert.deepEqual(tableNamesBetween('A08', 'A11'), ['A08', 'A09', 'A10', 'A11']);
+assert.deepEqual(tableNamesBetween('VIP 1', 'VIP 2'), ['VIP 1', 'VIP 2']);
+assert.deepEqual(tableNamesBetween('1A', '3A'), ['1A', '2A', '3A']);
+assert.equal(tableNamesBetween('A1', 'B3'), null);
+assert.equal(tableNamesBetween('B7', 'B1'), null);
+assert.equal(tableNamesBetween('VIP', 'Bar'), null);
+assert.equal(tableNamesBetween('B1', 'B200'), null);

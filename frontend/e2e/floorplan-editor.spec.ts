@@ -608,3 +608,42 @@ test('list view: from and to add a table range with seats, and Save creates them
     }
   }
 });
+
+test('list view: a lettered range like B1 to B7 adds every table in between', async ({
+  page,
+  request,
+}) => {
+  const auth = {
+    Authorization: `Bearer ${(await (await request.post(`${BASE}/api/auth/login`, { data: { email: EMAIL, password: PASSWORD } })).json()).access_token}`,
+  };
+  const letter = `Q${Math.floor(Math.random() * 90) + 10}x`;
+  const zone = `E2E Lettered ${letter}`;
+  const names = [1, 2, 3].map((n) => `${letter}${n}`);
+  try {
+    await login(page);
+    await page.getByRole('button', { name: 'List' }).click();
+    await page.getByTestId('list-add-floor').click();
+    const form = page.getByTestId('list-floor-form');
+    await form.locator('#list-floor-name').fill(zone);
+    await form.locator('#list-floor-from').fill(names[0]);
+    await form.locator('#list-floor-to').fill(names[2]);
+    await form.getByTestId('list-floor-add-tables').click();
+    await expect(form.getByTestId('list-floor-range')).toContainText('This creates 3 tables');
+    for (const name of names) {
+      await expect(form.getByTestId(`list-floor-range-row-${name}`)).toBeVisible();
+    }
+    await form.getByTestId('list-floor-create').click();
+    await expect(form).toBeHidden();
+    const list = await (await request.get(`${BASE}/api/tables`, { headers: auth })).json();
+    const created = (list.tables as { number: string; floor: string }[])
+      .filter((table) => table.floor === zone)
+      .map((table) => table.number);
+    expect(created.sort()).toEqual(names);
+  } finally {
+    const list = await (await request.get(`${BASE}/api/tables`, { headers: auth })).json();
+    for (const table of list.tables as { id: string; floor: string }[]) {
+      if (table.floor === zone)
+        await request.delete(`${BASE}/api/tables/${table.id}`, { headers: auth });
+    }
+  }
+});
