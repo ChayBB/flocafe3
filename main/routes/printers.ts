@@ -176,7 +176,7 @@ function validatePrinterFields(body: any, existing?: any): string | null {
   ) {
     return 'kot_print_layout must be separate, combined, or both';
   }
-  for (const role of ['prints_kot', 'prints_bill', 'kot_kds_only'] as const) {
+  for (const role of ['prints_kot', 'prints_bill'] as const) {
     if (body[role] !== undefined && typeof body[role] !== 'boolean') {
       return `${role} must be a boolean`;
     }
@@ -271,7 +271,6 @@ export function printerShape(printer: any) {
     kot_print_layout: printerKotLayout(printer),
     prints_kot: printer.prints_kot !== 0,
     prints_bill: printer.prints_bill !== 0,
-    kot_kds_only: printer.kot_kds_only === 1,
     created_at: printer.created_at,
     updated_at: printer.updated_at,
     configured_profile_id: printer.profile_id ?? null,
@@ -291,7 +290,6 @@ interface DefaultPrinter {
   paper_width: string | null;
   text_size?: string | null;
   kot_print_layout?: string | null;
-  kot_kds_only?: number;
 }
 
 function printerReadinessShape(printer: DefaultPrinter) {
@@ -302,7 +300,6 @@ function printerReadinessShape(printer: DefaultPrinter) {
     is_default: printer.is_default,
     text_size: normalizePrinterTextSize(printer.text_size),
     kot_print_layout: printerKotLayout(printer),
-    kot_kds_only: printer.kot_kds_only === 1,
     readiness_state: 'configured',
   };
 }
@@ -505,8 +502,8 @@ router.post('/', requirePermission('printers.manage'), (req: Request, res: Respo
       const shouldBeDefault = Boolean(is_default) || isFirstPrinter;
       if (shouldBeDefault) db.prepare('UPDATE printers SET is_default = 0').run();
       db.prepare(`
-        INSERT INTO printers (id, name, device_name, connection_type, ip_address, port, paper_width, text_size, kot_print_layout, prints_kot, prints_bill, kot_kds_only, profile_id, is_default, cash_drawer_pulse_enabled, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO printers (id, name, device_name, connection_type, ip_address, port, paper_width, text_size, kot_print_layout, prints_kot, prints_bill, profile_id, is_default, cash_drawer_pulse_enabled, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         name,
@@ -519,7 +516,6 @@ router.post('/', requirePermission('printers.manage'), (req: Request, res: Respo
         kot_print_layout ?? 'combined',
         req.body.prints_kot === false ? 0 : 1,
         req.body.prints_bill === false ? 0 : 1,
-        req.body.kot_kds_only === true ? 1 : 0,
         persistedProfileId,
         shouldBeDefault ? 1 : 0,
         cash_drawer_pulse_enabled === true ? 1 : 0,
@@ -586,7 +582,7 @@ router.put('/:id', requirePermission('printers.manage'), (req: Request, res: Res
       db.prepare(`
         UPDATE printers SET
           name = ?, device_name = ?, connection_type = ?, ip_address = ?, port = ?,
-          paper_width = ?, text_size = ?, kot_print_layout = ?, prints_kot = ?, prints_bill = ?, kot_kds_only = ?, profile_id = ?, is_default = ?, cash_drawer_pulse_enabled = ?, updated_at = ?
+          paper_width = ?, text_size = ?, kot_print_layout = ?, prints_kot = ?, prints_bill = ?, profile_id = ?, is_default = ?, cash_drawer_pulse_enabled = ?, updated_at = ?
         WHERE id = ?
       `).run(
         name !== undefined ? name : existing.name,
@@ -603,9 +599,6 @@ router.put('/:id', requirePermission('printers.manage'), (req: Request, res: Res
         typeof req.body.prints_bill === 'boolean'
           ? Number(req.body.prints_bill)
           : existing.prints_bill,
-        typeof req.body.kot_kds_only === 'boolean'
-          ? Number(req.body.kot_kds_only)
-          : existing.kot_kds_only,
         updatedProfileId,
         becameDefault ? 1 : is_default === false ? 0 : existing.is_default,
         cash_drawer_pulse_enabled !== undefined
@@ -1592,18 +1585,16 @@ export function resolveStaffBillPrinter(db: any, userId: unknown): unknown {
     .get(userId);
 }
 
-/** A printer set to "Don't print, show on KDS" receives no kitchen tickets. */
-export function isKdsOnlyPrinter(printer: { kot_kds_only?: number } | null | undefined): boolean {
-  return printer?.kot_kds_only === 1;
-}
-
 // Routes items to kitchen stations by category, falling back to default kitchen.
+// A KDS-only station keeps its items (kdsOnly) so callers print no ticket for them.
 export function routeItemsToStations(
   db: any,
   orderItems: any[],
-): { stationName: string; printer: any; items: any[] }[] {
+): { stationName: string; printer: any; items: any[]; kdsOnly?: boolean }[] {
   const rawStations = db
-    .prepare(`SELECT * FROM kitchen_stations WHERE is_active = 1 AND printer_id IS NOT NULL`)
+    .prepare(
+      `SELECT * FROM kitchen_stations WHERE is_active = 1 AND (printer_id IS NOT NULL OR kds_only = 1)`,
+    )
     .all() as any[];
 
   const stations = rawStations
@@ -1622,15 +1613,18 @@ export function routeItemsToStations(
           validCategories = false;
         }
       }
-      const printer = db
-        .prepare(
-          `SELECT * FROM printers
+      const kdsOnly = s.kds_only === 1;
+      const printer = kdsOnly
+        ? null
+        : db
+            .prepare(
+              `SELECT * FROM printers
          WHERE id = ? AND connection_type != 'webusb'`,
-        )
-        .get(s.printer_id);
-      return { ...s, categoryIds, validCategories, printer };
+            )
+            .get(s.printer_id);
+      return { ...s, categoryIds, validCategories, printer, kdsOnly };
     })
-    .filter((s) => s.validCategories && s.printer);
+    .filter((s) => s.validCategories && (s.kdsOnly || s.printer));
 
   if (stations.length === 0) {
     return [{ stationName: 'Kitchen', printer: null, items: orderItems }];
@@ -1641,7 +1635,10 @@ export function routeItemsToStations(
     (s) => s.categoryIds.length === 0 && s.all_categories !== 0,
   );
 
-  const groups = new Map<string, { stationName: string; printer: any; items: any[] }>();
+  const groups = new Map<
+    string,
+    { stationName: string; printer: any; items: any[]; kdsOnly?: boolean }
+  >();
   const unrouted: any[] = [];
 
   for (const item of orderItems) {
@@ -1662,7 +1659,12 @@ export function routeItemsToStations(
       unrestrictedStation;
     if (matched) {
       if (!groups.has(matched.id)) {
-        groups.set(matched.id, { stationName: matched.name, printer: matched.printer, items: [] });
+        groups.set(matched.id, {
+          stationName: matched.name,
+          printer: matched.printer,
+          items: [],
+          ...(matched.kdsOnly ? { kdsOnly: true } : {}),
+        });
       }
       groups.get(matched.id)!.items.push(item);
     } else {
@@ -1839,11 +1841,7 @@ export async function printOrderKot(
 
     if (stationName) {
       const station = stationName || 'Kitchen';
-      const stationTickets =
-        kotSourceItems.length > 0 && !isKdsOnlyPrinter(printer)
-          ? tickets(kotSourceItems, printer)
-          : [];
-      for (const ticket of stationTickets) {
+      for (const ticket of kotSourceItems.length > 0 ? tickets(kotSourceItems, printer) : []) {
         const result = await printKOTDetailed(
           order,
           ticket,
@@ -1862,9 +1860,7 @@ export async function printOrderKot(
     } else {
       const groups = routeItemsToStations(db, kotSourceItems).filter(
         (g) =>
-          g.items.length > 0 &&
-          !isKdsOnlyPrinter(g.printer || printer) &&
-          (!retryStation || g.stationName === retryStation),
+          g.items.length > 0 && !g.kdsOnly && (!retryStation || g.stationName === retryStation),
       );
       for (const group of groups.flatMap((g) =>
         tickets(g.items, g.printer || printer).map((items) => ({ ...g, items })),
@@ -2473,9 +2469,8 @@ export async function autoPrintReleasedOrderKot(
     );
     if (kotSourceItems.length === 0) return false;
 
-    const defaultPrinter = db.prepare('SELECT * FROM printers WHERE is_default = 1').get();
     const groups = routeItemsToStations(db, kotSourceItems).filter(
-      (g) => g.items.length > 0 && !isKdsOnlyPrinter(g.printer || defaultPrinter),
+      (g) => g.items.length > 0 && !g.kdsOnly,
     );
     let anyPrinted = false;
     for (const group of groups) {

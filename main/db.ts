@@ -10990,18 +10990,9 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
   },
   {
     version: 160,
-    name: 'move_kds_only_to_printer',
-    up: () => {
-      // "Don't print, show on KDS" is now a printer's print layout; station flags no longer apply.
-      if (!getColumns(db, 'printers').includes('kot_kds_only')) {
-        db.exec(
-          'ALTER TABLE printers ADD COLUMN kot_kds_only INTEGER NOT NULL DEFAULT 0 CHECK (kot_kds_only IN (0, 1))',
-        );
-      }
-      if (getColumns(db, 'kitchen_stations').includes('kds_only')) {
-        db.exec('UPDATE kitchen_stations SET kds_only = 0 WHERE kds_only != 0');
-      }
-    },
+    name: 'keep_schema_version_160',
+    // Keeps databases already at version 160 in sequence; no schema change.
+    up: () => {},
   },
 ];
 
@@ -12134,7 +12125,6 @@ function createSchema(): void {
       kot_print_layout TEXT NOT NULL DEFAULT 'combined' CHECK (kot_print_layout IN ('separate', 'combined', 'both')),
       prints_kot INTEGER NOT NULL DEFAULT 1 CHECK (prints_kot IN (0, 1)),
       prints_bill INTEGER NOT NULL DEFAULT 1 CHECK (prints_bill IN (0, 1)),
-      kot_kds_only INTEGER NOT NULL DEFAULT 0 CHECK (kot_kds_only IN (0, 1)),
       profile_id TEXT DEFAULT NULL,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP

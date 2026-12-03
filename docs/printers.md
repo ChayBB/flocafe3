@@ -273,7 +273,9 @@ Items that do not match an explicit category station, an inherited parent catego
 unrestricted station with a printer use the read-only **DEFAULT > Printer Name** route shown with
 the station list, and print on the default kitchen printer.
 
-The station printer list offers only printers marked for KOT.
+A station's printer can be set to **Don't print, show on KDS** (`kds_only`). Such a station still
+takes the items of its categories, so they show on its kitchen display, but no kitchen ticket
+prints for them. The station printer list offers only printers marked for KOT.
 
 KOT printing can be disabled for the business. When it is disabled, neither automatic nor manual KOT
 print requests are sent.
@@ -285,10 +287,7 @@ bill printer are unchanged.
 
 **Settings > Printers > Print layout** (`kot_print_layout`) chooses whether a kitchen ticket holds
 every item sent together (`combined`, the default) or each menu line prints on its own ticket
-(`separate`). Items from different orders never share a ticket. Choosing **Don't print, show on
-KDS** (`kot_kds_only`) sends that printer no kitchen tickets: stations routed to it, and the
-default kitchen route when it is the default printer, show their items on the KDS only. The station
-list labels such a printer.
+(`separate`). Items from different orders never share a ticket.
 
 The backend sends jobs to each printer one at a time, in the order they arrive, with a short pause
 between them (`main/printers/print-queue.ts`). A printer is identified by its IP address and port,

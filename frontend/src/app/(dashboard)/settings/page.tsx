@@ -1552,9 +1552,11 @@ export default function SettingsPage() {
     printer_id?: string | null;
     all_categories?: number;
     prints_bills?: number;
+    kds_only?: number;
     is_active: number;
     sort_order: number;
   };
+  const KDS_ONLY_STATION = '__kds_only__';
   type StaffOption = { id: string; name: string; role: string };
   type CategoryOption = { id: string; name: string };
 
@@ -1709,7 +1711,7 @@ export default function SettingsPage() {
       category_ids: categoryIds,
       all_categories: categoryIds.length === 0 && station.all_categories !== 0,
       prints_bills: station.prints_bills === 1,
-      printer_id: station.printer_id || '',
+      printer_id: station.kds_only === 1 ? KDS_ONLY_STATION : station.printer_id || '',
       chef_user_ids: chefUserIds,
     });
     setShowStationForm(true);
@@ -1738,7 +1740,9 @@ export default function SettingsPage() {
         category_ids: stationForm.category_ids,
         all_categories: stationForm.category_ids.length === 0 && stationForm.all_categories,
         prints_bills: stationForm.prints_bills,
-        printer_id: stationForm.printer_id || null,
+        kds_only: stationForm.printer_id === KDS_ONLY_STATION,
+        printer_id:
+          stationForm.printer_id === KDS_ONLY_STATION ? null : stationForm.printer_id || null,
       };
       let stationId = editingStationId;
       if (editingStationId) {
@@ -5741,11 +5745,11 @@ export default function SettingsPage() {
                                   ? routeNames.join(', ')
                                   : t('stationNothingRouted')}
                                 {' · '}
-                                {printer
-                                  ? printer.kot_kds_only
-                                    ? `${printer.name} (${t('stationKdsOnly')})`
-                                    : printer.name
-                                  : t('stationNoPrinter')}
+                                {station.kds_only === 1
+                                  ? t('stationKdsOnly')
+                                  : printer
+                                    ? printer.name
+                                    : t('stationNoPrinter')}
                                 {' · '}
                                 {chefs.length > 0
                                   ? chefs.map((chef) => chef.name).join(', ')
@@ -5987,9 +5991,10 @@ export default function SettingsPage() {
                               )
                               .map((p) => (
                                 <option key={p.id} value={p.id}>
-                                  {p.kot_kds_only ? `${p.name} (${t('stationKdsOnly')})` : p.name}
+                                  {p.name}
                                 </option>
                               ))}
+                            <option value={KDS_ONLY_STATION}>{t('stationKdsOnly')}</option>
                           </select>
                         </div>
 
