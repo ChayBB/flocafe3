@@ -754,6 +754,16 @@ async function main() {
     );
     updateTableOwnerAssignmentSettings(db, { mode: 'manual', shuffle_days: 3 }, owner.userId);
 
+    // ── Table list order ──
+    addTable(db, 't10', '10', 'Indoor', null);
+    const listRes = await api(baseUrl, '/api/tables', { headers: owner.authHeader });
+    assertEqualOrThrow(
+      (listRes.data.tables as { number: string }[]).map((table) => table.number).join(','),
+      '1,2,3,4,5,6,7,9,10',
+      'tables list in counting order, not text order',
+    );
+    db.prepare("DELETE FROM tables WHERE id = 't10'").run();
+
     // ── Compact table ranges ──
     assertEqualOrThrow(
       formatTableRanges(['1', '2', '3', '4', '5', '7', '8', '9', '10']),

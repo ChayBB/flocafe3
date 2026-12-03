@@ -157,6 +157,11 @@ function recordAudit(
 
 const collator = new Intl.Collator('en', { numeric: true });
 
+/** Orders table names as people count them: 1, 2, … 10, then names after numbers. */
+export function compareTableNumbers(a: unknown, b: unknown): number {
+  return collator.compare(String(a ?? ''), String(b ?? ''));
+}
+
 /** Active servers the table assignment can pick, in a stable order; other roles never hold tables. */
 export function assignableStaff(
   db: Db,

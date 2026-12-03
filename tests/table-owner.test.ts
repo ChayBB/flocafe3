@@ -443,6 +443,10 @@ async function main() {
     );
     db.prepare("DELETE FROM orders WHERE order_number = 'ORD-REZONE-BUSY'").run();
     db.prepare("DELETE FROM tables WHERE id IN ('tb-skip', 'tb-busy')").run();
+    db.prepare(
+      `INSERT INTO users (id, name, email, password, role, is_active, created_at, updated_at)
+       VALUES ('server-1', 'Server One', 'server-1@test.local', 'x', 'server', 1, ?, ?)`,
+    ).run(now(), now());
     const shuffled = await api(baseUrl, '/api/tables/owner-assignment/shuffle', {
       method: 'POST',
       headers: owner.authHeader,

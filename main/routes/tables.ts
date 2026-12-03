@@ -67,6 +67,7 @@ import {
   reassignAfterRezone,
   setTableStaff,
   shuffleTableStaffNow,
+  compareTableNumbers,
 } from '../services/table-owner-rotation';
 import { currentBusinessDate } from '../services/attendance';
 
@@ -265,9 +266,9 @@ router.get('/', requirePermission('tables.view'), (req: Request, res: Response) 
       query += ' AND is_active = 1';
     }
 
-    query += ' ORDER BY number';
-
-    const rows = db.prepare(query).all(...params);
+    const rows = (db.prepare(query).all(...params) as { number: unknown }[]).sort((a, b) =>
+      compareTableNumbers(a.number, b.number),
+    );
     const userId = (req as Request & { user?: { userId?: string } }).user?.userId || '';
     const includeReservationCustomer = hasPermission(userId, 'customers.view');
     const includeOrderItems =
