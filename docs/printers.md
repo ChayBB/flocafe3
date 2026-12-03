@@ -273,8 +273,17 @@ Items that do not match an explicit category station, an inherited parent catego
 unrestricted station with a printer use the read-only **DEFAULT > Printer Name** route shown with
 the station list, and print on the default kitchen printer.
 
+A station's printer can be set to **Don't print, show on KDS** (`kds_only`). Such a station still
+takes the items of its categories, so they show on its kitchen display, but no kitchen ticket
+prints for them. The station printer list offers only printers marked for KOT.
+
 KOT printing can be disabled for the business. When it is disabled, neither automatic nor manual KOT
 print requests are sent.
+
+Each printer records what it is used for (`prints_kot`, `prints_bill`; at least one, both by
+default). The printer form shows KOT settings only for a KOT printer and printer calibration only
+for a cashier printer. These flags shape the settings form only; kitchen routing and the default
+bill printer are unchanged.
 
 **Settings > Printers > Print layout** (`kot_print_layout`) chooses whether a kitchen ticket holds
 every item sent together (`combined`, the default) or each menu line prints on its own ticket

@@ -1144,6 +1144,29 @@ async function runTests() {
       kitchenPrinter.body.printer?.kot_print_layout === 'combined',
       `a new printer prints combined kitchen tickets (got ${kitchenPrinter.body.printer?.kot_print_layout})`,
     );
+    assert(
+      kitchenPrinter.body.printer?.prints_kot === true &&
+        kitchenPrinter.body.printer?.prints_bill === true,
+      'a new printer shows both KOT and cashier settings',
+    );
+    const kotOnly = await request(app)
+      .put(`/api/printers/${kitchenPrinterId}`)
+      .send({ prints_bill: false });
+    assert(
+      kotOnly.status === 200 &&
+        kotOnly.body.printer?.prints_kot === true &&
+        kotOnly.body.printer?.prints_bill === false,
+      `a printer can be set to KOT only (got ${kotOnly.status})`,
+    );
+    const noRole = await request(app)
+      .put(`/api/printers/${kitchenPrinterId}`)
+      .send({ prints_kot: false });
+    assert(noRole.status === 400, `a printer needs at least one role (got ${noRole.status})`);
+    const badRole = await request(app)
+      .put(`/api/printers/${kitchenPrinterId}`)
+      .send({ prints_bill: 'yes' });
+    assert(badRole.status === 400, `a role must be a boolean (got ${badRole.status})`);
+    await request(app).put(`/api/printers/${kitchenPrinterId}`).send({ prints_bill: true });
     const badLayout = await request(app)
       .put(`/api/printers/${kitchenPrinterId}`)
       .send({ kot_print_layout: 'stacked' });
@@ -1187,6 +1210,19 @@ async function runTests() {
           tickets.some((t) => t.includes('Iced Tea') && !t.includes('Pad Thai')),
         `both layout prints one ticket per item and one combined ticket (got ${tickets.length})`,
       );
+      db.prepare(
+        `INSERT INTO kitchen_stations (id, name, all_categories, kds_only, is_active) VALUES ('stn-kds-only', 'KDS Line', 1, 1, 1)`,
+      ).run();
+      tickets.length = 0;
+      const kdsOnlyRes = await request(app)
+        .post('/api/printers/print-kot')
+        .send({ orderId: kitchenOrderId });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert(
+        kdsOnlyRes.status === 200 && tickets.length === 0,
+        `a KDS-only station prints no kitchen ticket (got ${kdsOnlyRes.status}, ${tickets.length} tickets)`,
+      );
+      db.prepare(`DELETE FROM kitchen_stations WHERE id = 'stn-kds-only'`).run();
     } finally {
       kitchenServer.close();
     }

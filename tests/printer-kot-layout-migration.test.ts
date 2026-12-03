@@ -61,6 +61,21 @@ function main() {
       'existing printers survive the upgrade',
     );
   }
+  const roles = MIGRATIONS.find((m: any) => m.name === 'add_printer_roles');
+  assert.ok(roles, 'the printer roles migration is registered');
+  db.exec('ALTER TABLE printers DROP COLUMN prints_kot');
+  db.exec('ALTER TABLE printers DROP COLUMN prints_bill');
+  roles.up();
+  roles.up();
+  assert.deepEqual(
+    { ...db.prepare('SELECT name, prints_kot, prints_bill FROM printers').get() },
+    { name: 'Kitchen', prints_kot: 1, prints_bill: 1 },
+    'existing printers keep both roles after the upgrade, and the migration reruns safely',
+  );
+  assert.throws(
+    () => db.prepare('UPDATE printers SET prints_kot = 2').run(),
+    'the role column rejects values other than 0 and 1',
+  );
   console.log('✅ Printer kitchen ticket layout migration tests passed');
 }
 

@@ -176,6 +176,14 @@ function validatePrinterFields(body: any, existing?: any): string | null {
   ) {
     return 'kot_print_layout must be separate, combined, or both';
   }
+  for (const role of ['prints_kot', 'prints_bill'] as const) {
+    if (body[role] !== undefined && typeof body[role] !== 'boolean') {
+      return `${role} must be a boolean`;
+    }
+  }
+  const printsKot = body.prints_kot ?? (existing ? existing.prints_kot !== 0 : true);
+  const printsBill = body.prints_bill ?? (existing ? existing.prints_bill !== 0 : true);
+  if (!printsKot && !printsBill) return 'a printer must print KOT, bills, or both';
   if (
     body.profile_id !== undefined &&
     body.profile_id !== null &&
@@ -261,6 +269,8 @@ export function printerShape(printer: any) {
     paper_width: printer.paper_width,
     text_size: textSize,
     kot_print_layout: printerKotLayout(printer),
+    prints_kot: printer.prints_kot !== 0,
+    prints_bill: printer.prints_bill !== 0,
     created_at: printer.created_at,
     updated_at: printer.updated_at,
     configured_profile_id: printer.profile_id ?? null,
@@ -492,8 +502,8 @@ router.post('/', requirePermission('printers.manage'), (req: Request, res: Respo
       const shouldBeDefault = Boolean(is_default) || isFirstPrinter;
       if (shouldBeDefault) db.prepare('UPDATE printers SET is_default = 0').run();
       db.prepare(`
-        INSERT INTO printers (id, name, device_name, connection_type, ip_address, port, paper_width, text_size, kot_print_layout, profile_id, is_default, cash_drawer_pulse_enabled, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO printers (id, name, device_name, connection_type, ip_address, port, paper_width, text_size, kot_print_layout, prints_kot, prints_bill, profile_id, is_default, cash_drawer_pulse_enabled, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         name,
@@ -504,6 +514,8 @@ router.post('/', requirePermission('printers.manage'), (req: Request, res: Respo
         resolvedPaperWidth,
         text_size ?? 'normal',
         kot_print_layout ?? 'combined',
+        req.body.prints_kot === false ? 0 : 1,
+        req.body.prints_bill === false ? 0 : 1,
         persistedProfileId,
         shouldBeDefault ? 1 : 0,
         cash_drawer_pulse_enabled === true ? 1 : 0,
@@ -570,7 +582,7 @@ router.put('/:id', requirePermission('printers.manage'), (req: Request, res: Res
       db.prepare(`
         UPDATE printers SET
           name = ?, device_name = ?, connection_type = ?, ip_address = ?, port = ?,
-          paper_width = ?, text_size = ?, kot_print_layout = ?, profile_id = ?, is_default = ?, cash_drawer_pulse_enabled = ?, updated_at = ?
+          paper_width = ?, text_size = ?, kot_print_layout = ?, prints_kot = ?, prints_bill = ?, profile_id = ?, is_default = ?, cash_drawer_pulse_enabled = ?, updated_at = ?
         WHERE id = ?
       `).run(
         name !== undefined ? name : existing.name,
@@ -581,6 +593,12 @@ router.put('/:id', requirePermission('printers.manage'), (req: Request, res: Res
         paper_width !== undefined ? paper_width : existing.paper_width,
         text_size !== undefined ? text_size : existing.text_size,
         kot_print_layout !== undefined ? kot_print_layout : existing.kot_print_layout,
+        typeof req.body.prints_kot === 'boolean'
+          ? Number(req.body.prints_kot)
+          : existing.prints_kot,
+        typeof req.body.prints_bill === 'boolean'
+          ? Number(req.body.prints_bill)
+          : existing.prints_bill,
         updatedProfileId,
         becameDefault ? 1 : is_default === false ? 0 : existing.is_default,
         cash_drawer_pulse_enabled !== undefined
@@ -1568,12 +1586,15 @@ export function resolveStaffBillPrinter(db: any, userId: unknown): unknown {
 }
 
 // Routes items to kitchen stations by category, falling back to default kitchen.
+// A KDS-only station keeps its items (kdsOnly) so callers print no ticket for them.
 export function routeItemsToStations(
   db: any,
   orderItems: any[],
-): { stationName: string; printer: any; items: any[] }[] {
+): { stationName: string; printer: any; items: any[]; kdsOnly?: boolean }[] {
   const rawStations = db
-    .prepare(`SELECT * FROM kitchen_stations WHERE is_active = 1 AND printer_id IS NOT NULL`)
+    .prepare(
+      `SELECT * FROM kitchen_stations WHERE is_active = 1 AND (printer_id IS NOT NULL OR kds_only = 1)`,
+    )
     .all() as any[];
 
   const stations = rawStations
@@ -1592,15 +1613,18 @@ export function routeItemsToStations(
           validCategories = false;
         }
       }
-      const printer = db
-        .prepare(
-          `SELECT * FROM printers
+      const kdsOnly = s.kds_only === 1;
+      const printer = kdsOnly
+        ? null
+        : db
+            .prepare(
+              `SELECT * FROM printers
          WHERE id = ? AND connection_type != 'webusb'`,
-        )
-        .get(s.printer_id);
-      return { ...s, categoryIds, validCategories, printer };
+            )
+            .get(s.printer_id);
+      return { ...s, categoryIds, validCategories, printer, kdsOnly };
     })
-    .filter((s) => s.validCategories && s.printer);
+    .filter((s) => s.validCategories && (s.kdsOnly || s.printer));
 
   if (stations.length === 0) {
     return [{ stationName: 'Kitchen', printer: null, items: orderItems }];
@@ -1611,7 +1635,10 @@ export function routeItemsToStations(
     (s) => s.categoryIds.length === 0 && s.all_categories !== 0,
   );
 
-  const groups = new Map<string, { stationName: string; printer: any; items: any[] }>();
+  const groups = new Map<
+    string,
+    { stationName: string; printer: any; items: any[]; kdsOnly?: boolean }
+  >();
   const unrouted: any[] = [];
 
   for (const item of orderItems) {
@@ -1632,7 +1659,12 @@ export function routeItemsToStations(
       unrestrictedStation;
     if (matched) {
       if (!groups.has(matched.id)) {
-        groups.set(matched.id, { stationName: matched.name, printer: matched.printer, items: [] });
+        groups.set(matched.id, {
+          stationName: matched.name,
+          printer: matched.printer,
+          items: [],
+          ...(matched.kdsOnly ? { kdsOnly: true } : {}),
+        });
       }
       groups.get(matched.id)!.items.push(item);
     } else {
@@ -1827,7 +1859,8 @@ export async function printOrderKot(
       }
     } else {
       const groups = routeItemsToStations(db, kotSourceItems).filter(
-        (g) => g.items.length > 0 && (!retryStation || g.stationName === retryStation),
+        (g) =>
+          g.items.length > 0 && !g.kdsOnly && (!retryStation || g.stationName === retryStation),
       );
       for (const group of groups.flatMap((g) =>
         tickets(g.items, g.printer || printer).map((items) => ({ ...g, items })),
@@ -2436,7 +2469,9 @@ export async function autoPrintReleasedOrderKot(
     );
     if (kotSourceItems.length === 0) return false;
 
-    const groups = routeItemsToStations(db, kotSourceItems).filter((g) => g.items.length > 0);
+    const groups = routeItemsToStations(db, kotSourceItems).filter(
+      (g) => g.items.length > 0 && !g.kdsOnly,
+    );
     let anyPrinted = false;
     for (const group of groups) {
       const result = await printKOTDetailed(

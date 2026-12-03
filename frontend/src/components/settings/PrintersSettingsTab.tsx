@@ -66,6 +66,8 @@ export type HwPrinter = {
   paper_width: string;
   text_size?: PrinterTextSize;
   kot_print_layout?: KotPrintLayout;
+  prints_kot?: boolean;
+  prints_bill?: boolean;
   is_default: number;
   configured_profile_id?: string | null;
   profile_id?: string;
@@ -96,6 +98,8 @@ export type PrinterForm = {
   paper_width: string;
   text_size: PrinterTextSize;
   kot_print_layout: KotPrintLayout;
+  prints_kot: boolean;
+  prints_bill: boolean;
   profile_id: string;
 };
 
@@ -176,6 +180,8 @@ const emptyPrinterForm: PrinterForm = {
   paper_width: 'cols-42',
   text_size: 'normal',
   kot_print_layout: 'combined',
+  prints_kot: true,
+  prints_bill: true,
   profile_id: '',
 };
 
@@ -393,6 +399,8 @@ export function PrintersSettingsTab({
       paper_width: normalizePrinterWidthValue(p.paper_width),
       text_size: p.text_size ?? 'normal',
       kot_print_layout: p.kot_print_layout ?? 'combined',
+      prints_kot: p.prints_kot ?? true,
+      prints_bill: p.prints_bill ?? true,
       profile_id: p.configured_profile_id || '',
     });
     setPaperWidthTouched(false);
@@ -425,6 +433,8 @@ export function PrintersSettingsTab({
             : printerForm.paper_width,
         text_size: printerForm.text_size,
         kot_print_layout: printerForm.kot_print_layout,
+        prints_kot: printerForm.prints_kot,
+        prints_bill: printerForm.prints_bill,
         profile_id: printerForm.profile_id || null,
       };
       if (editingPrinterId) {
@@ -1011,141 +1021,179 @@ export function PrintersSettingsTab({
                 </div>
               </div>
 
-              <div
-                className="mt-4 rounded-lg border border-border overflow-hidden"
-                data-testid="printer-kot-layout"
-              >
-                <button
-                  type="button"
-                  onClick={() => setPrinterLayoutOpen((open) => !open)}
-                  aria-expanded={printerLayoutOpen}
-                  className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-start text-sm font-medium text-foreground hover:bg-muted"
-                >
-                  <span>{t('kotPrintLayout')}</span>
-                  <ChevronDown
-                    size={16}
-                    className={`text-muted-foreground transition-transform ${
-                      printerLayoutOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-                {printerLayoutOpen && (
-                  <div className="border-t border-border bg-muted/30 px-3 py-2 space-y-2">
-                    {(
-                      [
-                        ['separate', t('kotPrintLayoutSeparate')],
-                        ['combined', t('kotPrintLayoutCombined')],
-                        ['both', t('kotPrintLayoutBoth')],
-                      ] as const
-                    ).map(([value, label]) => (
-                      <label
-                        key={value}
-                        className="flex items-center gap-2 text-sm text-foreground"
+              <div className="mt-4" data-testid="printer-roles">
+                <p className="text-xs text-muted-foreground mb-1">{t('printerRoles')}</p>
+                <div className="flex gap-2" role="group" aria-label={t('printerRoles')}>
+                  {(
+                    [
+                      ['prints_kot', t('printerRoleKot')],
+                      ['prints_bill', t('printerRoleCashier')],
+                    ] as const
+                  ).map(([role, label]) => {
+                    const on = printerForm[role];
+                    const other = role === 'prints_kot' ? 'prints_bill' : 'prints_kot';
+                    return (
+                      <button
+                        key={role}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={on && !printerForm[other]}
+                        onClick={() => setPrinterForm((p) => ({ ...p, [role]: !p[role] }))}
+                        className={`px-4 py-2 text-sm rounded-lg border font-medium disabled:cursor-not-allowed ${
+                          on
+                            ? 'border-brand bg-brand/10 text-brand'
+                            : 'border-border text-muted-foreground hover:bg-muted'
+                        }`}
                       >
-                        <input
-                          type="checkbox"
-                          checked={printerForm.kot_print_layout === value}
-                          onChange={() =>
-                            setPrinterForm((p) => ({ ...p, kot_print_layout: value }))
-                          }
-                          className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
-                        />
                         {label}
-                      </label>
-                    ))}
-                  </div>
-                )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">{t('printerRolesHint')}</p>
               </div>
 
-              <PrinterCalibrationCard
-                printerId={editingPrinterId}
-                connectionType={printerForm.connection_type}
-                printerName={printerForm.name}
-                portLabel={
-                  printerForm.connection_type === 'network'
-                    ? [printerForm.ip_address, printerForm.port].filter(Boolean).join(':')
-                    : printerForm.connection_type === 'usb'
-                      ? printerForm.device_name
-                      : 'WebUSB'
-                }
-                profileId={printerForm.profile_id}
-                paperWidth={printerForm.paper_width}
-                printMethod={printingForm.printMethod}
-                driverQuery={{
-                  ip: printerForm.connection_type === 'network' ? printerForm.ip_address : null,
-                  device: printerForm.connection_type === 'usb' ? printerForm.device_name : null,
-                  name: printerForm.name,
-                }}
-                onSaveProfile={onSavePrinting}
-                onUseEscpos={async () => {
-                  if (!canEditPrintingOptions) return;
-                  markHydrationTouched('printMethod');
-                  setPrintingForm((prev) => ({ ...prev, printMethod: 'escpos' }));
-                  setPrintMethod('escpos');
-                  await onPersistPrintMethod?.('escpos');
-                  toast.success(t('printerCalibrationUsingEscpos'));
-                }}
-                onColumnsChange={(paperWidth) => {
-                  setPaperWidthTouched(true);
-                  setPrinterForm((p) => ({ ...p, paper_width: paperWidth }));
-                }}
-                showLogo={printingForm.billShowLogo}
-                logoSize={printingForm.billLogoSize}
-                logoSizeEditable={canEditPrintingOptions}
-                onLogoSizeChange={(billLogoSize) => {
-                  if (!canEditPrintingOptions) return;
-                  markHydrationTouched('billLogoSize');
-                  setPrintingForm((previous) => ({ ...previous, billLogoSize }));
-                }}
-                logoOffsetMm={printingForm.billLogoOffsetMm}
-                onLogoOffsetChange={(billLogoOffsetMm) => {
-                  if (!canEditPrintingOptions) return;
-                  markHydrationTouched('billLogoOffsetMm');
-                  setPrintingForm((previous) => ({ ...previous, billLogoOffsetMm }));
-                }}
-                logoWidthMm={printingForm.billLogoWidthMm}
-                logoHeightMm={printingForm.billLogoHeightMm}
-                onLogoDimensionsChange={(billLogoWidthMm, billLogoHeightMm) => {
-                  if (!canEditPrintingOptions) return;
-                  markHydrationTouched('billLogoWidthMm');
-                  markHydrationTouched('billLogoHeightMm');
-                  setPrintingForm((previous) => ({
-                    ...previous,
-                    billLogoWidthMm,
-                    billLogoHeightMm,
-                  }));
-                }}
-                calibration={printingForm.billPrintCalibration}
-                calibrationEditable={canEditPrintingOptions}
-                onCalibrationChange={updateBillPrintCalibration}
-                paperSize={printingForm.printerPaperSize}
-                onPaperSizeChange={(printerPaperSize) => {
-                  markHydrationTouched('printerPaperSize');
-                  setPrintingForm((previous) => ({ ...previous, printerPaperSize }));
-                }}
-                headerLayout={printingForm.billHeaderLayout}
-                onHeaderLayoutChange={(billHeaderLayout) => {
-                  if (!canEditPrintingOptions) return;
-                  markHydrationTouched('billHeaderLayout');
-                  setPrintingForm((previous) => ({ ...previous, billHeaderLayout }));
-                }}
-              />
+              {printerForm.prints_kot && (
+                <div
+                  className="mt-4 rounded-lg border border-border overflow-hidden"
+                  data-testid="printer-kot-layout"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setPrinterLayoutOpen((open) => !open)}
+                    aria-expanded={printerLayoutOpen}
+                    className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-start text-sm font-medium text-foreground hover:bg-muted"
+                  >
+                    <span>{t('kotPrintLayout')}</span>
+                    <ChevronDown
+                      size={16}
+                      className={`text-muted-foreground transition-transform ${
+                        printerLayoutOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {printerLayoutOpen && (
+                    <div className="border-t border-border bg-muted/30 px-3 py-2 space-y-2">
+                      {(
+                        [
+                          ['separate', t('kotPrintLayoutSeparate')],
+                          ['combined', t('kotPrintLayoutCombined')],
+                          ['both', t('kotPrintLayoutBoth')],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <label
+                          key={value}
+                          className="flex items-center gap-2 text-sm text-foreground"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={printerForm.kot_print_layout === value}
+                            onChange={() =>
+                              setPrinterForm((p) => ({ ...p, kot_print_layout: value }))
+                            }
+                            className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
+                          />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
-              <PrinterPaperCalibrationSection
-                printerId={editingPrinterId}
-                printerName={printerForm.name}
-                connectionType={printerForm.connection_type}
-                columns={Number.parseInt(printerForm.paper_width.replace(/^cols-/, ''), 10) || 42}
-                legacyOffsetMm={printingForm.billPrintCalibration.offsetMm}
-                editable={canEditPrintingOptions}
-                printMethod={printingForm.printMethod}
-                paperSize={printingForm.printerPaperSize}
-                onPaperSizeChange={(printerPaperSize) => {
-                  markHydrationTouched('printerPaperSize');
-                  setPrintingForm((previous) => ({ ...previous, printerPaperSize }));
-                }}
-                onSavePaperSize={onSavePrinting}
-              />
+              {printerForm.prints_bill && (
+                <PrinterCalibrationCard
+                  printerId={editingPrinterId}
+                  connectionType={printerForm.connection_type}
+                  printerName={printerForm.name}
+                  portLabel={
+                    printerForm.connection_type === 'network'
+                      ? [printerForm.ip_address, printerForm.port].filter(Boolean).join(':')
+                      : printerForm.connection_type === 'usb'
+                        ? printerForm.device_name
+                        : 'WebUSB'
+                  }
+                  profileId={printerForm.profile_id}
+                  paperWidth={printerForm.paper_width}
+                  printMethod={printingForm.printMethod}
+                  driverQuery={{
+                    ip: printerForm.connection_type === 'network' ? printerForm.ip_address : null,
+                    device: printerForm.connection_type === 'usb' ? printerForm.device_name : null,
+                    name: printerForm.name,
+                  }}
+                  onSaveProfile={onSavePrinting}
+                  onUseEscpos={async () => {
+                    if (!canEditPrintingOptions) return;
+                    markHydrationTouched('printMethod');
+                    setPrintingForm((prev) => ({ ...prev, printMethod: 'escpos' }));
+                    setPrintMethod('escpos');
+                    await onPersistPrintMethod?.('escpos');
+                    toast.success(t('printerCalibrationUsingEscpos'));
+                  }}
+                  onColumnsChange={(paperWidth) => {
+                    setPaperWidthTouched(true);
+                    setPrinterForm((p) => ({ ...p, paper_width: paperWidth }));
+                  }}
+                  showLogo={printingForm.billShowLogo}
+                  logoSize={printingForm.billLogoSize}
+                  logoSizeEditable={canEditPrintingOptions}
+                  onLogoSizeChange={(billLogoSize) => {
+                    if (!canEditPrintingOptions) return;
+                    markHydrationTouched('billLogoSize');
+                    setPrintingForm((previous) => ({ ...previous, billLogoSize }));
+                  }}
+                  logoOffsetMm={printingForm.billLogoOffsetMm}
+                  onLogoOffsetChange={(billLogoOffsetMm) => {
+                    if (!canEditPrintingOptions) return;
+                    markHydrationTouched('billLogoOffsetMm');
+                    setPrintingForm((previous) => ({ ...previous, billLogoOffsetMm }));
+                  }}
+                  logoWidthMm={printingForm.billLogoWidthMm}
+                  logoHeightMm={printingForm.billLogoHeightMm}
+                  onLogoDimensionsChange={(billLogoWidthMm, billLogoHeightMm) => {
+                    if (!canEditPrintingOptions) return;
+                    markHydrationTouched('billLogoWidthMm');
+                    markHydrationTouched('billLogoHeightMm');
+                    setPrintingForm((previous) => ({
+                      ...previous,
+                      billLogoWidthMm,
+                      billLogoHeightMm,
+                    }));
+                  }}
+                  calibration={printingForm.billPrintCalibration}
+                  calibrationEditable={canEditPrintingOptions}
+                  onCalibrationChange={updateBillPrintCalibration}
+                  paperSize={printingForm.printerPaperSize}
+                  onPaperSizeChange={(printerPaperSize) => {
+                    markHydrationTouched('printerPaperSize');
+                    setPrintingForm((previous) => ({ ...previous, printerPaperSize }));
+                  }}
+                  headerLayout={printingForm.billHeaderLayout}
+                  onHeaderLayoutChange={(billHeaderLayout) => {
+                    if (!canEditPrintingOptions) return;
+                    markHydrationTouched('billHeaderLayout');
+                    setPrintingForm((previous) => ({ ...previous, billHeaderLayout }));
+                  }}
+                />
+              )}
+
+              {printerForm.prints_kot && (
+                <PrinterPaperCalibrationSection
+                  printerId={editingPrinterId}
+                  printerName={printerForm.name}
+                  connectionType={printerForm.connection_type}
+                  columns={Number.parseInt(printerForm.paper_width.replace(/^cols-/, ''), 10) || 42}
+                  legacyOffsetMm={printingForm.billPrintCalibration.offsetMm}
+                  editable={canEditPrintingOptions}
+                  printMethod={printingForm.printMethod}
+                  paperSize={printingForm.printerPaperSize}
+                  onPaperSizeChange={(printerPaperSize) => {
+                    markHydrationTouched('printerPaperSize');
+                    setPrintingForm((previous) => ({ ...previous, printerPaperSize }));
+                  }}
+                  onSavePaperSize={onSavePrinting}
+                />
+              )}
 
               <div className="mt-4 flex gap-2">
                 <button

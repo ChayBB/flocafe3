@@ -388,6 +388,7 @@ function tagParityErrors(
 
 /** Thai translation safeguards. */
 const TH_INTENTIONAL_IDENTICAL = new Set<string>([
+  'settings.printerRoleKot',
   'promotionDraft.draft',
   'promotionDraft.kindAutomatic',
   'promotionDraft.kindBundle',

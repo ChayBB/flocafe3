@@ -10958,6 +10958,36 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       );
     },
   },
+  {
+    version: 158,
+    name: 'add_printer_roles',
+    up: () => {
+      // Existing printers keep showing both kitchen ticket and bill settings.
+      const columns = getColumns(db, 'printers');
+      if (!columns.includes('prints_kot')) {
+        db.exec(
+          'ALTER TABLE printers ADD COLUMN prints_kot INTEGER NOT NULL DEFAULT 1 CHECK (prints_kot IN (0, 1))',
+        );
+      }
+      if (!columns.includes('prints_bill')) {
+        db.exec(
+          'ALTER TABLE printers ADD COLUMN prints_bill INTEGER NOT NULL DEFAULT 1 CHECK (prints_bill IN (0, 1))',
+        );
+      }
+    },
+  },
+  {
+    version: 159,
+    name: 'add_kitchen_station_kds_only',
+    up: () => {
+      // A KDS-only station still claims its categories but prints no kitchen ticket.
+      if (!getColumns(db, 'kitchen_stations').includes('kds_only')) {
+        db.exec(
+          'ALTER TABLE kitchen_stations ADD COLUMN kds_only INTEGER NOT NULL DEFAULT 0 CHECK (kds_only IN (0, 1))',
+        );
+      }
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [
@@ -12087,6 +12117,8 @@ function createSchema(): void {
       paper_width TEXT DEFAULT '80mm',
       text_size TEXT NOT NULL DEFAULT 'normal' CHECK (text_size IN ('normal', 'large', 'extra_large')),
       kot_print_layout TEXT NOT NULL DEFAULT 'combined' CHECK (kot_print_layout IN ('separate', 'combined', 'both')),
+      prints_kot INTEGER NOT NULL DEFAULT 1 CHECK (prints_kot IN (0, 1)),
+      prints_bill INTEGER NOT NULL DEFAULT 1 CHECK (prints_bill IN (0, 1)),
       profile_id TEXT DEFAULT NULL,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP
