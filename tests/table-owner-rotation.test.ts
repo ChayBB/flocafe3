@@ -30,6 +30,7 @@ const {
 const { tableRoutes } = require('../main/routes/tables');
 const {
   minimumCostAssignment,
+  orderTableOwner,
   readTableOwnerAssignmentSettings,
   readTableStaffRoster,
   runTableOwnerAssignmentIfDue,
@@ -575,8 +576,17 @@ async function main() {
     let editedBackups = backupsOf(db);
     assertEqualOrThrow(edited.t1, null, 'an own table taken away is left unassigned');
     assertEqualOrThrow(editedBackups.t1, 'staff-c', 'an own table can switch to backup');
-    assertEqualOrThrow(edited.t2, 'staff-c', 'a backup table can switch to own');
+    assertEqualOrThrow(edited.t2, 'staff-a', 'manager mode keeps the first main on a shared table');
     assertEqualOrThrow(editedBackups.t2, null, 'switching to own clears them as backup');
+    assertOrThrow(
+      editRes.data.staff
+        .find((m: any) => m.id === 'staff-c')
+        .tables.some((t: any) => t.id === 't2') &&
+        editRes.data.staff
+          .find((m: any) => m.id === 'staff-a')
+          .tables.some((t: any) => t.id === 't2'),
+      'both staff list the shared table as their own',
+    );
     assertEqualOrThrow(edited.t3, 'staff-c', 'kept own tables stay');
     assertEqualOrThrow(edited.t4, 'staff-b', 'backing up keeps the owner');
     assertEqualOrThrow(editedBackups.t4, 'staff-c', 'new backup is stored');
@@ -586,17 +596,33 @@ async function main() {
     assertOrThrow(
       editAudit.some(
         (row: any) =>
-          row.previous_user_id === 'staff-a' &&
+          row.previous_user_id === null &&
           row.next_user_id === 'staff-c' &&
-          row.actor_user_id === owner.userId,
+          row.actor_user_id === owner.userId &&
+          JSON.parse(row.details_json).shared === true,
       ),
-      'taking another person’s table is audited with the previous owner',
+      'joining another person’s table is audited as a shared main',
+    );
+    assertEqualOrThrow(
+      orderTableOwner(db, 't2', 'staff-c'),
+      'staff-c',
+      'a sharing main opens their own bill',
+    );
+    assertEqualOrThrow(
+      orderTableOwner(db, 't2', owner.userId),
+      'staff-a',
+      'others fall back to the first main',
     );
     const clearRes = await putEdit({ user_id: 'staff-c', own_table_ids: [], backup_table_ids: [] });
     assertEqualOrThrow(clearRes.status, 200, 'manager clears one person’s tables');
     edited = owners(db);
     editedBackups = backupsOf(db);
-    assertEqualOrThrow(edited.t2, null, 'cleared own tables have no owner');
+    assertEqualOrThrow(edited.t2, 'staff-a', 'leaving a shared table keeps the other main');
+    assertEqualOrThrow(
+      db.prepare('SELECT COUNT(*) AS n FROM table_staff_shares').get().n,
+      0,
+      'leaving drops the share',
+    );
     assertEqualOrThrow(edited.t3, null, 'every cleared own table is unassigned');
     assertEqualOrThrow(editedBackups.t1, null, 'cleared backups are removed');
     assertEqualOrThrow(edited.t4, 'staff-b', 'other people’s tables stay');
@@ -682,6 +708,35 @@ async function main() {
     assertOrThrow(
       onRes.data.changes > 0 && Object.values(backupsOf(db)).some((backup) => backup !== null),
       'turning backups on in an automatic mode replans them at once',
+    );
+    const sharedTable = 't1';
+    const firstMain = owners(db)[sharedTable];
+    const joiner = ['staff-a', 'staff-b', 'staff-c'].find((id) => id !== firstMain) as string;
+    const joinRes = await putEdit({
+      user_id: joiner,
+      own_table_ids: [
+        ...readTableStaffRoster(db)
+          .staff.find((m: any) => m.id === joiner)
+          .tables.map((t: any) => t.id),
+        sharedTable,
+      ],
+      backup_table_ids: [],
+    });
+    assertEqualOrThrow(joinRes.status, 200, 'the manager edits tables in an automatic mode');
+    assertEqualOrThrow(
+      owners(db)[sharedTable],
+      firstMain,
+      'an automatic mode table is shared, not moved',
+    );
+    assertOrThrow(
+      joinRes.data.tables.find((t: any) => t.id === sharedTable).owner_user_ids.includes(joiner),
+      'the joiner is listed on the shared table',
+    );
+    saveTableStaffRoster(db, roster(['staff-a', 'staff-b', 'staff-c']), owner.userId);
+    assertEqualOrThrow(
+      db.prepare('SELECT COUNT(*) AS n FROM table_staff_shares').get().n,
+      0,
+      'the next automatic assignment drops shared staff',
     );
     updateTableOwnerAssignmentSettings(db, { mode: 'manual', shuffle_days: 3 }, owner.userId);
 

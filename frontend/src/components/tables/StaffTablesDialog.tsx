@@ -15,6 +15,9 @@ export interface StaffTablesDialogTable {
   owner_user_id: string | null;
   owner_name: string | null;
   backup_user_id: string | null;
+  owner_user_ids?: string[];
+  owner_names?: (string | null)[];
+  backup_user_ids?: string[];
 }
 
 type Kind = 'owner' | 'backup';

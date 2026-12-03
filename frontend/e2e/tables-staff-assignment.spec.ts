@@ -78,9 +78,12 @@ test('manager picks a table staff assignment mode from the Tables page tab', asy
     await expect(page.getByTestId('table-staff-assignment-status')).toHaveText(
       'Managed by manager',
     );
-    await expect(page.getByTestId('staff-assignment-mode-manual')).toHaveAttribute(
+    // Only the automatic modes are buttons; none chosen means the manager assigns tables.
+    await expect(page.getByTestId('staff-assignment-mode-manual')).toHaveCount(0);
+    await expect(page.getByTestId('staff-assignment-mode-staff_managed')).toHaveCount(0);
+    await expect(page.getByTestId('staff-assignment-mode-rotate_daily')).toHaveAttribute(
       'aria-checked',
-      'true',
+      'false',
     );
     const save = page.getByTestId('staff-assignment-save');
     await expect(save).toBeDisabled();
@@ -149,19 +152,6 @@ test('manager picks a table staff assignment mode from the Tables page tab', asy
     const second = roster.staff[1] as { id: string; name: string };
     const [tableA, tableB] = createdTables;
     const [nameA, nameB] = createdNames;
-    // Managed by the manager, each card's plus opens the pick-by-hand table list.
-    await page.getByTestId(`staff-roster-add-${first.id}`).click();
-    const pickDialog = page.getByTestId('staff-tables-dialog');
-    await expect(pickDialog).toBeVisible();
-    await pickDialog.getByTestId(`staff-tables-option-${tableA}`).check();
-    await pickDialog.getByTestId('staff-tables-submit').click();
-    await expect(pickDialog).toBeHidden();
-    const afterPick = await (
-      await page.request.get(`${BASE}/api/tables/staff-roster`, { headers: authHeaders })
-    ).json();
-    expect(
-      afterPick.tables.find((table: { id: string }) => table.id === tableA).owner_user_id,
-    ).toBe(first.id);
     const handOut = async (memberId: string, kind: 'owner' | 'backup', tableIds: string[]) => {
       const res = await page.request.put(`${BASE}/api/tables/staff-tables`, {
         headers: authHeaders,
@@ -206,13 +196,18 @@ test('manager picks a table staff assignment mode from the Tables page tab', asy
         .fill(name);
     };
 
-    // The manager types ranges: A drops to a backup table and B becomes a main table.
-    await page.getByTestId(`staff-roster-edit-${second.id}`).click();
+    // Each card's plus opens the range form: A drops to a backup table and B becomes a main table.
+    await page.getByTestId(`staff-roster-add-${second.id}`).click();
     await expect(editDialog).toContainText(`Edit tables for ${second.name}`);
     await expect(rangeRow('primary', 0)).toHaveValue(nameA);
     await fillRange('primary', 0, nameB);
     await fillRange('backup', 0, nameA);
-    await expect(editDialog.getByTestId('staff-range-unassigned')).toBeVisible();
+    // Tables typed in the form, main or backup, are never listed as unassigned.
+    const unassignedHint = editDialog.getByTestId('staff-range-unassigned');
+    if (await unassignedHint.count()) {
+      await expect(unassignedHint).not.toContainText(nameA);
+      await expect(unassignedHint).not.toContainText(nameB);
+    }
     await editDialog.getByTestId('staff-range-save').click();
     await expect(editDialog).toBeHidden();
     await expect(page.getByTestId(`staff-roster-backup-${second.id}`)).toContainText(nameA);
@@ -230,8 +225,8 @@ test('manager picks a table staff assignment mode from the Tables page tab', asy
     expect(byId(tableB).owner_user_id).toBe(second.id);
     expect(byId(tableB).backup_user_id).toBe(first.id);
 
-    // Taking a table another staff member looks after shows who holds it and asks first.
-    await page.getByTestId(`staff-roster-edit-${first.id}`).click();
+    // In manager mode a table another staff member looks after is shared, not moved.
+    await page.getByTestId(`staff-roster-add-${first.id}`).click();
     await expect(rangeRow('backup', 0)).toHaveValue(nameB);
     await expect(editDialog.getByTestId('staff-range-backup-holder').first()).toHaveText(
       `Main staff: ${second.name}`,
@@ -245,17 +240,18 @@ test('manager picks a table staff assignment mode from the Tables page tab', asy
     const newRow =
       (await editDialog.getByTestId('staff-range-primary').getByRole('textbox').count()) / 2 - 1;
     await fillRange('primary', newRow, nameB);
-    await editDialog.getByTestId('staff-range-save').click();
     await editDialog.screenshot({ path: test.info().outputPath('manager-range-form.png') });
-    await expect(editDialog.getByTestId('staff-range-move-confirm')).toHaveText(
-      `Move tables ${nameB} from ${second.name} to ${first.name}?`,
-    );
     await editDialog.getByTestId('staff-range-save').click();
+    await expect(editDialog.getByTestId('staff-range-move-confirm')).toHaveCount(0);
     await expect(editDialog).toBeHidden();
     edited = await (
       await page.request.get(`${BASE}/api/tables/staff-roster`, { headers: authHeaders })
     ).json();
-    expect(byId(tableB).owner_user_id).toBe(first.id);
+    expect(byId(tableB).owner_user_id).toBe(second.id);
+    expect((byId(tableB) as unknown as { owner_user_ids: string[] }).owner_user_ids).toEqual([
+      second.id,
+      first.id,
+    ]);
     expect(byId(tableB).backup_user_id).toBeNull();
     await expect(page.getByTestId(`staff-roster-tables-${first.id}`)).toHaveCount(0);
 
@@ -282,7 +278,7 @@ test('manager picks a table staff assignment mode from the Tables page tab', asy
     expect((await modeResponse).ok()).toBeTruthy();
     await expect(page.getByText(/Tables assigned for today/)).toBeVisible();
     await expect(page.getByTestId('table-staff-assignment-status')).toHaveText('Rotate daily');
-    await expect(page.getByTestId(`staff-roster-edit-${second.id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`staff-roster-add-${second.id}`)).toBeVisible();
     let stored = await (
       await page.request.get(`${BASE}/api/tables/owner-assignment`, { headers: authHeaders })
     ).json();
@@ -357,7 +353,7 @@ test('manager picks a table staff assignment mode from the Tables page tab', asy
     await page.reload();
     await page.getByTestId('tables-view-staff').click();
     await expect(page.getByTestId('staff-assignment-shuffle-days')).toHaveValue('5');
-    await expect(page.getByTestId(`staff-roster-edit-${second.id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`staff-roster-add-${second.id}`)).toBeVisible();
   } finally {
     const rosterNow = await page.request
       .get(`${BASE}/api/tables/staff-roster`, { headers: authHeaders })
@@ -441,7 +437,7 @@ test('the backup switch hides backup tables', async ({ page }) => {
     await expect(page.getByTestId('staff-backup-setting')).toContainText('Use backup tables');
 
     const dialog = page.getByTestId('staff-tables-edit-dialog');
-    await page.getByTestId(`staff-roster-edit-${member.id}`).click();
+    await page.getByTestId(`staff-roster-add-${member.id}`).click();
     await expect(dialog.getByTestId('staff-range-backup')).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog).toHaveCount(0);
@@ -483,7 +479,7 @@ test('the backup switch hides backup tables', async ({ page }) => {
     ).json();
     expect(stored.backup_enabled).toBe(false);
 
-    await page.getByTestId(`staff-roster-edit-${member.id}`).click();
+    await page.getByTestId(`staff-roster-add-${member.id}`).click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId('staff-range-backup')).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -610,5 +606,61 @@ test('re-zone previews one run of neighbouring tables per staff member', async (
     for (const id of created) {
       await page.request.delete(`${BASE}/api/tables/${id}`, { headers: authHeaders });
     }
+  }
+});
+
+test('the plus stays on every card and clicking the chosen mode again turns it off', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const authHeaders = {
+    Authorization: `Bearer ${getE2eToken('e2e-manager', 'manager@flo.local', 'manager')}`,
+  };
+  const original = await (
+    await page.request.get(`${BASE}/api/tables/owner-assignment`, { headers: authHeaders })
+  ).json();
+  try {
+    const set = await page.request.put(`${BASE}/api/tables/owner-assignment`, {
+      headers: authHeaders,
+      data: { mode: 'shuffle_interval', shuffle_days: original.shuffle_days },
+    });
+    expect(set.ok()).toBeTruthy();
+    await page.goto(`${BASE}/auth/login`);
+    await page.locator('#email').fill('manager@flo.local');
+    await page.locator('#password').fill(E2E_PASSWORD);
+    await page.locator('button[type="submit"]').click();
+    await page.waitForURL('**/pos/**', { timeout: 20_000 });
+    await setLanguage(page, 'en');
+    await page.goto(`${BASE}/tables`);
+    await page.getByTestId('tables-view-staff').click();
+
+    const roster = await (
+      await page.request.get(`${BASE}/api/tables/staff-roster`, { headers: authHeaders })
+    ).json();
+    const member = roster.staff[0] as { id: string };
+    const shuffle = page.getByTestId('staff-assignment-mode-shuffle_interval');
+    await expect(shuffle).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId(`staff-roster-add-${member.id}`).click();
+    const dialog = page.getByTestId('staff-tables-edit-dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await shuffle.click();
+    await expect(shuffle).toHaveAttribute('aria-checked', 'false');
+    const modeSaved = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/tables/owner-assignment') && res.request().method() === 'PUT',
+    );
+    await page.getByTestId('staff-assignment-save').click();
+    expect((await modeSaved).ok()).toBeTruthy();
+    await expect(page.getByTestId('table-staff-assignment-status')).toHaveText(
+      'Managed by manager',
+    );
+  } finally {
+    await page.request.put(`${BASE}/api/tables/owner-assignment`, {
+      headers: authHeaders,
+      data: { mode: original.mode, shuffle_days: original.shuffle_days },
+    });
   }
 });

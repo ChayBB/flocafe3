@@ -1,5 +1,6 @@
 'use client';
 
+import { isTableBackup, isTableMain } from '@/lib/table-staff';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AxiosInstance } from 'axios';
 import toast from 'react-hot-toast';
@@ -52,6 +53,8 @@ type ProfileTable = {
   floor?: string | null;
   owner_user_id?: string | null;
   backup_user_id?: string | null;
+  owner_user_ids?: string[];
+  backup_user_ids?: string[];
   owner_name?: string | null;
 };
 
@@ -169,9 +172,9 @@ export function StaffProfile({
     chef: 'roleChef',
   };
   const role = roles[user.role] ? staff(roles[user.role]) : user.role;
-  const primaryTables = tables.filter((table) => table.owner_user_id === user.id).sort(byTableName);
+  const primaryTables = tables.filter((table) => isTableMain(table, user.id)).sort(byTableName);
   const backupTables = tables
-    .filter((table) => table.owner_user_id !== user.id && table.backup_user_id === user.id)
+    .filter((table) => !isTableMain(table, user.id) && isTableBackup(table, user.id))
     .sort(byTableName);
   const zones = [
     ...new Set(primaryTables.map((table) => table.floor?.trim()).filter(Boolean)),

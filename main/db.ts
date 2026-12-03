@@ -10994,6 +10994,23 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
     // Keeps databases already at version 160 in sequence; no schema change.
     up: () => {},
   },
+  {
+    version: 161,
+    name: 'add_table_staff_shares',
+    up: () => {
+      // Extra main/backup staff on a table beside tables.owner_user_id/backup_user_id (manager mode).
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS table_staff_shares (
+          table_id TEXT NOT NULL REFERENCES tables(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK (kind IN ('owner', 'backup')),
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (table_id, kind, user_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_table_staff_shares_user ON table_staff_shares(user_id);
+      `);
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [

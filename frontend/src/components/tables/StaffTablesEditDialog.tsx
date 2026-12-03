@@ -11,12 +11,14 @@ export default function StaffTablesEditDialog<T>({
   member,
   tables,
   backupEnabled = true,
+  shared = false,
   onClose,
   onSaved,
 }: {
   member: { id: string; name: string };
   tables: StaffTablesDialogTable[];
   backupEnabled?: boolean;
+  shared?: boolean;
   onClose: () => void;
   onSaved: (roster: T) => void;
 }) {
@@ -61,12 +63,16 @@ export default function StaffTablesEditDialog<T>({
             owner_user_id: table.owner_user_id,
             owner_name: table.owner_name,
             backup_user_id: table.backup_user_id,
+            owner_user_ids: table.owner_user_ids,
+            owner_names: table.owner_names,
+            backup_user_ids: table.backup_user_ids,
           }))}
           userId={member.id}
           userName={member.name}
           backupEnabled={backupEnabled}
           saving={saving}
           manager
+          shared={shared}
           title={t('staffTablesEditTitle', { name: member.name })}
           onSave={(ownIds, backupIds) => void save(ownIds, backupIds)}
           onCancel={onClose}

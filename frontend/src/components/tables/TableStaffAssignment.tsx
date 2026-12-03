@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Hand, Pencil, Plus, RotateCw, Shuffle, User, UserCheck } from 'lucide-react';
+import { Check, Pencil, Plus, RotateCw, Shuffle, User } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useLocale, useTranslations } from 'use-intl';
 import api from '@/lib/api';
@@ -10,7 +10,7 @@ import { Ltr } from '@/components/layout/Ltr';
 import { Toggle } from '@/components/settings/Toggle';
 import { formatTableRanges } from '@/lib/table-ranges';
 import { withoutAbsentStaff } from '@/lib/table-staff';
-import StaffTablesDialog, { type StaffTablesDialogTable } from './StaffTablesDialog';
+import type { StaffTablesDialogTable } from './StaffTablesDialog';
 import StaffTablesEditDialog from './StaffTablesEditDialog';
 import TableRezone, { resolveSkippedTables } from './TableRezone';
 import TableZoneBoard from './TableZoneBoard';
@@ -69,7 +69,6 @@ export default function TableStaffAssignment() {
     id: string;
     name: string;
   } | null>(null);
-  const [addingFor, setAddingFor] = useState<{ id: string; name: string } | null>(null);
   const [confirmMode, setConfirmMode] = useState<AssignmentMode | 'shuffle_now' | null>(null);
   const [backupSaving, setBackupSaving] = useState(false);
   const [skipSaved, setSkipSaved] = useState('');
@@ -144,7 +143,6 @@ export default function TableStaffAssignment() {
     mode !== saved.mode || (mode === 'shuffle_interval' && parsedDays !== saved.shuffle_days);
   const rosterDirty = !sameSet(present, savedPresent) || parsedTables !== roster.table_count;
   const automatic = isAutomatic(saved.mode);
-  const pickByHand = mode === 'manual';
   const canSave =
     (modeDirty || rosterDirty) &&
     !saving &&
@@ -287,22 +285,10 @@ export default function TableStaffAssignment() {
 
   const options: {
     value: AssignmentMode;
-    icon: typeof Hand;
+    icon: typeof RotateCw;
     title: string;
     description: string;
   }[] = [
-    {
-      value: 'manual',
-      icon: Hand,
-      title: t('staffAssignmentManual'),
-      description: t('staffAssignmentManualHint'),
-    },
-    {
-      value: 'staff_managed',
-      icon: UserCheck,
-      title: t('staffAssignmentStaffManaged'),
-      description: t('staffAssignmentStaffManagedHint'),
-    },
     {
       value: 'rotate_daily',
       icon: RotateCw,
@@ -400,7 +386,7 @@ export default function TableStaffAssignment() {
                     aria-checked={isPresent}
                     data-testid={`staff-roster-member-${member.id}`}
                     onClick={() => togglePresent(member.id)}
-                    className={`flex w-full items-center gap-2 text-start ${automatic && !pickByHand ? 'pe-8' : 'pe-16'}`}
+                    className="flex w-full items-center gap-2 pe-10 text-start"
                   >
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-card text-muted-foreground">
                       <User size={16} />
@@ -429,24 +415,10 @@ export default function TableStaffAssignment() {
                     </span>
                   </button>
                   <div className="absolute end-2 top-2 flex gap-1">
-                    {!automatic && (
+                    {
                       <button
                         type="button"
                         onClick={() => setEditingFor({ id: member.id, name: member.name })}
-                        data-testid={`staff-roster-edit-${member.id}`}
-                        aria-label={t('staffTablesEditFor', {
-                          name: member.name,
-                        })}
-                        title={t('staffTablesEdit')}
-                        className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-foreground hover:bg-muted"
-                      >
-                        <Pencil size={13} />
-                      </button>
-                    )}
-                    {pickByHand && (
-                      <button
-                        type="button"
-                        onClick={() => setAddingFor({ id: member.id, name: member.name })}
                         data-testid={`staff-roster-add-${member.id}`}
                         aria-label={t('staffTablesAddFor', { name: member.name })}
                         title={t('staffTablesAddFor', { name: member.name })}
@@ -454,7 +426,7 @@ export default function TableStaffAssignment() {
                       >
                         <Plus size={14} />
                       </button>
-                    )}
+                    }
                   </div>
                   {isPresent && (member.tables.length > 0 || member.backup_tables.length > 0) && (
                     <div className="mt-2 space-y-1 border-t border-border/60 pt-2 text-xs">
@@ -672,7 +644,7 @@ export default function TableStaffAssignment() {
           {t('staffAssignmentModeHeading')}
         </h3>
         <div
-          className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+          className="grid grid-cols-2 gap-2"
           role="radiogroup"
           aria-label={t('staffAssignmentModeHeading')}
         >
@@ -685,7 +657,7 @@ export default function TableStaffAssignment() {
                 role="radio"
                 aria-checked={selected}
                 data-testid={`staff-assignment-mode-${value}`}
-                onClick={() => !saving && setMode(value)}
+                onClick={() => !saving && setMode(selected ? 'manual' : value)}
                 className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-start text-sm font-semibold transition-colors ${
                   selected
                     ? 'border-brand bg-brand/5 text-foreground'
@@ -813,23 +785,12 @@ export default function TableStaffAssignment() {
             </div>
           </div>
         )}
-        {addingFor && (
-          <StaffTablesDialog<StaffRoster>
-            member={addingFor}
-            tables={roster.tables}
-            backupEnabled={roster.backup_enabled !== false}
-            onClose={() => setAddingFor(null)}
-            onSaved={(data) => {
-              setRoster(data);
-              setAddingFor(null);
-            }}
-          />
-        )}
         {editingFor && (
           <StaffTablesEditDialog<StaffRoster>
             member={editingFor}
             tables={roster.tables}
             backupEnabled={roster.backup_enabled !== false}
+            shared
             onClose={() => setEditingFor(null)}
             onSaved={(data) => {
               setRoster(data);

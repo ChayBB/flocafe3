@@ -467,39 +467,44 @@ export default function TableStaffPlans<R>({
                   aria-labelledby="table-staff-plan-mode-label"
                   className="mt-1 grid grid-cols-2 gap-2"
                 >
-                  {MODE_OPTIONS.map(({ value, icon: Icon, titleKey }) => {
-                    const selected = editing.draft.assignment_mode === value;
-                    return (
-                      <button
-                        key={value}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        data-testid={`table-staff-plan-mode-${value}`}
-                        onClick={() =>
-                          setEditing({
-                            ...editing,
-                            draft: { ...editing.draft, assignment_mode: value },
-                          })
-                        }
-                        className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-start text-sm font-semibold transition-colors ${
-                          selected
-                            ? 'border-brand bg-brand/5 text-foreground'
-                            : 'border-border text-muted-foreground hover:bg-muted/50'
-                        }`}
-                      >
-                        <span
-                          className={`flex size-4 shrink-0 items-center justify-center rounded-full border-2 ${
-                            selected ? 'border-brand' : 'border-border'
+                  {MODE_OPTIONS.filter(({ value }) => isAutomaticMode(value)).map(
+                    ({ value, icon: Icon, titleKey }) => {
+                      const selected = editing.draft.assignment_mode === value;
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          data-testid={`table-staff-plan-mode-${value}`}
+                          onClick={() =>
+                            setEditing({
+                              ...editing,
+                              draft: {
+                                ...editing.draft,
+                                assignment_mode: selected ? 'manual' : value,
+                              },
+                            })
+                          }
+                          className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-start text-sm font-semibold transition-colors ${
+                            selected
+                              ? 'border-brand bg-brand/5 text-foreground'
+                              : 'border-border text-muted-foreground hover:bg-muted/50'
                           }`}
                         >
-                          {selected && <span className="size-2 rounded-full bg-brand" />}
-                        </span>
-                        <Icon size={16} className="shrink-0" aria-hidden="true" />
-                        <span className="min-w-0">{t(titleKey)}</span>
-                      </button>
-                    );
-                  })}
+                          <span
+                            className={`flex size-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                              selected ? 'border-brand' : 'border-border'
+                            }`}
+                          >
+                            {selected && <span className="size-2 rounded-full bg-brand" />}
+                          </span>
+                          <Icon size={16} className="shrink-0" aria-hidden="true" />
+                          <span className="min-w-0">{t(titleKey)}</span>
+                        </button>
+                      );
+                    },
+                  )}
                 </div>
                 {editing.draft.assignment_mode === 'shuffle_interval' && (
                   <label className="mt-2 flex items-center gap-2 text-sm text-foreground">

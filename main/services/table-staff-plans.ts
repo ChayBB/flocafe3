@@ -3,6 +3,7 @@ import { getDatabase, now } from '../db';
 import { currentBusinessDate } from './attendance';
 import {
   activeTablesInOrder,
+  clearTableShares,
   readTableOwnerAssignmentSettings,
   isValidShuffleDays,
   readSetting,
@@ -430,6 +431,7 @@ export function applyTableStaffPlan(
         actorUserId,
       );
     }
+    clearTableShares(db);
     const snapshot = new Map(planTables(db, id).map((row) => [row.table_id, row]));
     const activated: string[] = [];
     const deactivated: string[] = [];

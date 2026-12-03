@@ -13,16 +13,20 @@ const byName = (a: { name: string }, b: { name: string }) =>
 /** Neighbouring tables with the same main and backup staff, shown as one block. */
 function staffRuns(list: StaffTablesDialogTable[]) {
   const runs: {
-    ownerId: string | null;
-    backupId: string | null;
+    ownerIds: string[];
+    backupIds: string[];
+    key: string;
     tables: StaffTablesDialogTable[];
   }[] = [];
   for (const table of list) {
     const last = runs[runs.length - 1];
-    const ownerId = table.owner_user_id ?? null;
-    const backupId = ownerId ? (table.backup_user_id ?? null) : null;
-    if (last && last.ownerId === ownerId && last.backupId === backupId) last.tables.push(table);
-    else runs.push({ ownerId, backupId, tables: [table] });
+    const ownerIds = table.owner_user_ids ?? (table.owner_user_id ? [table.owner_user_id] : []);
+    const backupIds = ownerIds.length
+      ? (table.backup_user_ids ?? (table.backup_user_id ? [table.backup_user_id] : []))
+      : [];
+    const key = `${ownerIds.join(',')}|${backupIds.join(',')}`;
+    if (last && last.key === key) last.tables.push(table);
+    else runs.push({ ownerIds, backupIds, key, tables: [table] });
   }
   return runs;
 }
@@ -107,10 +111,21 @@ export default function TableZoneBoard({
                   </div>
                   <div className="space-y-2.5">
                     {staffRuns(list).map((run) => {
-                      const owner = run.ownerId
-                        ? (run.tables[0].owner_name ?? staffNames.get(run.ownerId) ?? '—')
+                      const owner = run.ownerIds.length
+                        ? run.ownerIds
+                            .map(
+                              (id, index) =>
+                                staffNames.get(id) ??
+                                (index === 0 ? run.tables[0].owner_name : null) ??
+                                '—',
+                            )
+                            .join(', ')
                         : null;
-                      const backup = run.backupId ? staffNames.get(run.backupId) : undefined;
+                      const backup =
+                        run.backupIds
+                          .map((id) => staffNames.get(id))
+                          .filter(Boolean)
+                          .join(', ') || undefined;
                       return (
                         <div
                           key={run.tables[0].id}

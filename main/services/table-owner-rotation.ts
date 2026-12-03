@@ -68,6 +68,9 @@ export interface TableStaffRosterTable {
   owner_user_id: string | null;
   owner_name: string | null;
   backup_user_id: string | null;
+  owner_user_ids: string[];
+  owner_names: (string | null)[];
+  backup_user_ids: string[];
 }
 
 export interface TableStaffRoster {
@@ -194,6 +197,65 @@ export function activeTablesInOrder(db: Db): ActiveTable[] {
   );
 }
 
+export interface TableHolders {
+  owners: string[];
+  backups: string[];
+}
+
+/** Each table's main and backup staff: the table's own column first, then staff sharing it. */
+export function tableHolders(
+  db: Db,
+  tables: {
+    id: string;
+    owner_user_id: string | null;
+    backup_user_id: string | null;
+  }[] = activeTablesInOrder(db),
+): Map<string, TableHolders> {
+  const holders = new Map<string, TableHolders>(
+    tables.map((table) => [
+      table.id,
+      {
+        owners: table.owner_user_id ? [table.owner_user_id] : [],
+        backups: table.backup_user_id ? [table.backup_user_id] : [],
+      },
+    ]),
+  );
+  const shares = db
+    .prepare('SELECT table_id, user_id, kind FROM table_staff_shares ORDER BY created_at, rowid')
+    .all() as { table_id: string; user_id: string; kind: 'owner' | 'backup' }[];
+  for (const share of shares) {
+    const entry = holders.get(share.table_id);
+    if (!entry) continue;
+    const list = share.kind === 'owner' ? entry.owners : entry.backups;
+    if (!list.includes(share.user_id)) list.push(share.user_id);
+  }
+  return holders;
+}
+
+/** The main staff member an order on this table belongs to: whoever opened it when they share the table, else its first main. */
+export function orderTableOwner(db: Db, tableId: string, openedBy: string | null): string | null {
+  const table = db
+    .prepare('SELECT id, owner_user_id, backup_user_id FROM tables WHERE id = ?')
+    .get(tableId) as
+    | { id: string; owner_user_id: string | null; backup_user_id: string | null }
+    | undefined;
+  if (!table) return null;
+  const owners = tableHolders(db, [table]).get(table.id)?.owners ?? [];
+  return openedBy && owners.includes(openedBy) ? openedBy : (owners[0] ?? null);
+}
+
+/** Drops shared staff, from every table or only the listed ones, leaving one main and one backup. */
+export function clearTableShares(db: Db, tableIds?: string[], kind?: 'owner' | 'backup'): void {
+  const kindClause = kind ? ' AND kind = ?' : '';
+  const kindArgs = kind ? [kind] : [];
+  if (!tableIds) {
+    db.prepare(`DELETE FROM table_staff_shares WHERE 1 = 1${kindClause}`).run(...kindArgs);
+    return;
+  }
+  const remove = db.prepare(`DELETE FROM table_staff_shares WHERE table_id = ?${kindClause}`);
+  for (const id of tableIds) remove.run(id, ...kindArgs);
+}
+
 /** Staff without a saved answer for the day count as present, so a new day starts with everyone in. */
 export function readTableStaffRoster(
   db: Db,
@@ -216,14 +278,18 @@ export function readTableStaffRoster(
   const shortTable = (table: ActiveTable) => ({ id: table.id, name: String(table.number) });
   const backupEnabled = isTableBackupEnabled(db);
   const backupOf = (table: ActiveTable) => (backupEnabled ? table.backup_user_id : null);
+  const holders = tableHolders(db, tables);
+  const ownersOf = (table: ActiveTable) => holders.get(table.id)?.owners ?? [];
+  const backupsOf = (table: ActiveTable) =>
+    backupEnabled ? (holders.get(table.id)?.backups ?? []) : [];
   return {
     business_date: businessDate,
     staff: staff.map(({ part_time, ...member }) => ({
       ...member,
       part_time: part_time === 1,
       present: saved.get(member.id) ?? true,
-      tables: tables.filter((table) => table.owner_user_id === member.id).map(shortTable),
-      backup_tables: tables.filter((table) => backupOf(table) === member.id).map(shortTable),
+      tables: tables.filter((table) => ownersOf(table).includes(member.id)).map(shortTable),
+      backup_tables: tables.filter((table) => backupsOf(table).includes(member.id)).map(shortTable),
     })),
     tables: tables.map((table) => ({
       id: table.id,
@@ -232,6 +298,9 @@ export function readTableStaffRoster(
       owner_user_id: table.owner_user_id,
       owner_name: table.owner_user_id ? (names.get(table.owner_user_id) ?? null) : null,
       backup_user_id: backupOf(table),
+      owner_user_ids: ownersOf(table),
+      owner_names: ownersOf(table).map((id) => names.get(id) ?? null),
+      backup_user_ids: backupsOf(table),
     })),
     table_count: day ? Math.min(day.table_count, defaultCount) : defaultCount,
     table_count_default: defaultCount,
@@ -595,6 +664,7 @@ function applyAssignment(
   if (!isAutomaticMode(settings.mode)) return [];
   const plan = plannedOwners(db, businessDate, settings.mode, settings.last_run ?? businessDate);
   if (!plan) return [];
+  clearTableShares(db);
   return activeTablesInOrder(db).flatMap((table) =>
     setTableStaff(db, table, plan.get(table.id) ?? { owner: null, backup: null }, {
       ...audit,
@@ -743,7 +813,11 @@ export function validateStaffTablesEdit(db: Db, body: unknown): StaffTablesEditV
   return { ok: true, userId: input.user_id, ownIds, backupIds };
 }
 
-/** Sets exactly which tables one person looks after and backs up; tables they drop are left unassigned. */
+/**
+ * A manager sets one person's main and backup tables. The person joins or leaves each table's staff
+ * without taking it from anyone, so any number of staff can share a table until an automatic
+ * assignment next runs.
+ */
 export function editStaffTables(
   db: Db,
   input: { userId: string; ownIds: Set<string>; backupIds: Set<string> },
@@ -751,30 +825,65 @@ export function editStaffTables(
 ): TableAssignmentChange[] {
   const businessDate = currentBusinessDate(db);
   const backupEnabled = isTableBackupEnabled(db);
-  return db.transaction(() =>
-    activeTablesInOrder(db).flatMap((table) => {
-      const owner = input.ownIds.has(table.id)
-        ? input.userId
-        : table.owner_user_id === input.userId
-          ? null
-          : table.owner_user_id;
-      const backup = input.backupIds.has(table.id)
-        ? input.userId
-        : (backupEnabled && table.backup_user_id === input.userId) || owner === table.backup_user_id
-          ? null
-          : table.backup_user_id;
-      return setTableStaff(
+  const userId = input.userId;
+  const insertShare = db.prepare(
+    'INSERT INTO table_staff_shares (table_id, user_id, kind, created_at) VALUES (?, ?, ?, ?)',
+  );
+  return db.transaction(() => {
+    const tables = activeTablesInOrder(db);
+    const holders = tableHolders(db, tables);
+    return tables.flatMap((table) => {
+      const current = holders.get(table.id) ?? { owners: [], backups: [] };
+      const withUser = (list: string[], wanted: boolean) =>
+        wanted
+          ? list.includes(userId)
+            ? list
+            : [...list, userId]
+          : list.filter((id) => id !== userId);
+      const owners = withUser(current.owners, input.ownIds.has(table.id));
+      const backups = (
+        backupEnabled ? withUser(current.backups, input.backupIds.has(table.id)) : current.backups
+      ).filter((id) => !owners.includes(id));
+      const changes = setTableStaff(
         db,
         table,
-        { owner, backup },
-        {
+        { owner: owners[0] ?? null, backup: backups[0] ?? null },
+        { action: 'manual_edit', actorUserId, businessDate },
+      );
+      const shareChanges = (['owner', 'backup'] as const).flatMap((kind) => {
+        const before = (kind === 'owner' ? current.owners : current.backups).slice(1);
+        const after = (kind === 'owner' ? owners : backups).slice(1);
+        return [
+          ...before.filter((id) => !after.includes(id)).map((id) => [kind, id, null] as const),
+          ...after.filter((id) => !before.includes(id)).map((id) => [kind, null, id] as const),
+        ];
+      });
+      if (shareChanges.length === 0) return changes;
+      clearTableShares(db, [table.id]);
+      const at = now();
+      for (const id of owners.slice(1)) insertShare.run(table.id, id, 'owner', at);
+      for (const id of backups.slice(1)) insertShare.run(table.id, id, 'backup', at);
+      for (const [kind, previous, next] of shareChanges) {
+        changes.push({
+          table_id: table.id,
+          kind,
+          previous_user_id: previous,
+          next_user_id: next,
+        });
+        recordAudit(db, {
           action: 'manual_edit',
+          tableId: table.id,
+          floor: table.floor,
+          previousUserId: previous,
+          nextUserId: next,
           actorUserId,
           businessDate,
-        },
-      );
-    }),
-  )();
+          details: { kind, shared: true },
+        });
+      }
+      return changes;
+    });
+  })();
 }
 
 export type OwnTablesClaim =
@@ -928,6 +1037,7 @@ export function updateTableOwnerAssignmentSettings(
         details: { enabled: backupEnabled },
       });
     }
+    if (input.mode !== 'manual') clearTableShares(db);
     if (input.mode === before.mode && backupEnabled === before.backup_enabled) return [];
     return applyAssignment(db, businessDate, readTableOwnerAssignmentSettings(db), {
       action: input.mode,
@@ -950,15 +1060,16 @@ export function shuffleTableStaffNow(
     `${businessDate}:${randomUUID()}`,
   );
   if (!plan) return null;
-  const changes = db.transaction(() =>
-    activeTablesInOrder(db).flatMap((table) =>
+  const changes = db.transaction(() => {
+    clearTableShares(db);
+    return activeTablesInOrder(db).flatMap((table) =>
       setTableStaff(db, table, plan.get(table.id) ?? { owner: null, backup: null }, {
         action: 'shuffle_now',
         actorUserId,
         businessDate,
       }),
-    ),
-  )();
+    );
+  })();
   return { roster: readTableStaffRoster(db, businessDate), changes };
 }
 

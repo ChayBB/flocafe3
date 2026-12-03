@@ -34,6 +34,7 @@ async function openAsServer(page: Page) {
   await page.evaluate(
     ([key, token]) => {
       localStorage.setItem(key, token);
+      localStorage.setItem('flocafe:server-app-language', 'en');
       const raw = localStorage.getItem('pos-settings');
       const parsed = raw ? JSON.parse(raw) : { state: {} };
       parsed.state = { ...parsed.state, language: 'en' };
@@ -48,39 +49,40 @@ async function openAsServer(page: Page) {
 const card = (picker: ReturnType<Page['getByTestId']>, number: number) =>
   picker.getByRole('button', { name: new RegExp(`^${number}(?!\d)`) });
 
-test('Select Table files main tables first, then a folder per backup run', async ({ page }) => {
+test('Select Table files main tables first, then backup runs packed into tabs', async ({
+  page,
+}) => {
   const base = 9000 + Math.floor(Math.random() * 90) * 10;
   const numbers = [1, 2, 3, 4, 5, 6, 7].map((offset) => base + offset);
   const ids = await createTables(page, numbers);
   try {
     await assign(page, 'owner', [ids[base + 5], ids[base + 6]]);
-    await assign(page, 'backup', [ids[base + 1], ids[base + 4], ids[base + 7]]);
+    await assign(page, 'backup', [ids[base + 1], ids[base + 2], ids[base + 4], ids[base + 7]]);
 
     const picker = await openAsServer(page);
     const tabs = picker.getByTestId('server-app-table-tabs');
-    const mainTab = tabs.getByRole('tab', { name: 'Main tables' });
-    const beforeTab = tabs.getByRole('tab', { name: `${base + 1}–${base + 4}`, exact: true });
-    const afterTab = tabs.getByRole('tab', { name: String(base + 7), exact: true });
+    const mainTab = tabs.getByRole('tab', { name: `${base + 5}–${base + 6}`, exact: true });
+    // Short backup runs share one tab of up to ten tables, named by their ranges.
+    const backupTab = tabs.getByRole('tab', {
+      name: `${base + 1}–${base + 2}, ${base + 4}, ${base + 7}`,
+      exact: true,
+    });
     await expect(mainTab).toHaveAttribute('aria-selected', 'true');
     await expect(mainTab).toHaveAttribute('data-table-tab', 'main');
     await expect(card(picker, base + 5)).toBeVisible();
     await expect(card(picker, base + 6)).toBeVisible();
     await expect(card(picker, base + 1)).toHaveCount(0);
-    await expect(beforeTab).toHaveAttribute('data-table-tab', 'backup');
-    await expect(afterTab).toHaveAttribute('data-table-tab', 'backup');
+    await expect(backupTab).toHaveAttribute('data-table-tab', 'backup');
 
-    // A backup folder lists every table in its run, including the ones between the backups.
-    await beforeTab.click();
-    await expect(beforeTab).toHaveAttribute('aria-selected', 'true');
-    for (const offset of [1, 2, 3, 4]) {
+    // The backup tab lists only the chosen tables; tables between the runs stay out.
+    await backupTab.click();
+    await expect(backupTab).toHaveAttribute('aria-selected', 'true');
+    for (const offset of [1, 2, 4, 7]) {
       await expect(card(picker, base + offset)).toHaveAttribute('data-backup-table', 'true');
     }
+    await expect(card(picker, base + 3)).toHaveCount(0);
     await expect(card(picker, base + 5)).toHaveCount(0);
     await picker.screenshot({ path: test.info().outputPath('table-tabs.png') });
-
-    await afterTab.click();
-    await expect(card(picker, base + 7)).toBeVisible();
-    await expect(card(picker, base + 4)).toHaveCount(0);
 
     // A backup table can be picked like a main table.
     await card(picker, base + 7).click();

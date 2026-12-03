@@ -141,6 +141,7 @@ import {
   syncUnpaidBillsForOrder,
 } from './bills';
 import expressRateLimit from 'express-rate-limit';
+import { orderTableOwner } from '../services/table-owner-rotation';
 import { randomUUID } from 'crypto';
 import {
   isAllowedPrivateIp,
@@ -2574,11 +2575,7 @@ router.post(
         const orderCustomerId = customer_id || reservedCustomerId || null;
 
         const tableOwnerUserId = table_id
-          ? ((
-              db.prepare('SELECT owner_user_id FROM tables WHERE id = ?').get(table_id) as
-                | { owner_user_id: string | null }
-                | undefined
-            )?.owner_user_id ?? null)
+          ? orderTableOwner(db, table_id, authenticatedUserId)
           : null;
         const orderResult = db
           .prepare(`

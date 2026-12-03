@@ -11,6 +11,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
+import { isTableBackup, isTableMain } from '@/lib/table-staff';
 import {
   formatTableRanges,
   neighbourRanges,
@@ -26,6 +27,9 @@ export type RangeFormTable = {
   owner_user_id?: string | null;
   owner_name?: string | null;
   backup_user_id?: string | null;
+  owner_user_ids?: string[];
+  owner_names?: (string | null)[];
+  backup_user_ids?: string[];
 };
 
 type Kind = 'primary' | 'backup';
@@ -44,7 +48,8 @@ const input =
 
 /**
  * Typed table ranges for one staff member's main and backup tables. Staff use it for themselves;
- * a manager (`manager`) may also move main tables away from other staff after confirming.
+ * a manager (`manager`) may also move main tables away from other staff after confirming, or, with
+ * `shared`, add the person beside the staff already on a table.
  */
 export function StaffTableRangeForm({
   tables,
@@ -53,6 +58,7 @@ export function StaffTableRangeForm({
   backupEnabled,
   saving,
   manager = false,
+  shared = false,
   title,
   onSave,
   onCancel,
@@ -63,6 +69,7 @@ export function StaffTableRangeForm({
   backupEnabled: boolean;
   saving: boolean;
   manager?: boolean;
+  shared?: boolean;
   title?: string;
   onSave: (tableIds: string[], backupTableIds: string[] | undefined) => void;
   onCancel: () => void;
@@ -72,16 +79,21 @@ export function StaffTableRangeForm({
     blankRows(kind, tablesToRanges(tables.filter(mine), tables));
 
   const [ranges, setRanges] = useState<Record<Kind, TableRange[]>>(() => ({
-    primary: initial('primary', (table) => table.owner_user_id === userId),
+    primary: initial('primary', (table) => isTableMain(table, userId)),
     backup: initial(
       'backup',
-      (table) => table.owner_user_id !== userId && table.backup_user_id === userId,
+      (table) => !isTableMain(table, userId) && isTableBackup(table, userId),
     ),
   }));
   const [checked, setChecked] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [zonesOpen, setZonesOpen] = useState(false);
 
+  /** Positions, in the table's main staff list, of everyone on it except this person. */
+  const othersOn = (table: RangeFormTable) =>
+    (table.owner_user_ids ?? (table.owner_user_id ? [table.owner_user_id] : []))
+      .map((id, index) => (id === userId ? -1 : index))
+      .filter((index) => index >= 0);
   const resolve = (kind: Kind) =>
     ranges[kind].map((range) => {
       const found = resolveTableRange(range, tables);
@@ -123,18 +135,24 @@ export function StaffTableRangeForm({
   const holderLine = (row: (typeof primary)[number]) => {
     const holders = [
       ...new Set(
-        row.found
-          .filter((table) => table.owner_user_id && table.owner_user_id !== userId)
-          .map((table) => table.owner_name || t('otherStaff')),
+        row.found.flatMap((table) =>
+          othersOn(table).map((index) =>
+            table.owner_user_ids
+              ? table.owner_names?.[index] || t('otherStaff')
+              : table.owner_name || t('otherStaff'),
+          ),
+        ),
       ),
     ];
     return holders.length ? t('rangeHolder', { names: holders.join(', ') }) : null;
   };
 
-  const moving = tables.filter(
-    (table) =>
-      primaryIds.includes(table.id) && table.owner_user_id && table.owner_user_id !== userId,
-  );
+  const moving = shared
+    ? []
+    : tables.filter(
+        (table) =>
+          primaryIds.includes(table.id) && table.owner_user_id && table.owner_user_id !== userId,
+      );
   const movingFrom = [
     ...moving
       .reduce((map, table) => {
@@ -143,9 +161,16 @@ export function StaffTableRangeForm({
       }, new Map<string, string[]>())
       .entries(),
   ];
+  const backedUpByOthers = (table: RangeFormTable) =>
+    (table.backup_user_ids ?? (table.backup_user_id ? [table.backup_user_id] : [])).some(
+      (id) => id !== userId,
+    );
   const unassigned = tables.filter(
     (table) =>
-      !primaryIds.includes(table.id) && (!table.owner_user_id || table.owner_user_id === userId),
+      !primaryIds.includes(table.id) &&
+      !backupIds.includes(table.id) &&
+      othersOn(table).length === 0 &&
+      !backedUpByOthers(table),
   );
   const zones = [
     ...new Set(tables.map((table) => table.floor?.trim()).filter((zone): zone is string => !!zone)),

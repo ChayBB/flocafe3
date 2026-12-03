@@ -1,5 +1,6 @@
 'use client';
 
+import { isTableMain } from '@/lib/table-staff';
 import { useState } from 'react';
 import { LayoutGrid, Utensils } from 'lucide-react';
 import { useTranslations } from 'use-intl';
@@ -10,6 +11,7 @@ export type AllTablesEntry = {
   number?: string;
   floor?: string | null;
   owner_user_id?: string | null;
+  owner_user_ids?: string[];
   owner_name?: string | null;
 };
 
@@ -39,7 +41,7 @@ export function StaffAllTables({
   ]
     .map(([zone, list]) => ({ zone, list: list.sort(byLabel) }))
     .sort((a, b) => (a.zone ? 0 : 1) - (b.zone ? 0 : 1) || byLabel(a.list[0], b.list[0]));
-  const mine = zones.findIndex(({ list }) => list.some((table) => table.owner_user_id === userId));
+  const mine = zones.findIndex(({ list }) => list.some((table) => isTableMain(table, userId)));
   const [tab, setTab] = useState(Math.max(0, mine));
   const active = zones[Math.min(tab, zones.length - 1)];
 

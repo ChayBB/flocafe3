@@ -49,6 +49,8 @@ import { rememberDeletedPosTable } from '../services/qr-cloud/inbox';
 import {
   isValidShuffleDays,
   isTableBackupEnabled,
+  clearTableShares,
+  tableHolders,
   readTableOwnerAssignmentSettings,
   assignStaffTables,
   editStaffTables,
@@ -198,11 +200,15 @@ function tableShape(
         bill_print_locked: isStaffBillPrintLocked(db, shownOrder.id),
       }
     : shownOrder;
+  const backupEnabled = isTableBackupEnabled(db);
+  const holders = tableHolders(db, [table]).get(table.id) ?? { owners: [], backups: [] };
   return {
     ...table,
-    ...(table.backup_user_id && !isTableBackupEnabled(db) && { backup_user_id: null }),
+    ...(table.backup_user_id && !backupEnabled && { backup_user_id: null }),
     name: table.number,
     owner_name: owner?.name ?? null,
+    owner_user_ids: holders.owners,
+    backup_user_ids: backupEnabled ? holders.backups : [],
     ...(currentOrder && { table_price_items: tablePriceItems(db, table.id) }),
     ...(includeReservationCustomer
       ? reservationCustomerShape(db, table)
@@ -1159,6 +1165,11 @@ router.put('/zone-owner', requirePermission('tables.manage'), (req: Request, res
       db.prepare(
         "UPDATE tables SET owner_user_id = ?, updated_at = ? WHERE COALESCE(floor, '') = ? AND is_active = 1",
       ).run(ownerId, now(), floor);
+      clearTableShares(
+        db,
+        zoneTables.map((row) => row.id),
+        'owner',
+      );
     });
     res.json({ floor, user_id: ownerId, updated: zoneTables.length });
   } catch (error: any) {
@@ -1202,6 +1213,7 @@ router.put('/:id/owner', requirePermission('tables.manage'), (req: Request, res:
       now(),
       req.params.id,
     );
+    clearTableShares(db, [table.id], 'owner');
     const updated = db.prepare('SELECT * FROM tables WHERE id = ?').get(req.params.id);
     res.json({
       table: tableShape(db, updated as any, activeOrderForTable(db, req.params.id as string)),

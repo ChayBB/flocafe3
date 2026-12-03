@@ -33,6 +33,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { readLanguageOverride, writeLanguageOverride } from '@/lib/i18n';
+import { isTableBackup, isTableMain } from '@/lib/table-staff';
 import type { Language } from '@/lib/i18n/languages';
 import { usePosSettingsStore } from '@/store/pos-settings';
 import {
@@ -51,7 +52,7 @@ import { GuestOrderHistory, type GuestOrder } from '@/components/server-app/Gues
 import type { GuestBillRequestFailure } from '@/components/server-app/GuestBill';
 import { useReloadOnNewBuild } from '@/hooks/useReloadOnNewBuild';
 import { holdDarkClass } from '@/lib/kds-screen-mode';
-import { backupTableGroups } from '@/lib/table-ranges';
+import { packTableTabs, tableRuns, tableTabLabel } from '@/lib/table-ranges';
 import { useTranslations } from 'use-intl';
 import { Ltr } from '@/components/layout/Ltr';
 import { StoreClock } from '@/components/layout/StoreClock';
@@ -154,6 +155,8 @@ type Table = {
   status?: string;
   owner_user_id?: string | null;
   backup_user_id?: string | null;
+  owner_user_ids?: string[];
+  backup_user_ids?: string[];
   table_price_items?: {
     id: number;
     product_name: string;
@@ -451,12 +454,12 @@ function guestSuggestionSession(tableId: string): string {
   }
 }
 
-function ownedOrAllTables<T extends { owner_user_id?: string | null }>(
+function ownedOrAllTables<T extends { owner_user_id?: string | null; owner_user_ids?: string[] }>(
   tables: T[],
   userId: string | undefined,
   areaOnly: boolean,
 ): T[] {
-  const owned = userId ? tables.filter((table) => table.owner_user_id === userId) : [];
+  const owned = userId ? tables.filter((table) => isTableMain(table, userId)) : [];
   return areaOnly || owned.length > 0 ? owned : tables;
 }
 
@@ -762,28 +765,33 @@ export default function ServerStandalonePage() {
   const staffTables = ownedOrAllTables(tables, user?.id, staffAreaOnly);
   // Tables this staff member backs up also raise their alerts, marked as backup; orders stay open to all.
   const backupTables = user
-    ? tables.filter((table) => table.backup_user_id === user.id && !staffTables.includes(table))
+    ? tables.filter((table) => isTableBackup(table, user.id) && !staffTables.includes(table))
     : [];
   const backupTableIds = new Set(backupTables.map((table) => table.id));
   const alertTables = backupTables.length > 0 ? [...staffTables, ...backupTables] : staffTables;
-  // The picker files the main tables first, then each run of backup tables on either side of them.
+  // The picker files the main tables first, then each unbroken run of backup tables.
   const asRangeTable = (table: Table) => ({
     id: table.id,
     label: String(table.name || table.number || ''),
     table,
   });
-  const backupGroups =
-    user && backupEnabled
-      ? backupTableGroups(
-          staffTables.map(asRangeTable),
-          backupTables.map(asRangeTable),
-          tables.map(asRangeTable),
-        )
-      : [];
-  const activeTableTab = tableTab <= backupGroups.length ? tableTab : 0;
-  const backupMode = activeTableTab > 0;
-  const pickerTables = backupMode
-    ? backupGroups[activeTableTab - 1].map((entry) => entry.table)
+  const rangeTables = tables.map(asRangeTable);
+  const tableTabs = [
+    ...packTableTabs(tableRuns(staffTables.map(asRangeTable), rangeTables)).map((runs) => ({
+      backup: false,
+      runs,
+    })),
+    ...(user && backupEnabled
+      ? packTableTabs(tableRuns(backupTables.map(asRangeTable), rangeTables)).map((runs) => ({
+          backup: true,
+          runs,
+        }))
+      : []),
+  ];
+  const activeTableTab = tableTab < tableTabs.length ? tableTab : 0;
+  const backupMode = tableTabs[activeTableTab]?.backup ?? false;
+  const pickerTables = tableTabs[activeTableTab]
+    ? tableTabs[activeTableTab].runs.flat().map((entry) => entry.table)
     : staffTables;
   // Tables whose bill the cashier could not print yet: every item must be confirmed served first.
   const serveConfirmTables = user
@@ -928,7 +936,6 @@ export default function ServerStandalonePage() {
     };
     return { sender, queue: createEventQueue((events) => sender.send(events)) };
   });
-
   const [orderNotes, setOrderNotes] = useState('');
   const [addonModalProduct, setAddonModalProduct] = useState<Product | null>(null);
   const [addonModalQuantity, setAddonModalQuantity] = useState(1);
@@ -3313,7 +3320,7 @@ export default function ServerStandalonePage() {
         api={api}
         user={user}
         tables={tables.filter(
-          (table) => table.owner_user_id === user.id || table.backup_user_id === user.id,
+          (table) => isTableMain(table, user.id) || isTableBackup(table, user.id),
         )}
         allTables={tables}
         onTablesChanged={() => void refreshLive()}
@@ -3568,18 +3575,16 @@ export default function ServerStandalonePage() {
               data-testid="server-app-table-picker"
               className="min-w-0 shrink-0 scroll-mt-20 pb-4 md:rounded-lg md:border md:border-border md:bg-card md:p-3"
             >
-              {backupGroups.length > 0 ? (
+              {tableTabs.length > 1 ? (
                 <div
                   role="tablist"
                   data-testid="server-app-table-tabs"
                   className={`-mx-px mb-2 flex gap-1 overflow-x-auto border-b-2 ${backupMode ? 'border-orange-500' : 'border-green-600'}`}
                 >
-                  {[null, ...backupGroups].map((group, index) => {
+                  {tableTabs.map((group, index) => {
                     const active = index === activeTableTab;
-                    const label = group
-                      ? [...new Set([group[0].label, group[group.length - 1].label])].join('–')
-                      : t('mainTablesTab');
-                    const tone = group
+                    const label = tableTabLabel(group.runs);
+                    const tone = group.backup
                       ? active
                         ? 'border-orange-500 bg-orange-500 text-white'
                         : 'border-orange-200 bg-orange-50 text-orange-800'
@@ -3592,7 +3597,8 @@ export default function ServerStandalonePage() {
                         type="button"
                         role="tab"
                         aria-selected={active}
-                        data-table-tab={group ? 'backup' : 'main'}
+                        data-table-tab={group.backup ? 'backup' : 'main'}
+                        title={group.backup ? undefined : t('mainTablesTab')}
                         onClick={() => setTableTab(index)}
                         className={`shrink-0 rounded-t-lg border border-b-0 px-4 py-2 text-sm font-semibold ${tone}`}
                       >
@@ -3624,7 +3630,7 @@ export default function ServerStandalonePage() {
                     className="mb-2 w-full rounded-lg bg-red-600 px-3 py-2 text-start text-sm font-semibold text-white"
                   >
                     {message}
-                    {table.backup_user_id === user?.id && ` · ${t('backupAlertTag')}`}
+                    {isTableBackup(table, user?.id) && ` · ${t('backupAlertTag')}`}
                   </button>
                 ))}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-1">

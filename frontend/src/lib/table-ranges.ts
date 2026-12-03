@@ -21,13 +21,20 @@ export function formatTableRanges(names: readonly string[]): string {
 export type TableRange = { from: string; to: string };
 export type RangeTable = { id: string; label: string };
 
-const asNumber = (value: string) =>
-  PLAIN_INTEGER.test(value.trim()) ? Number(value.trim()) : null;
+const LABELLED_NUMBER = /^(.*?)(\d{1,4})(\D*)$/;
+
+/** "B12" -> label "b|" and number 12; "7" -> label "|" and 7; null when there is no number. */
+function numberedLabel(value: string): { label: string; number: number } | null {
+  const match = LABELLED_NUMBER.exec(value.trim());
+  return match
+    ? { label: `${match[1].toLowerCase()}|${match[3].toLowerCase()}`, number: Number(match[2]) }
+    : null;
+}
 
 const byLabel = (a: RangeTable, b: RangeTable) =>
   a.label.localeCompare(b.label, undefined, { numeric: true });
 
-/** Tables a typed range names: every numbered table from..to, or the one table named exactly. */
+/** Tables a typed range names: every numbered table from..to sharing the label (1-7, B1-B7, B1-7), or the one table named exactly. */
 export function resolveTableRange<T extends RangeTable>(
   range: TableRange,
   tables: readonly T[],
@@ -35,14 +42,15 @@ export function resolveTableRange<T extends RangeTable>(
   const from = range.from.trim();
   const to = range.to.trim() || from;
   if (!from) return [];
-  const low = asNumber(from);
-  const high = asNumber(to);
-  if (low !== null && high !== null) {
-    const [min, max] = low <= high ? [low, high] : [high, low];
+  const low = numberedLabel(from);
+  const high = PLAIN_INTEGER.test(to) && low ? { ...low, number: Number(to) } : numberedLabel(to);
+  if (low && high && low.label === high.label && (from !== to || low.label === '|')) {
+    const [min, max] =
+      low.number <= high.number ? [low.number, high.number] : [high.number, low.number];
     return tables
       .filter((table) => {
-        const number = asNumber(table.label);
-        return number !== null && number >= min && number <= max;
+        const parts = numberedLabel(table.label);
+        return parts?.label === low.label && parts.number >= min && parts.number <= max;
       })
       .sort(byLabel);
   }
@@ -57,20 +65,25 @@ export function tablesToRanges(
   const picked = new Set(chosen.map((table) => table.id));
   const ranges: TableRange[] = [];
   let run: RangeTable[] = [];
+  let runLabel: string | null = null;
   const flush = () => {
     if (run.length) ranges.push({ from: run[0].label, to: run[run.length - 1].label });
     run = [];
+    runLabel = null;
   };
   for (const table of [...all].sort(byLabel)) {
     if (!picked.has(table.id)) {
       flush();
       continue;
     }
-    if (asNumber(table.label) === null) {
+    const parts = numberedLabel(table.label);
+    if (!parts) {
       flush();
       ranges.push({ from: table.label, to: table.label });
       continue;
     }
+    if (runLabel !== null && runLabel !== parts.label) flush();
+    runLabel = parts.label;
     run.push(table);
   }
   flush();
@@ -97,28 +110,54 @@ export function neighbourRanges(
   };
 }
 
-/** Backup tables split at the main tables; each group spans every non-main table from its first backup to its last. */
-export function backupTableGroups<T extends RangeTable>(
-  main: readonly RangeTable[],
-  backup: readonly RangeTable[],
+/** Each unbroken run of the chosen tables in table order; any other table ends a run. */
+export function tableRuns<T extends RangeTable>(
+  chosen: readonly RangeTable[],
   all: readonly T[],
 ): T[][] {
-  const mainIds = new Set(main.map((table) => table.id));
-  const backupIds = new Set(backup.map((table) => table.id));
-  const groups: T[][] = [];
+  const chosenIds = new Set(chosen.map((table) => table.id));
+  const runs: T[][] = [];
   let run: T[] = [];
-  const flush = () => {
-    const first = run.findIndex((table) => backupIds.has(table.id));
-    const last = run.findLastIndex((table) => backupIds.has(table.id));
-    if (first >= 0) groups.push(run.slice(first, last + 1));
-    run = [];
-  };
   for (const table of [...all].sort(byLabel)) {
-    if (mainIds.has(table.id)) flush();
-    else run.push(table);
+    if (chosenIds.has(table.id)) {
+      run.push(table);
+      continue;
+    }
+    if (run.length) runs.push(run);
+    run = [];
   }
-  flush();
-  return groups;
+  if (run.length) runs.push(run);
+  return runs;
+}
+
+/** Runs packed in order into tabs of at most `max` tables; a longer run splits into even parts. */
+export function packTableTabs<T>(runs: readonly T[][], max = 10): T[][][] {
+  const tabs: T[][][] = [];
+  let tab: T[][] = [];
+  let size = 0;
+  for (const run of runs) {
+    const parts = Math.ceil(run.length / max);
+    const partSize = Math.ceil(run.length / parts);
+    for (let start = 0; start < run.length; start += partSize) {
+      const part = run.slice(start, start + partSize);
+      if (size > 0 && size + part.length > max) {
+        tabs.push(tab);
+        tab = [];
+        size = 0;
+      }
+      tab.push(part);
+      size += part.length;
+    }
+  }
+  if (tab.length) tabs.push(tab);
+  return tabs;
+}
+
+/** A tab's name from its runs: "1–3, 8–10, 15". */
+export function tableTabLabel(runs: readonly RangeTable[][]): string {
+  return runs
+    .map((run) => [...new Set([run[0].label, run[run.length - 1].label])].join('–'))
+    .join(', ');
 }
 
 const byNumber = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
@@ -152,8 +191,6 @@ export function tableNamesForZone(zoneName: string): string[] | null {
   if (to < from || to - from + 1 > MAX_RANGE_TABLES) return null;
   return Array.from({ length: to - from + 1 }, (_, index) => String(from + index));
 }
-
-const LABELLED_NUMBER = /^(.*?)(\d{1,4})(\D*)$/;
 
 /** Tables from "from" to "to" sharing a label around the number: "1"-"10", "B1"-"B7", "A01"-"A12", "B1"-"7". */
 export function tableNamesBetween(from: string, to: string): string[] | null {
