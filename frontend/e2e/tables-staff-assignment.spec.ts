@@ -1,12 +1,36 @@
 import { test, expect } from '@playwright/test';
 import { E2E_BASE_URL as BASE } from './helpers/urls';
-import { E2E_PASSWORD, getE2eToken, setLanguage } from './helpers/test-auth';
+import {
+  E2E_OPERATIONAL_PASSWORD,
+  E2E_PASSWORD,
+  getE2eToken,
+  setLanguage,
+} from './helpers/test-auth';
 
 test('manager picks a table staff assignment mode from the Tables page tab', async ({ page }) => {
   test.setTimeout(90_000);
   const authHeaders = {
     Authorization: `Bearer ${getE2eToken('e2e-manager', 'manager@flo.local', 'manager')}`,
   };
+  // Only servers hold tables; the roster needs two present after one is marked away.
+  const users = await (
+    await page.request.get(`${BASE}/api/users`, { headers: authHeaders })
+  ).json();
+  for (const n of [1, 2]) {
+    const email = `e2e-roster-server-${n}@flo.local`;
+    if (((users.staff ?? []) as { email: string }[]).some((m) => m.email === email)) continue;
+    const created = await page.request.post(`${BASE}/api/users`, {
+      headers: authHeaders,
+      data: {
+        name: `E2E Roster Server ${n}`,
+        email,
+        password: E2E_OPERATIONAL_PASSWORD,
+        role: 'server',
+        is_active: true,
+      },
+    });
+    expect(created.ok()).toBeTruthy();
+  }
   const before = await page.request.get(`${BASE}/api/tables/owner-assignment`, {
     headers: authHeaders,
   });

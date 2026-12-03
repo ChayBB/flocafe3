@@ -155,8 +155,8 @@ async function main() {
         .map((s: any) => s.id)
         .sort()
         .join(','),
-      'cashier-1,owner-test-001,staff-a,staff-b,staff-c',
-      'roster lists active assignable staff only',
+      'staff-a,staff-b,staff-c',
+      'roster lists active servers only',
     );
     assertOrThrow(
       rosterRes.data.staff.every((s: any) => s.present),
@@ -375,8 +375,8 @@ async function main() {
     );
     assertEqualOrThrow(
       runSizes(day1).join(','),
-      '1,1,1,2,2',
-      'a new day starts with everyone present (7 over 5)',
+      '2,2,3',
+      'a new day starts with every server present (7 over 3)',
     );
     const rotateAudit = db
       .prepare(

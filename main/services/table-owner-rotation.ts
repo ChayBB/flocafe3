@@ -156,13 +156,13 @@ function recordAudit(
 
 const collator = new Intl.Collator('en', { numeric: true });
 
-/** Active staff the owner assignment can pick, in a stable order. */
+/** Active servers the table assignment can pick, in a stable order; other roles never hold tables. */
 export function assignableStaff(
   db: Db,
 ): { id: string; name: string; role: string; part_time: number }[] {
   return db
     .prepare(
-      'SELECT id, name, role, part_time FROM users WHERE is_active = 1 AND id != ? ORDER BY name COLLATE NOCASE, id',
+      "SELECT id, name, role, part_time FROM users WHERE is_active = 1 AND role = 'server' AND id != ? ORDER BY name COLLATE NOCASE, id",
     )
     .all(GUEST_USER_ID) as { id: string; name: string; role: string; part_time: number }[];
 }
