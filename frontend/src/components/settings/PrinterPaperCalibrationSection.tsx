@@ -283,7 +283,7 @@ export function PrinterPaperCalibrationSection({
             className="text-lg font-bold leading-tight text-foreground"
             dir="auto"
           >
-            {t('paperSettingsTitle', { name: printerName || t('paperSettingsUnnamed') })}
+            {t('paperSettingsTitle')}
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground" dir="auto">
             {subtitle}

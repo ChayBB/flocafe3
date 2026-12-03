@@ -29,6 +29,7 @@ const TEXT = {
     posNone: 'ยังไม่จับคู่ POS', posOnline: 'POS ออนไลน์', posLastSeen: 'POS ติดต่อล่าสุด {time}', posNever: 'POS จับคู่แล้ว ยังไม่เคยติดต่อ',
     issueCode: 'ออกรหัสจับคู่', newCode: 'ออกรหัสใหม่ (เปลี่ยนเครื่อง POS)', revokePos: 'ยกเลิก POS',
     revokeConfirm: 'ยกเลิก POS ของสาขา {branch}? เครื่องนี้จะรับออเดอร์ QR ไม่ได้จนกว่าจะจับคู่ใหม่',
+    deleteShop: 'ลบร้าน', deleteShopPrompt: 'ลบร้าน {shop} พร้อมทุกสาขา เมนู โต๊ะ ออเดอร์ และบัญชีพนักงานของร้าน? ลบแล้วกู้คืนไม่ได้\nพิมพ์ชื่อร้านเพื่อยืนยัน', deleteShopMismatch: 'ชื่อร้านไม่ตรง ยังไม่ได้ลบ',
     codeTitle: 'รหัสจับคู่สำหรับ {branch}', codeHint: 'ใช้ได้ครั้งเดียว หมดอายุ {time} กรอกที่ POS: ตั้งค่า > Cloud QR Ordering',
     codePending: 'มีรหัสที่ยังไม่ใช้ หมดอายุ {time}', close: 'ปิด', copy: 'คัดลอก', copied: 'คัดลอกแล้ว',
     newUser: 'เพิ่มบัญชี', displayName: 'ชื่อที่แสดง', role: 'บทบาท', roleOwner: 'เจ้าของร้าน', roleAdmin: 'ผู้ดูแลระบบ',
@@ -50,7 +51,7 @@ const TEXT = {
     error_branch_not_found: 'ไม่พบสาขา',
     error_invalid_credentials: 'อีเมล ชื่อผู้ใช้ หรือรหัสผ่านไม่ถูกต้อง', error_too_many_attempts: 'ลองหลายครั้งเกินไป รอ 15 นาที',
     error_invite_invalid: 'ลิงก์นี้ใช้ไม่ได้แล้ว ขอลิงก์ใหม่จากผู้ดูแล', error_password_too_short: 'รหัสผ่านต้องมีอย่างน้อย 10 ตัว',
-    error_shop_exists: 'มีร้านชื่อนี้แล้ว', error_email_exists: 'มีบัญชีอีเมลนี้แล้ว', error_email_invalid: 'อีเมลไม่ถูกต้อง', error_username_invalid: 'ชื่อผู้ใช้ใช้ได้เฉพาะ a-z, 0-9, . _ - ยาว 3-32 ตัว', error_username_exists: 'มีชื่อผู้ใช้นี้แล้ว',
+    error_confirm_name_mismatch: 'ชื่อร้านไม่ตรง ยังไม่ได้ลบ', error_shop_exists: 'มีร้านชื่อนี้แล้ว', error_email_exists: 'มีบัญชีอีเมลนี้แล้ว', error_email_invalid: 'อีเมลไม่ถูกต้อง', error_username_invalid: 'ชื่อผู้ใช้ใช้ได้เฉพาะ a-z, 0-9, . _ - ยาว 3-32 ตัว', error_username_exists: 'มีชื่อผู้ใช้นี้แล้ว',
     error_shop_required: 'เลือกร้านของเจ้าของ', error_pos_not_paired: 'สาขานี้ยังไม่มี POS', error_cannot_disable_self: 'ปิดบัญชีตัวเองไม่ได้',
     error_signed_out: 'หมดเวลาเข้าสู่ระบบ เข้าสู่ระบบใหม่', error_generic: 'ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง',
   },
@@ -65,6 +66,7 @@ const TEXT = {
     posNone: 'No POS paired', posOnline: 'POS online', posLastSeen: 'POS last seen {time}', posNever: 'POS paired, not seen yet',
     issueCode: 'Issue pairing code', newCode: 'New code (replace POS)', revokePos: 'Revoke POS',
     revokeConfirm: 'Revoke the POS of {branch}? It stops receiving QR orders until it is paired again.',
+    deleteShop: 'Delete shop', deleteShopPrompt: 'Delete {shop} with every branch, menu, table, order and staff account? This cannot be undone.\nType the shop name to confirm.', deleteShopMismatch: 'The shop name does not match. Nothing was deleted.',
     codeTitle: 'Pairing code for {branch}', codeHint: 'One use, expires {time}. Enter it on the POS: Settings > Cloud QR Ordering.',
     codePending: 'Unused code expires {time}', close: 'Close', copy: 'Copy', copied: 'Copied',
     newUser: 'Add account', displayName: 'Display name', role: 'Role', roleOwner: 'Shop owner', roleAdmin: 'Administrator',
@@ -86,7 +88,7 @@ const TEXT = {
     error_branch_not_found: 'Branch not found',
     error_invalid_credentials: 'Wrong email, username, or password', error_too_many_attempts: 'Too many attempts. Wait 15 minutes.',
     error_invite_invalid: 'This link no longer works. Ask the administrator for a new one.', error_password_too_short: 'Use at least 10 characters',
-    error_shop_exists: 'A shop with this name exists', error_email_exists: 'An account with this email exists', error_email_invalid: 'Enter a valid email', error_username_invalid: 'Use 3-32 characters: a-z, 0-9, . _ -', error_username_exists: 'This username is taken',
+    error_confirm_name_mismatch: 'The shop name does not match. Nothing was deleted.', error_shop_exists: 'A shop with this name exists', error_email_exists: 'An account with this email exists', error_email_invalid: 'Enter a valid email', error_username_invalid: 'Use 3-32 characters: a-z, 0-9, . _ -', error_username_exists: 'This username is taken',
     error_shop_required: 'Choose the owner’s shop', error_pos_not_paired: 'This branch has no POS', error_cannot_disable_self: 'You cannot disable yourself',
     error_signed_out: 'Your session ended. Sign in again.', error_generic: 'That did not work. Try again.',
   },
@@ -327,8 +329,25 @@ async function shopsView(container: HTMLElement) {
   const cards = shops.map((shop) => {
     const name = h('input', { required: true, maxlength: 100, placeholder: tr('branchName') });
     const addError = errorLine();
+    const deleteError = errorLine();
+    const remove = async () => {
+      const typed = prompt(tr('deleteShopPrompt', { shop: shop.name }));
+      if (typed === null) return;
+      if (typed.trim() !== shop.name) {
+        deleteError.textContent = tr('deleteShopMismatch');
+        return;
+      }
+      try {
+        await api(`/admin/shops/${shop.id}/delete`, { confirm_name: typed.trim() });
+        refresh();
+      } catch (failure) {
+        showError(deleteError, failure);
+      }
+    };
     return h('section', { class: 'card' },
-      h('h3', {}, shop.name),
+      h('div', { class: 'shop-head' }, h('h3', {}, shop.name),
+        h('button', { type: 'button', class: 'danger', onclick: remove }, tr('deleteShop'))),
+      deleteError,
       h('ul', { class: 'branches' }, ...shop.branches.map((branch) => branchRow(shop, branch, true, refresh))),
       h('form', { class: 'inline', onsubmit: async (event: Event) => {
         event.preventDefault();

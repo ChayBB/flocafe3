@@ -73,9 +73,7 @@ test.describe('@ci-tier2 Paper feed and cut', () => {
 
       await openPrinter(page, '192.0.2.81');
       const panel = page.getByTestId('paper-calibration');
-      await expect(
-        panel.getByRole('heading', { name: `Print settings for ${name}` }),
-      ).toBeVisible();
+      await expect(panel.getByRole('heading', { name: 'KOT settings', exact: true })).toBeVisible();
       const group = panel.getByTestId('paper-feed-cut');
       await expect(group).toHaveAttribute('data-route', 'escpos', { timeout: 15_000 });
       const save = panel.getByTestId('paper-calibration-save');
