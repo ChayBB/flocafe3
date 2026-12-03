@@ -291,9 +291,10 @@ test('floorplan editor: add a named floor and see it in the all-floors overview'
   const floorForm = page.getByTestId('floorplan-floor-form');
   await expect(floorForm).toBeVisible();
   await page.getByLabel('Floor name').fill('Patio');
-  const floorTable = await page.locator('#floorplan-floor-table').inputValue();
+  const floorTable = await page.locator('#floorplan-floor-from').inputValue();
   expect(floorTable).toMatch(/^\d+$/);
-  await floorForm.getByRole('button', { name: 'Create Table' }).click();
+  await expect(floorForm.getByTestId(`floorplan-floor-range-row-${floorTable}`)).toHaveCount(0);
+  await floorForm.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Table created')).toBeVisible();
 
   // Table QR codes are handed out per seated party, so creating a zone opens no QR dialog
@@ -560,7 +561,7 @@ test('list view: a new floor range lists its tables with seats and creates them'
   }
 });
 
-test('list view: a table range under a named floor lists its tables with seats and creates them', async ({
+test('list view: from and to add a table range with seats, and Save creates them', async ({
   page,
   request,
 }) => {
@@ -575,13 +576,16 @@ test('list view: a table range under a named floor lists its tables with seats a
     await page.getByTestId('list-add-floor').click();
     const form = page.getByTestId('list-floor-form');
     await form.locator('#list-floor-name').fill(zone);
-    await form.locator('#list-floor-table').fill(`${base}-${base + 2}`);
-    await expect(form.locator('#list-floor-capacity')).toHaveCount(0);
+    await form.locator('#list-floor-from').fill(String(base));
+    await form.locator('#list-floor-to').fill(String(base + 2));
+    await form.getByTestId('list-floor-add-tables').click();
     await expect(form.getByTestId('list-floor-range')).toContainText('This creates 3 tables');
     for (const n of [base, base + 1, base + 2]) {
       await expect(form.getByTestId(`list-floor-range-row-${n}`)).toBeVisible();
+      await expect(form.getByLabel(`Capacity ${n}`, { exact: true })).toHaveValue('4');
     }
     await form.getByLabel(`Capacity ${base + 2}`, { exact: true }).fill('2');
+    await expect(form.getByTestId('list-floor-create')).toHaveText('Save');
     await form.getByTestId('list-floor-create').click();
     await expect(form).toBeHidden();
     const list = await (await request.get(`${BASE}/api/tables`, { headers: auth })).json();

@@ -1,6 +1,11 @@
 'use client';
 
 import { sortZoneNames, tableNamesForZone, zoneOfHighestTable } from '@/lib/table-ranges';
+import {
+  FloorTableBuilder,
+  addTableNames,
+  generateTableNames,
+} from '@/components/tables/FloorTableBuilder';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -339,7 +344,8 @@ export default function TablesPage() {
   const [newFloorInput, setNewFloorInput] = useState('');
   const [floorMenuFor, setFloorMenuFor] = useState<string | null>(null);
   const [floorFormOpen, setFloorFormOpen] = useState(false);
-  const [floorForm, setFloorForm] = useState({ name: '', tableName: '', capacity: '4' });
+  const [floorForm, setFloorForm] = useState({ name: '', from: '', to: '' });
+  const [floorNames, setFloorNames] = useState<string[]>([]);
   const [floorFormSaving, setFloorFormSaving] = useState(false);
   const [floorCapacities, setFloorCapacities] = useState<Record<string, string>>({});
   const [floorRenameOpen, setFloorRenameOpen] = useState<{ from: string; to: string } | null>(null);
@@ -570,34 +576,36 @@ export default function TablesPage() {
   };
 
   const zoneRange = tableNamesForZone(floorForm.name);
-  const tableRange = zoneRange ? null : tableNamesForZone(floorForm.tableName);
-  const rangeNames = zoneRange ?? tableRange;
+  const rangeNames =
+    zoneRange ??
+    addTableNames(
+      floorNames,
+      floorCapacities,
+      generateTableNames(floorForm.from, floorForm.to) ?? [],
+    ).names;
   const existingByName = new Map(
     tables.map((table) => [(table.name || '').trim().toLowerCase(), table]),
   );
   const existingIn = (tableName: string) => existingByName.get(tableName.trim().toLowerCase());
   const zoneLabel = (table: Table | undefined) => table?.floor?.trim() || tTables('rezoneNoZone');
-  const floorFormClashes = (rangeNames ?? [floorForm.tableName]).filter((name) => existingIn(name));
+  const floorFormClashes = rangeNames.filter((name) => existingIn(name));
 
   const submitFloorForm = async (e: React.FormEvent) => {
     e.preventDefault();
     const floorName = floorForm.name.trim();
     if (!floorName || floorFormClashes.length > 0) return;
-    // A range such as "43-48" lists its tables; a capacity left blank takes the default.
-    const rows = rangeNames
-      ? rangeNames.map((number) => ({
-          number,
-          capacity: (floorCapacities[number] ?? '').trim(),
-        }))
-      : [{ number: floorForm.tableName.trim(), capacity: floorForm.capacity.trim() }];
-    if (rows.some((row) => !row.number)) return;
+    // A capacity left blank takes the default.
+    const rows = rangeNames.map((number) => ({
+      number,
+      capacity: (floorCapacities[number] ?? '').trim(),
+    }));
+    if (rows.length === 0) return;
     if (
       rows.some(
         (row) =>
           row.capacity !== '' &&
           (!Number.isInteger(Number(row.capacity)) || Number(row.capacity) < 1),
-      ) ||
-      (!rangeNames && rows[0].capacity === '')
+      )
     ) {
       return;
     }
@@ -613,7 +621,8 @@ export default function TablesPage() {
       toast.success(tTables('tableCreated'));
       setFloorFormOpen(false);
       setSelectedFloor(floorName);
-      setFloorForm({ name: '', tableName: '', capacity: '4' });
+      setFloorForm({ name: '', from: '', to: '' });
+      setFloorNames([]);
       setFloorCapacities({});
       fetchTables();
     } catch (error: unknown) {
@@ -1039,7 +1048,9 @@ export default function TablesPage() {
               type="button"
               data-testid="list-add-floor"
               onClick={() => {
-                setFloorForm({ name: '', tableName: suggestTableName(), capacity: '4' });
+                setFloorForm({ name: '', from: suggestTableName(), to: '' });
+                setFloorNames([]);
+                setFloorCapacities({});
                 setFloorFormOpen(true);
               }}
               className="inline-flex items-center gap-1 rounded-full border border-dashed border-border bg-card px-3 py-1.5 text-sm font-medium text-muted-foreground hover:border-brand hover:text-brand transition-colors"
@@ -1550,56 +1561,45 @@ export default function TablesPage() {
                 />
               </div>
               {!zoneRange && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className={tableRange ? 'col-span-2' : undefined}>
-                    <label
-                      htmlFor="list-floor-table"
-                      className="block text-sm font-medium text-foreground mb-1"
+                <>
+                  <FloorTableBuilder
+                    idPrefix="list"
+                    from={floorForm.from}
+                    to={floorForm.to}
+                    onFromChange={(from) => setFloorForm((prev) => ({ ...prev, from }))}
+                    onToChange={(to) => setFloorForm((prev) => ({ ...prev, to }))}
+                    names={floorNames}
+                    capacities={floorCapacities}
+                    onChange={(next) => {
+                      setFloorNames(next.names);
+                      setFloorCapacities(next.capacities);
+                    }}
+                    existingZone={(name) =>
+                      existingIn(name) ? zoneLabel(existingIn(name)) : undefined
+                    }
+                  />
+                  {floorFormClashes.length > 0 && (
+                    <p
+                      role="alert"
+                      data-testid="list-floor-range-clash"
+                      className="text-xs text-red-600"
                     >
-                      {tTables('tableName')}
-                    </label>
-                    <input
-                      id="list-floor-table"
-                      placeholder={tTables('tableNameRangePlaceholder')}
-                      type="text"
-                      value={floorForm.tableName}
-                      onChange={(e) => setFloorForm({ ...floorForm, tableName: e.target.value })}
-                      className="w-full px-3 py-2 border border-border bg-card rounded-lg outline-none focus:ring-2 focus:ring-brand"
-                      required
-                    />
-                  </div>
-                  {!tableRange && (
-                    <div>
-                      <label
-                        htmlFor="list-floor-capacity"
-                        className="block text-sm font-medium text-foreground mb-1"
-                      >
-                        {tTables('capacity')}
-                      </label>
-                      <input
-                        id="list-floor-capacity"
-                        type="number"
-                        min="1"
-                        value={floorForm.capacity}
-                        onChange={(e) => setFloorForm({ ...floorForm, capacity: e.target.value })}
-                        className="w-full px-3 py-2 border border-border bg-card rounded-lg outline-none focus:ring-2 focus:ring-brand"
-                        required
-                      />
-                    </div>
+                      {tTables('floorFormTablesExist', { tables: floorFormClashes.join(', ') })}
+                    </p>
                   )}
-                </div>
+                </>
               )}
-              {rangeNames && (
+              {zoneRange && (
                 <div className="space-y-2" data-testid="list-floor-range">
                   <p className="text-xs text-muted-foreground">
-                    {tTables('floorRangeHint', { count: rangeNames.length })}
+                    {tTables('floorRangeHint', { count: zoneRange.length })}
                   </p>
                   <div className="max-h-56 space-y-2 overflow-y-auto pe-1">
                     <div className="grid grid-cols-2 gap-3 text-xs font-medium text-muted-foreground">
                       <span>{tTables('tableName')}</span>
                       <span>{tTables('capacity')}</span>
                     </div>
-                    {rangeNames.map((tableName) => (
+                    {zoneRange.map((tableName) => (
                       <div key={tableName} className="grid grid-cols-2 gap-3">
                         <div
                           data-testid={`list-floor-range-row-${tableName}`}
@@ -1659,10 +1659,12 @@ export default function TablesPage() {
                 <Button
                   type="submit"
                   className="flex-1"
-                  disabled={floorFormSaving || floorFormClashes.length > 0}
+                  disabled={
+                    floorFormSaving || floorFormClashes.length > 0 || rangeNames.length === 0
+                  }
                   data-testid="list-floor-create"
                 >
-                  {floorFormSaving ? tCommon('saving') : tTables('createTable')}
+                  {floorFormSaving ? tCommon('saving') : tCommon('save')}
                 </Button>
               </div>
             </form>
