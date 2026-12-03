@@ -498,6 +498,29 @@ async function main() {
       });
       assertEqual(mixedRes.status, 200, 'G: a cashier can share a station with a chef');
       assertEqual(mixedRes.data.users.length, 2, 'G: both staff are assigned');
+
+      db.prepare("UPDATE users SET is_active = 0 WHERE id = 'u-bar-staff-3'").run();
+      const staleRes = await api(baseUrl, `/api/kitchen-stations/${stationId!}/users`, {
+        method: 'PUT',
+        body: { user_ids: ['u-bar-staff-3', 'u-cashier'] },
+        headers: authHeader,
+      });
+      assertEqual(
+        staleRes.status,
+        200,
+        'G: a station saves when it still lists a staff member who was deactivated',
+      );
+      assertEqual(
+        staleRes.data.users.map((user: any) => user.id).join(','),
+        'u-cashier',
+        'G: the deactivated staff member is dropped from the station',
+      );
+      db.prepare("UPDATE users SET is_active = 1 WHERE id = 'u-bar-staff-3'").run();
+      await api(baseUrl, `/api/kitchen-stations/${stationId!}/users`, {
+        method: 'PUT',
+        body: { user_ids: ['u-bar-staff-3', 'u-cashier'] },
+        headers: authHeader,
+      });
     }
 
     console.log('\n─── Scenario H: a bills-and-receipts station with no food categories ───');

@@ -347,23 +347,30 @@ router.put(
         return res.status(404).json({ error: 'Kitchen station not found' });
       }
 
-      if (user_ids.length > 0) {
-        const placeholders = user_ids.map(() => '?').join(',');
-        const found = db
-          .prepare(`SELECT id FROM users WHERE is_active = 1 AND id IN (${placeholders})`)
-          .all(...user_ids) as { id: string }[];
-        if (found.length !== user_ids.length) {
-          return res
-            .status(400)
-            .json({ error: 'Kitchen stations can only be assigned to active staff accounts' });
-        }
-      }
-
       const previousUserIds = (
         db.prepare('SELECT user_id FROM station_users WHERE station_id = ?').all(req.params.id) as {
           user_id: string;
         }[]
       ).map((row) => row.user_id);
+
+      let activeUserIds: string[] = [];
+      if (user_ids.length > 0) {
+        const placeholders = user_ids.map(() => '?').join(',');
+        const found = new Set(
+          (
+            db
+              .prepare(`SELECT id FROM users WHERE is_active = 1 AND id IN (${placeholders})`)
+              .all(...user_ids) as { id: string }[]
+          ).map((row) => row.id),
+        );
+        // A deactivated account already on the station is dropped; adding one is refused.
+        if (user_ids.some((id) => !found.has(id) && !previousUserIds.includes(id))) {
+          return res
+            .status(400)
+            .json({ error: 'Kitchen stations can only be assigned to active staff accounts' });
+        }
+        activeUserIds = [...new Set(user_ids.filter((id) => found.has(id)))];
+      }
       const applyAssignments = db.transaction((ids: string[]) => {
         const affectedUserIds = [...new Set([...previousUserIds, ...ids])];
         if (affectedUserIds.length > 0) {
@@ -380,7 +387,7 @@ router.put(
           insert.run(userId, req.params.id, now());
         }
       });
-      applyAssignments(user_ids);
+      applyAssignments(activeUserIds);
 
       const users = db
         .prepare(`
