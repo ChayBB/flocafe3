@@ -1370,6 +1370,18 @@ async function main() {
   config.clearConnectorToken();
   assertEqualOrThrow(encryptedSlots().length, 0, 'revoking the token removes the encrypted slot');
 
+  const { trustedCertificates } = require('../main/services/qr-cloud/client');
+  const nodeTls = require('tls');
+  const pinned = trustedCertificates('PRIVATE-CA');
+  assertEqualOrThrow(
+    pinned.length === nodeTls.rootCertificates.length + 1 &&
+      pinned.at(-1) === 'PRIVATE-CA' &&
+      nodeTls.rootCertificates.every((root: string) => pinned.includes(root)),
+    true,
+    'an approved private CA keeps the public roots trusted',
+  );
+  assertEqualOrThrow(trustedCertificates(null), undefined, 'no approved CA uses Node defaults');
+
   connector.__setFetchEventsForTests(null);
   inbox.closeInbox();
   closeDatabase();

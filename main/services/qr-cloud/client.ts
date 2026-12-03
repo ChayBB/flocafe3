@@ -1,5 +1,6 @@
 import * as dns from 'node:dns';
 import * as https from 'node:https';
+import * as tls from 'node:tls';
 import { isBlockedSsrfTarget } from '../../middleware/security';
 import { normalizeCloudUrl, QrCloudConfigError, type QrCloudConfig } from './config';
 
@@ -93,6 +94,11 @@ export interface CloudEventsResponse {
   scope?: { tenant_id: string; branch_id: string };
 }
 
+/** An approved private CA is trusted alongside the public roots, never instead of them. */
+export function trustedCertificates(caPem?: string | null): string[] | undefined {
+  return caPem ? [...tls.rootCertificates, caPem] : undefined;
+}
+
 export interface FetchEventsOptions {
   config: QrCloudConfig;
   token: string;
@@ -158,7 +164,7 @@ async function requestConnectorJson(
               }),
         },
         timeout: config.timeoutMs,
-        ca: caPem ? [caPem] : undefined,
+        ca: trustedCertificates(caPem),
         lookup: guardedLookup as unknown as https.RequestOptions['lookup'],
         rejectUnauthorized: true,
       },
