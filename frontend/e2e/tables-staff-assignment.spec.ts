@@ -149,8 +149,19 @@ test('manager picks a table staff assignment mode from the Tables page tab', asy
     const second = roster.staff[1] as { id: string; name: string };
     const [tableA, tableB] = createdTables;
     const [nameA, nameB] = createdNames;
-    // Each staff card offers only the pencil; extra tables are typed in the range form.
-    await expect(page.getByTestId(`staff-roster-add-${first.id}`)).toHaveCount(0);
+    // Managed by the manager, each card's plus opens the pick-by-hand table list.
+    await page.getByTestId(`staff-roster-add-${first.id}`).click();
+    const pickDialog = page.getByTestId('staff-tables-dialog');
+    await expect(pickDialog).toBeVisible();
+    await pickDialog.getByTestId(`staff-tables-option-${tableA}`).check();
+    await pickDialog.getByTestId('staff-tables-submit').click();
+    await expect(pickDialog).toBeHidden();
+    const afterPick = await (
+      await page.request.get(`${BASE}/api/tables/staff-roster`, { headers: authHeaders })
+    ).json();
+    expect(
+      afterPick.tables.find((table: { id: string }) => table.id === tableA).owner_user_id,
+    ).toBe(first.id);
     const handOut = async (memberId: string, kind: 'owner' | 'backup', tableIds: string[]) => {
       const res = await page.request.put(`${BASE}/api/tables/staff-tables`, {
         headers: authHeaders,
@@ -163,9 +174,8 @@ test('manager picks a table staff assignment mode from the Tables page tab', asy
     await handOut(second.id, 'owner', [tableA]);
     await page.reload();
     await page.getByTestId('tables-view-staff').click();
-    await expect(page.getByTestId(`staff-roster-backup-${first.id}`)).toHaveText(
-      `Backup tables ${nameB}`,
-    );
+    // The first staff member is off today, so their card hides their tables.
+    await expect(page.getByTestId(`staff-roster-backup-${first.id}`)).toHaveCount(0);
     await expect(page.getByTestId(`staff-roster-tables-${second.id}`)).toContainText('Looks after');
     await expect(page.getByTestId(`staff-roster-tables-${second.id}`)).toContainText(nameA);
     await expect(page.getByTestId(`staff-roster-member-${absent}`)).toHaveAttribute(
@@ -247,7 +257,7 @@ test('manager picks a table staff assignment mode from the Tables page tab', asy
     ).json();
     expect(byId(tableB).owner_user_id).toBe(first.id);
     expect(byId(tableB).backup_user_id).toBeNull();
-    await expect(page.getByTestId(`staff-roster-tables-${first.id}`)).toContainText(nameB);
+    await expect(page.getByTestId(`staff-roster-tables-${first.id}`)).toHaveCount(0);
 
     const modeSaved = () =>
       page.waitForResponse(

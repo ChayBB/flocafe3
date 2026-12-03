@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Hand, Pencil, RotateCw, Shuffle, User, UserCheck } from 'lucide-react';
+import { Check, Hand, Pencil, Plus, RotateCw, Shuffle, User, UserCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useLocale, useTranslations } from 'use-intl';
 import api from '@/lib/api';
@@ -10,7 +10,7 @@ import { Ltr } from '@/components/layout/Ltr';
 import { Toggle } from '@/components/settings/Toggle';
 import { formatTableRanges } from '@/lib/table-ranges';
 import { withoutAbsentStaff } from '@/lib/table-staff';
-import type { StaffTablesDialogTable } from './StaffTablesDialog';
+import StaffTablesDialog, { type StaffTablesDialogTable } from './StaffTablesDialog';
 import StaffTablesEditDialog from './StaffTablesEditDialog';
 import TableRezone, { resolveSkippedTables } from './TableRezone';
 import TableZoneBoard from './TableZoneBoard';
@@ -69,6 +69,7 @@ export default function TableStaffAssignment() {
     id: string;
     name: string;
   } | null>(null);
+  const [addingFor, setAddingFor] = useState<{ id: string; name: string } | null>(null);
   const [confirmMode, setConfirmMode] = useState<AssignmentMode | 'shuffle_now' | null>(null);
   const [backupSaving, setBackupSaving] = useState(false);
   const [skipSaved, setSkipSaved] = useState('');
@@ -143,6 +144,7 @@ export default function TableStaffAssignment() {
     mode !== saved.mode || (mode === 'shuffle_interval' && parsedDays !== saved.shuffle_days);
   const rosterDirty = !sameSet(present, savedPresent) || parsedTables !== roster.table_count;
   const automatic = isAutomatic(saved.mode);
+  const pickByHand = mode === 'manual';
   const canSave =
     (modeDirty || rosterDirty) &&
     !saving &&
@@ -398,7 +400,7 @@ export default function TableStaffAssignment() {
                     aria-checked={isPresent}
                     data-testid={`staff-roster-member-${member.id}`}
                     onClick={() => togglePresent(member.id)}
-                    className={`flex w-full items-center gap-2 text-start ${automatic ? 'pe-8' : 'pe-16'}`}
+                    className={`flex w-full items-center gap-2 text-start ${automatic && !pickByHand ? 'pe-8' : 'pe-16'}`}
                   >
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-card text-muted-foreground">
                       <User size={16} />
@@ -439,6 +441,18 @@ export default function TableStaffAssignment() {
                         className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-foreground hover:bg-muted"
                       >
                         <Pencil size={13} />
+                      </button>
+                    )}
+                    {pickByHand && (
+                      <button
+                        type="button"
+                        onClick={() => setAddingFor({ id: member.id, name: member.name })}
+                        data-testid={`staff-roster-add-${member.id}`}
+                        aria-label={t('staffTablesAddFor', { name: member.name })}
+                        title={t('staffTablesAddFor', { name: member.name })}
+                        className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-foreground hover:bg-muted"
+                      >
+                        <Plus size={14} />
                       </button>
                     )}
                   </div>
@@ -798,6 +812,18 @@ export default function TableStaffAssignment() {
               </div>
             </div>
           </div>
+        )}
+        {addingFor && (
+          <StaffTablesDialog<StaffRoster>
+            member={addingFor}
+            tables={roster.tables}
+            backupEnabled={roster.backup_enabled !== false}
+            onClose={() => setAddingFor(null)}
+            onSaved={(data) => {
+              setRoster(data);
+              setAddingFor(null);
+            }}
+          />
         )}
         {editingFor && (
           <StaffTablesEditDialog<StaffRoster>
