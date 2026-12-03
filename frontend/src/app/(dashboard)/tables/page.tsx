@@ -569,7 +569,9 @@ export default function TablesPage() {
     }
   };
 
-  const rangeNames = tableNamesForZone(floorForm.name);
+  const zoneRange = tableNamesForZone(floorForm.name);
+  const tableRange = zoneRange ? null : tableNamesForZone(floorForm.tableName);
+  const rangeNames = zoneRange ?? tableRange;
   const existingByName = new Map(
     tables.map((table) => [(table.name || '').trim().toLowerCase(), table]),
   );
@@ -1547,7 +1549,47 @@ export default function TablesPage() {
                   required
                 />
               </div>
-              {rangeNames ? (
+              {!zoneRange && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className={tableRange ? 'col-span-2' : undefined}>
+                    <label
+                      htmlFor="list-floor-table"
+                      className="block text-sm font-medium text-foreground mb-1"
+                    >
+                      {tTables('tableName')}
+                    </label>
+                    <input
+                      id="list-floor-table"
+                      placeholder={tTables('tableNameRangePlaceholder')}
+                      type="text"
+                      value={floorForm.tableName}
+                      onChange={(e) => setFloorForm({ ...floorForm, tableName: e.target.value })}
+                      className="w-full px-3 py-2 border border-border bg-card rounded-lg outline-none focus:ring-2 focus:ring-brand"
+                      required
+                    />
+                  </div>
+                  {!tableRange && (
+                    <div>
+                      <label
+                        htmlFor="list-floor-capacity"
+                        className="block text-sm font-medium text-foreground mb-1"
+                      >
+                        {tTables('capacity')}
+                      </label>
+                      <input
+                        id="list-floor-capacity"
+                        type="number"
+                        min="1"
+                        value={floorForm.capacity}
+                        onChange={(e) => setFloorForm({ ...floorForm, capacity: e.target.value })}
+                        className="w-full px-3 py-2 border border-border bg-card rounded-lg outline-none focus:ring-2 focus:ring-brand"
+                        required
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+              {rangeNames && (
                 <div className="space-y-2" data-testid="list-floor-range">
                   <p className="text-xs text-muted-foreground">
                     {tTables('floorRangeHint', { count: rangeNames.length })}
@@ -1602,42 +1644,6 @@ export default function TablesPage() {
                       {tTables('floorFormTablesExist', { tables: floorFormClashes.join(', ') })}
                     </p>
                   )}
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="list-floor-table"
-                      className="block text-sm font-medium text-foreground mb-1"
-                    >
-                      {tTables('tableName')}
-                    </label>
-                    <input
-                      id="list-floor-table"
-                      type="text"
-                      value={floorForm.tableName}
-                      onChange={(e) => setFloorForm({ ...floorForm, tableName: e.target.value })}
-                      className="w-full px-3 py-2 border border-border bg-card rounded-lg outline-none focus:ring-2 focus:ring-brand"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="list-floor-capacity"
-                      className="block text-sm font-medium text-foreground mb-1"
-                    >
-                      {tTables('capacity')}
-                    </label>
-                    <input
-                      id="list-floor-capacity"
-                      type="number"
-                      min="1"
-                      value={floorForm.capacity}
-                      onChange={(e) => setFloorForm({ ...floorForm, capacity: e.target.value })}
-                      className="w-full px-3 py-2 border border-border bg-card rounded-lg outline-none focus:ring-2 focus:ring-brand"
-                      required
-                    />
-                  </div>
                 </div>
               )}
               <div className="flex gap-2 pt-1">

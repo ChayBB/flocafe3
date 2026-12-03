@@ -276,7 +276,9 @@ export default function FloorplanEditor({
     name: string;
     move: boolean;
   } | null>(null);
-  const rangeNames = tableNamesForZone(floorForm.name);
+  const zoneRange = tableNamesForZone(floorForm.name);
+  const tableRange = zoneRange ? null : tableNamesForZone(floorForm.tableName);
+  const rangeNames = zoneRange ?? tableRange;
   const existingByName = new Map(tables.map((tb) => [tb.name.trim().toLowerCase(), tb]));
   const existingIn = (tableName: string) => existingByName.get(tableName.trim().toLowerCase());
   const zoneLabel = (tb: { floor?: string | null } | undefined) =>
@@ -1841,7 +1843,60 @@ export default function FloorplanEditor({
                   required
                 />
               </div>
-              {rangeNames ? (
+              {!zoneRange && (
+                <>
+                  <p className="text-xs text-muted-foreground">{t('floorplanEmptyCanvas')}</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className={tableRange ? 'col-span-2' : undefined}>
+                      <label
+                        htmlFor="floorplan-floor-table"
+                        className="block text-sm font-medium text-foreground mb-1"
+                      >
+                        {t('tableName')}
+                      </label>
+                      <input
+                        id="floorplan-floor-table"
+                        placeholder={t('tableNameRangePlaceholder')}
+                        type="text"
+                        value={floorForm.tableName}
+                        onChange={(e) =>
+                          setFloorForm({
+                            ...floorForm,
+                            tableName: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-2 border border-border bg-card rounded-lg outline-none focus:ring-2 focus:ring-brand"
+                        required
+                      />
+                    </div>
+                    {!tableRange && (
+                      <div>
+                        <label
+                          htmlFor="floorplan-floor-capacity"
+                          className="block text-sm font-medium text-foreground mb-1"
+                        >
+                          {t('capacity')}
+                        </label>
+                        <input
+                          id="floorplan-floor-capacity"
+                          type="number"
+                          min="1"
+                          value={floorForm.capacity}
+                          onChange={(e) =>
+                            setFloorForm({
+                              ...floorForm,
+                              capacity: e.target.value,
+                            })
+                          }
+                          className="w-full px-3 py-2 border border-border bg-card rounded-lg outline-none focus:ring-2 focus:ring-brand"
+                          required
+                        />
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+              {rangeNames && (
                 <div className="space-y-2" data-testid="floorplan-floor-range">
                   <p className="text-xs text-muted-foreground">
                     {t('floorRangeHint', { count: rangeNames.length })}
@@ -1901,55 +1956,6 @@ export default function FloorplanEditor({
                     </p>
                   )}
                 </div>
-              ) : (
-                <>
-                  <p className="text-xs text-muted-foreground">{t('floorplanEmptyCanvas')}</p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label
-                        htmlFor="floorplan-floor-table"
-                        className="block text-sm font-medium text-foreground mb-1"
-                      >
-                        {t('tableName')}
-                      </label>
-                      <input
-                        id="floorplan-floor-table"
-                        type="text"
-                        value={floorForm.tableName}
-                        onChange={(e) =>
-                          setFloorForm({
-                            ...floorForm,
-                            tableName: e.target.value,
-                          })
-                        }
-                        className="w-full px-3 py-2 border border-border bg-card rounded-lg outline-none focus:ring-2 focus:ring-brand"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="floorplan-floor-capacity"
-                        className="block text-sm font-medium text-foreground mb-1"
-                      >
-                        {t('capacity')}
-                      </label>
-                      <input
-                        id="floorplan-floor-capacity"
-                        type="number"
-                        min="1"
-                        value={floorForm.capacity}
-                        onChange={(e) =>
-                          setFloorForm({
-                            ...floorForm,
-                            capacity: e.target.value,
-                          })
-                        }
-                        className="w-full px-3 py-2 border border-border bg-card rounded-lg outline-none focus:ring-2 focus:ring-brand"
-                        required
-                      />
-                    </div>
-                  </div>
-                </>
               )}
               <div className="flex gap-2 pt-1">
                 <Button
