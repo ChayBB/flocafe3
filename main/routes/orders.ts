@@ -3892,11 +3892,19 @@ router.patch(
         const categoryIds = hasRole(liveUser.role, ROLE_ACCESS.ownerManager)
           ? []
           : expandCategoryIdsWithSubcategories(db, parseCategoryIds(liveUser.category_ids));
-        const stationIds = getUserKdsStationIds(db, authUser.userId);
-        const hasStationAssignments = hasUserKdsStationAssignments(db, authUser.userId);
-        if (!stationIds || hasStationAssignments === null) {
+        const assignedStationIds = getUserKdsStationIds(db, authUser.userId);
+        const assignedHasStations = hasUserKdsStationAssignments(db, authUser.userId);
+        if (!assignedStationIds || assignedHasStations === null) {
           throw Object.assign(new Error('Insufficient permissions'), { statusCode: 403 });
         }
+        // Stations that take no food (bills only) route bill printing, not kitchen work.
+        const isBillsOnlyStation = db.prepare(
+          `SELECT 1 FROM kitchen_stations WHERE id = ? AND all_categories = 0
+             AND (category_ids IS NULL OR TRIM(category_ids) IN ('', '[]'))`,
+        );
+        const stationIds = assignedStationIds.filter((id) => !isBillsOnlyStation.get(id));
+        const hasStationAssignments =
+          assignedHasStations && !(assignedStationIds.length > 0 && stationIds.length === 0);
         if (hasStationAssignments && stationIds.length === 0) {
           throw Object.assign(new Error('Insufficient permissions'), { statusCode: 403 });
         }

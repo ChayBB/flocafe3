@@ -198,7 +198,8 @@ hiding a control in the interface is not a security boundary.
 **KDS scope.** Chef access is narrowed further by the user's assigned `category_ids` and by
 kitchen station assignment, on top of the `kitchen.use`/`kitchen.status.update` permissions. Owner
 and manager KDS access is unrestricted by category, subject to the KDS being enabled. Station and
-category narrowing is re-evaluated inside the transaction that applies a status change; see
+category narrowing is re-evaluated inside the transaction that applies a status change. A station
+that takes no food (bills only) routes bill printing and does not narrow its staff; see
 [the authentication and authorization page](../architecture/authentication-and-authorization.md).
 
 **Orders are never ownership-gated.** Anyone with the relevant order permission — the "View and

@@ -2014,6 +2014,38 @@ async function main(): Promise<void> {
     'Station-restricted Bar chef gets 403 when attempting to cancel unpaid pending mixed Bar+Grill order',
   );
 
+  const billsCashier = seedUser(db, 'feed-bills-cashier', 'cashier');
+  db.prepare(
+    `INSERT INTO kitchen_stations (id, name, category_ids, all_categories, prints_bills, is_active, created_at, updated_at)
+     VALUES ('station-bills-only', 'Cashier', NULL, 0, 1, 1, ?, ?)`,
+  ).run(typeStamp, typeStamp);
+  db.prepare('INSERT INTO station_users (user_id, station_id, created_at) VALUES (?, ?, ?)').run(
+    'feed-bills-cashier',
+    'station-bills-only',
+    typeStamp,
+  );
+  const billsOrderId = Number(
+    db
+      .prepare(
+        `INSERT INTO orders (order_number, user_id, type, status, release_status, subtotal, total, created_at, updated_at)
+         VALUES ('BILLS-CASHIER-CANCEL-1', 'feed-owner', 'takeaway', 'pending', 'released', 25, 25, ?, ?)`,
+      )
+      .run(typeStamp, typeStamp).lastInsertRowid,
+  );
+  db.prepare(
+    `INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price, subtotal, total, status, created_at, updated_at)
+     VALUES (?, 'prod-grill', 'Steak', 1, 25, 25, 25, 'pending', ?, ?)`,
+  ).run(billsOrderId, typeStamp, typeStamp);
+  const billsCashierCancelRes = await request(app)
+    .patch(`/api/orders/${billsOrderId}/status`)
+    .set(billsCashier)
+    .send({ status: 'cancelled' });
+  assert.equal(
+    billsCashierCancelRes.status,
+    200,
+    `a cashier assigned only to a bills station is not kitchen-scoped and can cancel (got ${billsCashierCancelRes.status} ${JSON.stringify(billsCashierCancelRes.body)})`,
+  );
+
   const grillAfterBlockedBulk = db
     .prepare(`SELECT status FROM order_items WHERE order_id = ? AND product_id = 'prod-grill'`)
     .get(settledMixedOrderId) as { status: string };
