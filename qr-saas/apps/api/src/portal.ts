@@ -3,6 +3,7 @@ import { MAX_REPORT_DAYS, ownerDashboard, setSalesTarget } from './reports';
 import { Elysia, t } from 'elysia';
 import type { Sql } from 'postgres';
 import { revokeInstallation } from './connector-auth';
+import { deleteShop } from './shop-delete';
 import { attemptLimiter, createPairingCode } from './pairing';
 import {
   acceptInvite,
@@ -125,6 +126,16 @@ export function portal(options: { sql: Sql; publicOrigin: string }) {
       await audit(sql, { userId: user.id, action: 'shop_created', tenantId: created.tenant_id, branchId: created.branch_id, detail: { shop, branch: body.branch.trim() } });
       return json(created);
     }, { body: t.Object({ shop: Name, branch: Name }) })
+    .post('/api/v1/portal/admin/shops/:tenantId/delete', async ({ request, params, body }) => {
+      const user = await guard(request, 'admin');
+      if (user instanceof Response) return user;
+      const [tenant] = await sql<{ id: string; name: string }[]>`SELECT id, name FROM tenants WHERE id = ${params.tenantId}`;
+      if (!tenant) return fail(404, 'shop_not_found');
+      if (body.confirm_name.trim() !== tenant.name) return fail(400, 'confirm_name_mismatch');
+      await deleteShop(sql, tenant.id);
+      await audit(sql, { userId: user.id, action: 'shop_deleted', tenantId: tenant.id, detail: { shop: tenant.name } });
+      return json({ ok: true });
+    }, { params: t.Object({ tenantId: Uuid }), body: t.Object({ confirm_name: t.String({ maxLength: 200 }) }) })
     .post('/api/v1/portal/admin/shops/:tenantId/branches', async ({ request, params, body }) => {
       const user = await guard(request, 'admin');
       if (user instanceof Response) return user;
