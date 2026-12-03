@@ -76,6 +76,24 @@ function main() {
     () => db.prepare('UPDATE printers SET prints_kot = 2').run(),
     'the role column rejects values other than 0 and 1',
   );
+  const kdsMove = MIGRATIONS.find((m: any) => m.name === 'move_kds_only_to_printer');
+  assert.ok(kdsMove, 'the KDS-only move migration is registered');
+  db.exec('ALTER TABLE printers DROP COLUMN kot_kds_only');
+  db.prepare(
+    `INSERT INTO kitchen_stations (id, name, kds_only, is_active) VALUES ('stn-old-kds', 'Old KDS', 1, 1)`,
+  ).run();
+  kdsMove.up();
+  kdsMove.up();
+  assert.equal(
+    db.prepare('SELECT kot_kds_only FROM printers').get().kot_kds_only,
+    0,
+    'existing printers keep printing kitchen tickets after the KDS-only move',
+  );
+  assert.equal(
+    db.prepare("SELECT kds_only FROM kitchen_stations WHERE id = 'stn-old-kds'").get().kds_only,
+    0,
+    'station KDS-only flags are cleared once the setting moves to the printer',
+  );
   console.log('✅ Printer kitchen ticket layout migration tests passed');
 }
 

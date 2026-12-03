@@ -448,19 +448,6 @@ function main() {
     );
   }
 
-  console.log('\n─── Scenario K: KDS-only station claims its items but prints nothing ───');
-  {
-    db.prepare(
-      `INSERT INTO kitchen_stations (id, name, category_ids, all_categories, kds_only, printer_id, is_active) VALUES ('stn-kds', 'Dessert KDS', ?, 0, 1, NULL, 1)`,
-    ).run(JSON.stringify(['cat-dessert']));
-    const groups = routeItemsToStations(db, [{ product_id: 'prod-dessert' }]);
-    assertEqual(groups.length, 1, 'K: the dessert has one destination');
-    assertEqual(groups[0].stationName, 'Dessert KDS', 'K: the KDS-only station keeps its category');
-    assertEqual(groups[0].kdsOnly, true, 'K: the group is marked KDS-only so no ticket prints');
-    assertEqual(groups[0].printer, null, 'K: a KDS-only station has no printer');
-    db.prepare(`UPDATE kitchen_stations SET is_active = 0 WHERE id = 'stn-kds'`).run();
-  }
-
   closeDatabase();
   fs.rmSync(testDir, { recursive: true, force: true });
 

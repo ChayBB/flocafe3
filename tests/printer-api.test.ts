@@ -842,8 +842,8 @@ async function runTests() {
         serverPrintersRes.body.printers[0].text_size === 'extra_large' &&
         serverPrintersRes.body.printers[0].readiness_state === 'configured' &&
         Object.keys(serverPrintersRes.body.printers[0]).sort().join(',') ===
-          'connection_type,id,is_default,kot_print_layout,name,readiness_state,text_size',
-      'printing.execute receives only default-printer readiness fields including text_size and kot_print_layout',
+          'connection_type,id,is_default,kot_kds_only,kot_print_layout,name,readiness_state,text_size',
+      'printing.execute receives only default-printer readiness fields including text_size, kot_print_layout and kot_kds_only',
     );
 
     const deniedKickRes = await request(app).post('/api/printers/kick-drawer');
@@ -1210,19 +1210,30 @@ async function runTests() {
           tickets.some((t) => t.includes('Iced Tea') && !t.includes('Pad Thai')),
         `both layout prints one ticket per item and one combined ticket (got ${tickets.length})`,
       );
-      db.prepare(
-        `INSERT INTO kitchen_stations (id, name, all_categories, kds_only, is_active) VALUES ('stn-kds-only', 'KDS Line', 1, 1, 1)`,
-      ).run();
-      tickets.length = 0;
-      const kdsOnlyRes = await request(app)
-        .post('/api/printers/print-kot')
-        .send({ orderId: kitchenOrderId });
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      const kdsOnlySaved = await request(app)
+        .put(`/api/printers/${kitchenPrinterId}`)
+        .send({ kot_kds_only: true });
       assert(
-        kdsOnlyRes.status === 200 && tickets.length === 0,
-        `a KDS-only station prints no kitchen ticket (got ${kdsOnlyRes.status}, ${tickets.length} tickets)`,
+        kdsOnlySaved.status === 200 && kdsOnlySaved.body.printer?.kot_kds_only === true,
+        `a printer saves the KDS-only print layout (got ${kdsOnlySaved.status})`,
       );
+      db.prepare(
+        `INSERT INTO kitchen_stations (id, name, all_categories, printer_id, is_active) VALUES ('stn-kds-only', 'KDS Line', 1, ?, 1)`,
+      ).run(kitchenPrinterId);
+      for (const body of [
+        { orderId: kitchenOrderId },
+        { orderId: kitchenOrderId, stationName: 'Kitchen' },
+      ]) {
+        tickets.length = 0;
+        const kdsOnlyRes = await request(app).post('/api/printers/print-kot').send(body);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        assert(
+          kdsOnlyRes.status === 200 && tickets.length === 0,
+          `a KDS-only printer prints no kitchen ticket (${body.stationName ? 'station' : 'routed'}; got ${kdsOnlyRes.status}, ${tickets.length} tickets)`,
+        );
+      }
       db.prepare(`DELETE FROM kitchen_stations WHERE id = 'stn-kds-only'`).run();
+      await request(app).put(`/api/printers/${kitchenPrinterId}`).send({ kot_kds_only: false });
     } finally {
       kitchenServer.close();
     }

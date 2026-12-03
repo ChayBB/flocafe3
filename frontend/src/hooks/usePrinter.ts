@@ -270,6 +270,7 @@ export interface HardwarePrinter {
   paper_width?: string | null;
   text_size?: PrinterTextSize | null;
   kot_print_layout?: KotPrintLayout;
+  kot_kds_only?: boolean;
   is_default: number;
   readiness_state?: 'configured';
   configured_profile_id?: string | null;
@@ -974,6 +975,7 @@ export const usePrinterStore = create<PrinterState>()(
           const hw = get().hardwarePrinter;
           const usesBackendPrinter = Boolean(hw && get().printMethod === 'escpos');
           const ticketItems = opts?.items ?? order.items ?? [];
+          if (!usesBackendPrinter && (hw ?? get().webusbPrinter)?.kot_kds_only) return [];
           const layout = (hw ?? get().webusbPrinter)?.kot_print_layout ?? 'combined';
           if (
             !usesBackendPrinter &&

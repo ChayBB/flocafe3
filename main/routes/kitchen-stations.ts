@@ -145,7 +145,6 @@ router.post('/', requirePermission('kitchen.stations.manage'), (req: Request, re
       sort_order,
       all_categories,
       prints_bills,
-      kds_only,
     } = req.body;
 
     if (!name) {
@@ -166,14 +165,8 @@ router.post('/', requirePermission('kitchen.stations.manage'), (req: Request, re
     }
     const allCategoriesFlag = optionalFlag(all_categories);
     const printsBillsFlag = optionalFlag(prints_bills);
-    const kdsOnlyFlag = optionalFlag(kds_only);
-    if (allCategoriesFlag === null || printsBillsFlag === null || kdsOnlyFlag === null) {
-      return res
-        .status(400)
-        .json({ error: 'all_categories, prints_bills and kds_only must be booleans' });
-    }
-    if (kdsOnlyFlag === 1 && printer_id) {
-      return res.status(400).json({ error: 'a KDS-only station has no printer' });
+    if (allCategoriesFlag === null || printsBillsFlag === null) {
+      return res.status(400).json({ error: 'all_categories and prints_bills must be booleans' });
     }
     if (printer_id !== undefined && printer_id !== null) {
       if (typeof printer_id !== 'string' || printer_id.trim().length === 0) {
@@ -188,8 +181,8 @@ router.post('/', requirePermission('kitchen.stations.manage'), (req: Request, re
     const createStation = db.transaction(() => {
       const reassignedFrom = removeCategoriesFromOtherStations(db, normalizedCategoryIds, id);
       db.prepare(`
-        INSERT INTO kitchen_stations (id, name, description, category_ids, all_categories, prints_bills, kds_only, printer_id, printer_ip, printer_port, printer_name, sort_order, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO kitchen_stations (id, name, description, category_ids, all_categories, prints_bills, printer_id, printer_ip, printer_port, printer_name, sort_order, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         name,
@@ -197,7 +190,6 @@ router.post('/', requirePermission('kitchen.stations.manage'), (req: Request, re
         normalizedCategoryIds.length > 0 ? JSON.stringify(normalizedCategoryIds) : null,
         normalizedCategoryIds.length > 0 ? 0 : (allCategoriesFlag ?? 1),
         printsBillsFlag ?? 0,
-        kdsOnlyFlag ?? 0,
         printer_id ?? null,
         printer_ip || null,
         printer_port || 9100,
@@ -233,7 +225,6 @@ router.put('/:id', requirePermission('kitchen.stations.manage'), (req: Request, 
       is_active,
       all_categories,
       prints_bills,
-      kds_only,
     } = req.body;
     const db = getDatabase();
 
@@ -261,14 +252,8 @@ router.put('/:id', requirePermission('kitchen.stations.manage'), (req: Request, 
     }
     const allCategoriesFlag = optionalFlag(all_categories);
     const printsBillsFlag = optionalFlag(prints_bills);
-    const kdsOnlyFlag = optionalFlag(kds_only);
-    if (allCategoriesFlag === null || printsBillsFlag === null || kdsOnlyFlag === null) {
-      return res
-        .status(400)
-        .json({ error: 'all_categories, prints_bills and kds_only must be booleans' });
-    }
-    if (kdsOnlyFlag === 1 && printer_id) {
-      return res.status(400).json({ error: 'a KDS-only station has no printer' });
+    if (allCategoriesFlag === null || printsBillsFlag === null) {
+      return res.status(400).json({ error: 'all_categories and prints_bills must be booleans' });
     }
     if (printer_id !== undefined && printer_id !== null) {
       if (typeof printer_id !== 'string' || printer_id.trim().length === 0) {
@@ -286,8 +271,7 @@ router.put('/:id', requirePermission('kitchen.stations.manage'), (req: Request, 
         normalizedCategoryIds !== undefined ? JSON.stringify(normalizedCategoryIds) : undefined,
       all_categories: normalizedCategoryIds?.length ? 0 : allCategoriesFlag,
       prints_bills: printsBillsFlag,
-      kds_only: kdsOnlyFlag,
-      printer_id: kdsOnlyFlag === 1 ? null : printer_id,
+      printer_id,
       printer_ip,
       printer_port: printer_port !== undefined ? printer_port || 9100 : undefined,
       printer_name,

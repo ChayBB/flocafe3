@@ -68,6 +68,7 @@ export type HwPrinter = {
   kot_print_layout?: KotPrintLayout;
   prints_kot?: boolean;
   prints_bill?: boolean;
+  kot_kds_only?: boolean;
   is_default: number;
   configured_profile_id?: string | null;
   profile_id?: string;
@@ -100,6 +101,7 @@ export type PrinterForm = {
   kot_print_layout: KotPrintLayout;
   prints_kot: boolean;
   prints_bill: boolean;
+  kot_kds_only: boolean;
   profile_id: string;
 };
 
@@ -182,6 +184,7 @@ const emptyPrinterForm: PrinterForm = {
   kot_print_layout: 'combined',
   prints_kot: true,
   prints_bill: true,
+  kot_kds_only: false,
   profile_id: '',
 };
 
@@ -401,6 +404,7 @@ export function PrintersSettingsTab({
       kot_print_layout: p.kot_print_layout ?? 'combined',
       prints_kot: p.prints_kot ?? true,
       prints_bill: p.prints_bill ?? true,
+      kot_kds_only: p.kot_kds_only ?? false,
       profile_id: p.configured_profile_id || '',
     });
     setPaperWidthTouched(false);
@@ -435,6 +439,7 @@ export function PrintersSettingsTab({
         kot_print_layout: printerForm.kot_print_layout,
         prints_kot: printerForm.prints_kot,
         prints_bill: printerForm.prints_bill,
+        kot_kds_only: printerForm.kot_kds_only,
         profile_id: printerForm.profile_id || null,
       };
       if (editingPrinterId) {
@@ -1079,6 +1084,7 @@ export function PrintersSettingsTab({
                           ['separate', t('kotPrintLayoutSeparate')],
                           ['combined', t('kotPrintLayoutCombined')],
                           ['both', t('kotPrintLayoutBoth')],
+                          ['kds_only', t('stationKdsOnly')],
                         ] as const
                       ).map(([value, label]) => (
                         <label
@@ -1087,9 +1093,18 @@ export function PrintersSettingsTab({
                         >
                           <input
                             type="checkbox"
-                            checked={printerForm.kot_print_layout === value}
+                            checked={
+                              value === 'kds_only'
+                                ? printerForm.kot_kds_only
+                                : !printerForm.kot_kds_only &&
+                                  printerForm.kot_print_layout === value
+                            }
                             onChange={() =>
-                              setPrinterForm((p) => ({ ...p, kot_print_layout: value }))
+                              setPrinterForm((p) =>
+                                value === 'kds_only'
+                                  ? { ...p, kot_kds_only: true }
+                                  : { ...p, kot_kds_only: false, kot_print_layout: value },
+                              )
                             }
                             className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
                           />
