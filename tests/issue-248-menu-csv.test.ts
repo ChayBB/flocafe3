@@ -302,6 +302,22 @@ async function main() {
       'negative product cost is rejected',
     );
 
+    const categoriesAsAddons = await api(baseUrl, '/api/menu/csv/import/addons', {
+      method: 'POST',
+      body: { csv: '﻿name,description,color,icon,sort_order\nWrong File,,red,,1\n' },
+      headers: authHeader,
+    });
+    assertEqual(
+      categoriesAsAddons.status,
+      400,
+      'a categories file is refused by the add-on import',
+    );
+    assertEqual(
+      categoriesAsAddons.data.error,
+      'wrong_csv_type',
+      'a categories file is reported as the wrong CSV type',
+    );
+
     const invalidAddonMoney = await api(baseUrl, '/api/menu/csv/import/addons', {
       method: 'POST',
       body: {

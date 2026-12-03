@@ -484,6 +484,11 @@ export default function ProductsPage() {
       ) {
         setMenuReview(error.response.data.review);
         setMenuReviewChanged(true);
+      } else if (
+        isAxiosError<{ error: string }>(error) &&
+        error.response?.data?.error === 'wrong_csv_type'
+      ) {
+        toast.error(t('csvWrongAddonsFile'));
       } else {
         toast.error(tCommon('importFailed'));
       }

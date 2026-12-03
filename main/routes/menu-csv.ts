@@ -1514,6 +1514,13 @@ router.post(
 
       const parsedCsv = parseCSV(csv);
       const headers = new Set((parsedCsv[0] || []).map((header) => header.trim().toLowerCase()));
+      if (!headers.has('group_name') || !headers.has('addon_name')) {
+        return res.status(400).json({
+          error: 'wrong_csv_type',
+          expected: 'addons',
+          missing: ['group_name', 'addon_name'].filter((column) => !headers.has(column)),
+        });
+      }
       const hasGroupRequiredColumn = headers.has('group_required');
       const hasGroupMinColumn = headers.has('group_min_select');
       const hasGroupMaxColumn = headers.has('group_max_select');

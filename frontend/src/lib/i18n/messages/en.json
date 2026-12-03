@@ -1782,6 +1782,7 @@
     "cropImage": "Crop Image",
     "csvAddonsCreated": "Addons created:",
     "csvAddonsHelp": "Columns: group_name, addon_name, price, group_required (yes/no), group_min_select, group_max_select — group settings are read from the first row with that group name",
+    "csvWrongAddonsFile": "This file is not an add-on groups file. Export it from the Add-on groups tab (addons-export.csv) and import that file here.",
     "csvBlankTemplate": "Blank template",
     "csvCategoriesHelp": "Columns: name, description, color (red/green/blue/...), icon (emoji), sort_order",
     "csvChooseFile": "Click to choose a CSV file",

@@ -1782,6 +1782,7 @@
     "cropImage": "ครอปภาพ",
     "csvAddonsCreated": "สร้างตัวเลือกเพิ่มแล้ว:",
     "csvAddonsHelp": "คอลัมน์: group_name, addon_name, price, group_required (yes/no), group_min_select, group_max_select - การตั้งค่ากลุ่มจะอ่านจากแถวแรกที่มีชื่อกลุ่มนั้น",
+    "csvWrongAddonsFile": "ไฟล์นี้ไม่ใช่ไฟล์กลุ่มตัวเลือกเพิ่ม ให้ส่งออกจากแท็บกลุ่มตัวเลือกเพิ่ม (addons-export.csv) แล้วนำไฟล์นั้นมานำเข้าที่นี่",
     "csvBlankTemplate": "เทมเพลตว่าง",
     "csvCategoriesHelp": "คอลัมน์: name, description, color (red/green/blue/...), icon (emoji), sort_order",
     "csvChooseFile": "คลิกเพื่อเลือกไฟล์ CSV",
