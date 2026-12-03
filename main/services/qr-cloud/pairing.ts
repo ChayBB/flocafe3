@@ -11,7 +11,7 @@ import { startQrCloudConnector, testQrCloudConnection } from './connector';
 import { readApprovedCa } from './tls';
 
 /** The production Cloud; a shop that already points at another real Cloud keeps it. */
-export const DEFAULT_QR_CLOUD_URL = 'https://qr-ordering.accesscam.org';
+export const DEFAULT_QR_CLOUD_URL = 'https://order.aiwittaya.com';
 const STAGING_URL = 'https://qr-staging.test';
 const PAIRING_CODE = /^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{8}$/;
 

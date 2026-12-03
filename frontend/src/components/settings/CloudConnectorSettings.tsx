@@ -14,6 +14,8 @@ import { CloudCatalogPublish } from '@/components/settings/CloudCatalogPublish';
 import { CloudGuestScroll } from './CloudGuestScroll';
 import { downloadBlob } from '@/lib/download';
 
+const DEFAULT_CLOUD_URL = 'https://order.aiwittaya.com';
+
 /**
  * Cloud QR Ordering: the integrated Cloud Connector, with the legacy QR Relay kept as a mode.
  *
@@ -424,7 +426,7 @@ export function CloudConnectorSettings({
       if (
         !config?.cloud_url &&
         !urlDraft.trim() &&
-        !(await save({ cloud_url: 'https://qr-staging.test' }, true))
+        !(await save({ cloud_url: DEFAULT_CLOUD_URL }, true))
       )
         return;
       setSetupOpen(true);
@@ -687,7 +689,7 @@ export function CloudConnectorSettings({
               onClick={() => void openSetup()}
             >
               {t('qcEnable')}
-              {!config.cloud_url && !urlDraft.trim() ? ' · https://qr-staging.test' : ''}
+              {!config.cloud_url && !urlDraft.trim() ? ` · ${DEFAULT_CLOUD_URL}` : ''}
             </Button>
           )}
 
@@ -700,7 +702,7 @@ export function CloudConnectorSettings({
                 data-testid="qc-url"
                 value={urlDraft}
                 onChange={(e) => setUrlDraft(e.target.value)}
-                placeholder="https://qr-staging.test"
+                placeholder={DEFAULT_CLOUD_URL}
                 className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
               />
               <span className="mt-1 block text-xs text-muted-foreground">{t('qcUrlHint')}</span>

@@ -753,7 +753,7 @@ bearer token to `POST /api/v1/connectors/pair`. The Cloud allows 10 attempts per
 every 10 minutes and stores only a hash of the code. It returns a token with all four connector
 scopes plus the shop and branch names. If the branch already has an installation, the Cloud rotates
 its token. The previous POS stops working immediately and the table stickers stay linked. The POS
-uses its saved Cloud URL, or `https://qr-ordering.accesscam.org` when the saved URL is empty or the
+uses its saved Cloud URL, or `https://order.aiwittaya.com` when the saved URL is empty or the
 staging URL. It stores the token, clears a pending legacy cutover hold, audits
 `qr_cloud_paired`, tests the connection, and starts polling when the test passes. After a failed
 test, the POS stays paired and offers a retry. **Set up manually (advanced)** opens the URL, token,
