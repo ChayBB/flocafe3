@@ -234,3 +234,121 @@ test('Cloud customer menu and option names follow the selected language', async 
   await expect(page.getByText('Egg', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('cloud-english-options.png') });
 });
+
+test('the current ticket shows each dish photo, as the serve confirmation does', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const photo = `${'a'.repeat(64)}.webp`;
+  const pixel = Buffer.from('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==', 'base64');
+  await page.route('**/menu-presentation.json', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(presentation),
+    }),
+  );
+  await page.route(`${origin}/api/v1/**`, async (route) => {
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === `/api/v1/menu-images/${photo}`)
+      return route.fulfill({ status: 200, contentType: 'image/webp', body: pixel });
+    switch (pathname) {
+      case '/api/v1/table-qr/session':
+        return json({ table_token: TOKEN });
+      case '/api/v1/menu':
+        return json({
+          items: items.map((item) => (item.name === 'ข้าวผัด' ? { ...item, image: photo } : item)),
+          menu_revision: '7c1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+          scroll_percent: 87,
+        });
+      case '/api/v1/table-session/orders':
+        return json({
+          orders: [
+            {
+              id: 'sent-order',
+              status: 'created',
+              pos_order_number: 'ORD-FIXTURE',
+              items: [
+                { name: 'ข้าวผัด', has_variant: false, quantity: 1, note: '', addons: [] },
+                { name: 'โซดา', has_variant: false, quantity: 1, note: '', addons: [] },
+              ],
+            },
+          ],
+          bill: null,
+        });
+      default:
+        return route.fulfill({ status: 404, body: '' });
+    }
+  });
+  await page.goto(`${origin}/#table=${TABLE}`);
+
+  const grid = page.getByTestId('pos-product-grid');
+  await grid.getByTestId('pos-product-card').filter({ hasText: 'ข้าวผัด' }).first().click();
+  await page.getByRole('button', { name: 'ใบสั่งปัจจุบัน', exact: true }).click();
+  const ticket = page.getByRole('dialog');
+  const thumbs = ticket.getByTestId('server-app-ordered-item-thumb');
+  await expect(thumbs).toHaveCount(3);
+  const photos = ticket.locator(`img[src$="/api/v1/menu-images/${photo}"]`);
+  await expect(photos, 'the new ข้าวผัด and the sent ข้าวผัด both show the photo').toHaveCount(2);
+  await expect(thumbs.nth(2)).toContainText('โซ');
+  await expect(thumbs.nth(2).locator('img')).toHaveCount(0);
+});
+
+test('sending the ticket needs no confirmation card and turns the button green until the next dish', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const posted: unknown[] = [];
+  await page.route('**/menu-presentation.json', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(presentation),
+    }),
+  );
+  await page.route(`${origin}/api/v1/**`, async (route) => {
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const pathname = new URL(route.request().url()).pathname;
+    switch (pathname) {
+      case '/api/v1/table-qr/session':
+        return json({ table_token: TOKEN });
+      case '/api/v1/menu':
+        return json({
+          items,
+          menu_revision: '7c1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+          scroll_percent: 87,
+        });
+      case '/api/v1/orders':
+        posted.push(route.request().postDataJSON());
+        return json({ order_id: '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b' });
+      case '/api/v1/table-session/orders':
+        return json({ orders: [], bill: null });
+      default:
+        return route.fulfill({ status: 404, body: '' });
+    }
+  });
+  await page.goto(`${origin}/#table=${TABLE}`);
+
+  const cards = page.getByTestId('pos-product-grid').getByTestId('pos-product-card');
+  await cards.filter({ hasText: 'ข้าวผัด' }).first().click();
+  await page.getByRole('button', { name: 'ใบสั่งปัจจุบัน', exact: true }).click();
+  const ticket = page.getByRole('dialog');
+  await ticket.getByRole('button', { name: 'ส่งเข้าครัว', exact: true }).click();
+  await expect(page.getByText('โปรดยืนยันออร์เดอร์')).toHaveCount(0);
+  const sentButton = ticket.getByTestId('cloud-order-sent');
+  await expect(sentButton).toHaveText('ส่งเข้าครัวแล้วกำลังปรุง');
+  await expect(sentButton).toHaveCSS(
+    'background-color',
+    /^(rgb\(0, 150, 105\)|oklch\(0\.596 0\.145 163\.225\))$/,
+  );
+  expect(posted).toHaveLength(1);
+
+  await page.keyboard.press('Escape');
+  await cards.filter({ hasText: 'โซดา' }).first().click();
+  await page.getByRole('button', { name: 'ใบสั่งปัจจุบัน', exact: true }).click();
+  await expect(ticket.getByTestId('cloud-order-sent')).toHaveCount(0);
+  await expect(ticket.getByRole('button', { name: 'ส่งเข้าครัว', exact: true })).toBeEnabled();
+});

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { IntlProvider, useTranslations } from 'use-intl';
-import { Minus, Plus, QrCode, Send, ShoppingCart, SquarePen, Trash2 } from 'lucide-react';
+import { Check, Minus, Plus, QrCode, Send, ShoppingCart, SquarePen, Trash2 } from 'lucide-react';
 import QRCode from 'qrcode';
 import toast, { Toaster } from 'react-hot-toast';
 import ProductGrid from '@/components/pos/ProductGrid';
@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { HEADER_WHITE_ACTION, ServerAppHeader } from '@/components/server-app/ServerAppHeader';
 import { holdDarkClass } from '@/lib/kds-screen-mode';
 import { ItemStatusBadge } from '@/components/server-app/ItemStatus';
+import { ItemThumb } from '@/components/server-app/OrderedItems';
 import {
   GuestOrderHistory,
   type GuestOrder,
@@ -388,7 +389,7 @@ function Ordering({
   const billRequested = Boolean(guestOrder?.bill_requested_at);
   const announced = useRef(new Map<string, string | null>());
   const [pending, setPending] = useState<Attempt>();
-  const [confirmingSend, setConfirmingSend] = useState(false);
+  const [sentCart, setSentCart] = useState<Line[] | null>(null);
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -756,7 +757,7 @@ function Ordering({
       suggestion.recommendation.key,
     );
 
-  async function send(confirmed = false) {
+  async function send() {
     const current = context.current;
     if (!current || flight.current || expired || !lines.length) return;
     if (billAwaitingPayment && !pending) {
@@ -765,10 +766,6 @@ function Ordering({
     }
     let attempt = pending;
     if (!attempt) {
-      if (!confirmed) {
-        setConfirmingSend(true);
-        return;
-      }
       const note = orderNote.trim();
       attempt = {
         key: crypto.randomUUID(),
@@ -832,7 +829,9 @@ function Ordering({
       if (!response.ok || !uuid.test(result.order_id ?? '')) throw new Error();
       sessionStorage.removeItem(current.storageKey);
       setPending(undefined);
-      setCart([]);
+      const emptied: Line[] = [];
+      setCart(emptied);
+      setSentCart(emptied);
       setOrderNote('');
       setStatus('ได้รับออเดอร์แล้ว กำลังดำเนินการ');
       const sentNotice = 'ได้รับออเดอร์แล้ว กำลังดำเนินการ';
@@ -887,12 +886,16 @@ function Ordering({
       return 'failed';
     }
   };
-  const guestImageOf = (item: GuestOrderItem) => {
+  const guestImageOf = (item: Pick<GuestOrderItem, 'product_id' | 'product_name'>) => {
     const id =
       (item.product_id && presentation.images.has(item.product_id) && item.product_id) ||
       presentation.products.find((product) => product.name === item.product_name)?.id;
     const file = id ? presentation.images.get(id) : undefined;
     return file && menuImageFile.test(file) ? assetUrl(file) : null;
+  };
+  const sentProductName = (item: { name: string; has_variant?: boolean }) => {
+    const split = item.has_variant ? item.name.indexOf(' – ') : -1;
+    return split > 0 ? item.name.slice(0, split) : item.name;
   };
   const timeFormat = new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : 'th-TH', {
     hour: '2-digit',
@@ -1090,6 +1093,14 @@ function Ordering({
                         return (
                           <div key={key} className="rounded-lg border border-border p-2">
                             <div className="flex items-start justify-between gap-2">
+                              <ItemThumb
+                                item={{ product_name: info.name }}
+                                src={guestImageOf({
+                                  product_id: info.product?.id ?? '',
+                                  product_name: info.product?.name ?? info.name,
+                                })}
+                                cancelled={false}
+                              />
                               <div className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-medium">
                                   {info.name}
@@ -1219,8 +1230,16 @@ function Ordering({
                         .map(({ order, item, key }) => {
                           const line = cloudSentItemLine(item);
                           return (
-                            <li key={key} className="flex items-start justify-between gap-2 py-3">
-                              <div className="min-w-0">
+                            <li key={key} className="flex items-start gap-3 py-3">
+                              <ItemThumb
+                                item={{ product_name: line.name }}
+                                src={guestImageOf({
+                                  product_id: '',
+                                  product_name: sentProductName(item),
+                                })}
+                                cancelled={false}
+                              />
+                              <div className="min-w-0 flex-1">
                                 <p className="text-sm font-medium">{line.name}</p>
                                 {line.instructions && (
                                   <p className="text-xs italic text-muted-foreground">
@@ -1256,21 +1275,32 @@ function Ordering({
                       {t('cloudKitchenPriceExcluded')}
                     </p>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => void send()}
-                    disabled={!count || sending || expired || (billAwaitingPayment && !pending)}
-                    className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand font-semibold text-white disabled:opacity-50"
-                  >
-                    <Send size={17} />
-                    {sending
-                      ? t('sending')
-                      : pending
-                        ? 'ตรวจผลโดยส่งรายการเดิมอีกครั้ง'
-                        : sent.length
-                          ? t('addToOrder')
-                          : t('sendToKitchen')}
-                  </button>
+                  {sentCart === cart && !pending ? (
+                    <div
+                      role="status"
+                      data-testid="cloud-order-sent"
+                      className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 font-semibold text-white"
+                    >
+                      <Check size={18} />
+                      {t('sentToKitchenCooking')}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void send()}
+                      disabled={!count || sending || expired || (billAwaitingPayment && !pending)}
+                      className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand font-semibold text-white disabled:opacity-50"
+                    >
+                      <Send size={17} />
+                      {sending
+                        ? t('sending')
+                        : pending
+                          ? 'ตรวจผลโดยส่งรายการเดิมอีกครั้ง'
+                          : sent.length
+                            ? t('addToOrder')
+                            : t('sendToKitchen')}
+                    </button>
+                  )}
                 </div>
               </div>
             </DrawerContent>
@@ -1326,35 +1356,6 @@ function Ordering({
             }}
           />
         )}
-        <Dialog open={confirmingSend} onOpenChange={setConfirmingSend}>
-          <DialogContent
-            showCloseButton={false}
-            data-testid="confirm-send-dialog"
-            className="max-w-md gap-0 rounded-2xl p-6"
-          >
-            <DialogTitle className="text-start text-[1.35rem] leading-snug font-bold">
-              โปรดยืนยันออร์เดอร์
-            </DialogTitle>
-            <DialogDescription className="my-6 text-center text-[1.2rem] text-foreground">
-              ยืนยันส่ง {count} รายการให้ร้านหรือไม่?
-            </DialogDescription>
-            <div className="flex justify-end gap-3">
-              <Button variant="ghost" size="lg" onClick={() => setConfirmingSend(false)}>
-                ยกเลิก
-              </Button>
-              <Button
-                size="lg"
-                autoFocus
-                onClick={() => {
-                  setConfirmingSend(false);
-                  void send(true);
-                }}
-              >
-                ตกลง
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
       </main>
     </div>
   );
