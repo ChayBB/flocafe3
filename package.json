@@ -505,7 +505,7 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/qrcode": "^1.5.6",
     "@types/supertest": "^7.2.1",
     "@types/ws": "^8.18.2",
@@ -544,7 +544,7 @@
     "libphonenumber-js": "^1.13.17",
     "posthog-node": "^6.0.6",
     "qrcode": "^1.5.3",
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   },
   "build": {
     "appId": "com.flo.desktop",
