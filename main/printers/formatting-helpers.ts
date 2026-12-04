@@ -572,6 +572,27 @@ export function appendCashDrawerPulse(data: Buffer): Buffer {
   return Buffer.concat([data, Buffer.from([0x1b, 0x70, 0x00, 0x19, 0xfa])]);
 }
 
+export const PRINTER_BEEP_MODES = ['off', 'buzzer', 'drawer_pin2', 'drawer_pin5'] as const;
+export type PrinterBeepMode = (typeof PRINTER_BEEP_MODES)[number];
+
+/** ESC B sounds a built-in buzzer; ESC p drives an external buzzer on the drawer-kick port. */
+const BEEP_BYTES: Record<Exclude<PrinterBeepMode, 'off'>, number[]> = {
+  buzzer: [0x1b, 0x42, 0x02, 0x02],
+  drawer_pin2: [0x1b, 0x70, 0x00, 0x4b, 0x4b, 0x1b, 0x70, 0x00, 0x4b, 0x4b],
+  drawer_pin5: [0x1b, 0x70, 0x01, 0x4b, 0x4b, 0x1b, 0x70, 0x01, 0x4b, 0x4b],
+};
+
+/** Long enough for both 150 ms on/off pulses; a printer busy pulsing drops incoming print data. */
+export const PRINTER_BEEP_SETTLE_MS = 700;
+
+export function printerBeepBytes(
+  printer: { beep_before_print?: string | null } | null | undefined,
+): Buffer | null {
+  const mode = printer?.beep_before_print;
+  if (!mode || !Object.hasOwn(BEEP_BYTES, mode)) return null;
+  return Buffer.from(BEEP_BYTES[mode as keyof typeof BEEP_BYTES]);
+}
+
 export interface RasterLineUnit {
   readonly lineIndex: number;
   readonly lineCount?: number;

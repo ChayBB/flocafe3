@@ -163,6 +163,8 @@ import {
   safePrinterText,
   resolveCurrencyPrefix,
   appendCashDrawerPulse,
+  printerBeepBytes,
+  PRINTER_BEEP_SETTLE_MS,
   buildEscPos,
   parseAddons,
 } from './formatting-helpers';
@@ -2648,8 +2650,17 @@ async function dispatchPrint(
   data: Buffer,
   signal?: AbortSignal,
 ): Promise<DispatchResult> {
-  const fed = printer?.connection_type === 'webusb' ? data : applyPrinterPaperFeeds(printer, data);
-  return await sendToPrinter(printer, fed, signal);
+  if (printer?.connection_type === 'webusb') return await sendToPrinter(printer, data, signal);
+  await soundPrinterBeep(printer, signal);
+  return await sendToPrinter(printer, applyPrinterPaperFeeds(printer, data), signal);
+}
+
+/** Beeps as its own job and waits it out, so the print data never arrives mid-pulse. */
+export async function soundPrinterBeep(printer: any, signal?: AbortSignal): Promise<void> {
+  const beep = printerBeepBytes(printer);
+  if (!beep || printer?.connection_type === 'webusb' || signal?.aborted) return;
+  const result = await sendToPrinter(printer, beep, signal);
+  if (result.ok) await new Promise((resolve) => setTimeout(resolve, PRINTER_BEEP_SETTLE_MS));
 }
 
 async function sendToPrinter(
@@ -5644,6 +5655,7 @@ export async function printZReport(
       return { ok: false, detail: makeFinancialPrintRefusalMessage(warnings), warnings };
     }
     const data = appendCashDrawerPulse(baseBody);
+    await soundPrinterBeep(printer, signal);
     let result: DispatchResult;
     switch (printer.connection_type) {
       case 'network':

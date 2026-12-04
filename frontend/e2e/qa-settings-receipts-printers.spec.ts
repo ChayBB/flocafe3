@@ -411,6 +411,51 @@ test.describe('@ci-tier2 Settings > Printers', () => {
     }
   });
 
+  test('each printer saves its own beep-before-print choice from the printer form', async ({
+    page,
+  }) => {
+    await openPrintersTab(page);
+    const token = await page.evaluate(() => localStorage.getItem('token'));
+    const headers = { Authorization: `Bearer ${token}` };
+    const created = await page.request.post(`${BASE}/api/printers`, {
+      headers,
+      data: {
+        name: 'E2E Beep Printer',
+        connection_type: 'network',
+        ip_address: '127.0.0.1',
+        port: 9,
+      },
+    });
+    expect(created.status()).toBe(201);
+    const printerId = (await created.json()).printer.id as string;
+    const beep = async () =>
+      (
+        (await (await page.request.get(`${BASE}/api/printers`, { headers })).json())
+          .printers as Array<{ id: string; beep_before_print: string }>
+      ).find((p) => p.id === printerId)?.beep_before_print;
+    try {
+      expect(await beep()).toBe('off');
+      await openPrintersTab(page);
+      const choose = async (label: string) => {
+        await page
+          .locator('div')
+          .filter({ has: page.getByText('E2E Beep Printer', { exact: true }) })
+          .filter({ has: page.getByTitle('Edit', { exact: true }) })
+          .last()
+          .getByTitle('Edit', { exact: true })
+          .click();
+        await page.getByLabel('Beep before printing').selectOption({ label });
+        await page.getByRole('button', { name: 'Update', exact: true }).click();
+      };
+      await choose('Buzzer on drawer port (pin 5)');
+      await expect.poll(beep).toBe('drawer_pin5');
+      await choose('Off');
+      await expect.poll(beep).toBe('off');
+    } finally {
+      await page.request.delete(`${BASE}/api/printers/${printerId}`, { headers });
+    }
+  });
+
   test('XP-58 printer text_size, localized Print Method guidance, and live Browser Print scaling work end-to-end', async ({
     page,
   }) => {

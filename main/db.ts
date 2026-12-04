@@ -11011,6 +11011,18 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       `);
     },
   },
+  {
+    version: 162,
+    name: 'add_printer_beep_before_print',
+    up: () => {
+      // Printers without a buzzer (e.g. Bixolon SRP-F310II) sound one wired to the drawer port.
+      if (!getColumns(db, 'printers').includes('beep_before_print')) {
+        db.exec(
+          `ALTER TABLE printers ADD COLUMN beep_before_print TEXT NOT NULL DEFAULT 'off' CHECK (beep_before_print IN ('off', 'buzzer', 'drawer_pin2', 'drawer_pin5'))`,
+        );
+      }
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [

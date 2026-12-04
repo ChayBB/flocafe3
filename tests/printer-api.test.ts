@@ -1210,6 +1210,36 @@ async function runTests() {
           tickets.some((t) => t.includes('Iced Tea') && !t.includes('Pad Thai')),
         `both layout prints one ticket per item and one combined ticket (got ${tickets.length})`,
       );
+      const escP = String.fromCharCode(0x1b, 0x70);
+      const beep = `${escP}\x01KK${escP}\x01KK`;
+      assert(
+        kitchenPrinter.body.printer?.beep_before_print === 'off' &&
+          !tickets.some((ticket) => ticket.includes(escP)),
+        'a new printer prints without a beep',
+      );
+      const badBeep = await request(app)
+        .put(`/api/printers/${kitchenPrinterId}`)
+        .send({ beep_before_print: 'loud' });
+      assert(badBeep.status === 400, `an unknown beep mode is rejected (got ${badBeep.status})`);
+      const beeping = await request(app)
+        .put(`/api/printers/${kitchenPrinterId}`)
+        .send({ beep_before_print: 'drawer_pin5' });
+      assert(
+        beeping.status === 200 && beeping.body.printer?.beep_before_print === 'drawer_pin5',
+        `a printer saves its beep mode (got ${beeping.status} ${beeping.body.printer?.beep_before_print})`,
+      );
+      assert((await printKitchen('combined')) === 200, 'beeping kitchen ticket prints');
+      assert(
+        tickets.length === 2 &&
+          tickets[0].includes(beep) &&
+          !tickets[0].includes('Pad Thai') &&
+          tickets[1].includes('Pad Thai') &&
+          !tickets[1].includes(escP),
+        `a beeping printer beeps as its own job before the ticket (got ${tickets.length} jobs)`,
+      );
+      await request(app)
+        .put(`/api/printers/${kitchenPrinterId}`)
+        .send({ beep_before_print: 'off' });
       db.prepare(
         `INSERT INTO kitchen_stations (id, name, all_categories, kds_only, is_active) VALUES ('stn-kds-only', 'KDS Line', 1, 1, 1)`,
       ).run();

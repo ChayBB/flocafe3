@@ -1,6 +1,10 @@
 import { translateOrderMenuItems } from '../services/menu-translations';
 import { formatPhoneLocal } from '../lib/phone';
-import { formatVariantItemHeading, parseVariantSelection } from '../printers/formatting-helpers';
+import {
+  PRINTER_BEEP_MODES,
+  formatVariantItemHeading,
+  parseVariantSelection,
+} from '../printers/formatting-helpers';
 import { buildPromptPayPayload } from '../lib/promptpay';
 import {
   missingQrAccountCode,
@@ -47,6 +51,7 @@ import {
   escPosToText,
   printMenuDocument,
   validateNetworkPrinterTarget,
+  soundPrinterBeep,
 } from '../printers/thermal';
 import {
   discoverHandler,
@@ -164,6 +169,12 @@ function validatePrinterFields(body: any, existing?: any): string | null {
   ) {
     return 'cash_drawer_pulse_enabled must be a boolean';
   }
+  if (
+    body.beep_before_print !== undefined &&
+    !(PRINTER_BEEP_MODES as readonly unknown[]).includes(body.beep_before_print)
+  ) {
+    return 'beep_before_print must be off, buzzer, drawer_pin2, or drawer_pin5';
+  }
   if (body.paper_width !== undefined && !PRINTER_COLUMN_WIDTHS.includes(body.paper_width)) {
     return 'paper_width must be cols-32, cols-36, cols-40, cols-42, cols-44, or cols-48';
   }
@@ -266,6 +277,7 @@ export function printerShape(printer: any) {
     port: printer.port,
     is_default: printer.is_default,
     cash_drawer_pulse_enabled: printer.cash_drawer_pulse_enabled,
+    beep_before_print: printer.beep_before_print ?? 'off',
     paper_width: printer.paper_width,
     text_size: textSize,
     kot_print_layout: printerKotLayout(printer),
@@ -290,6 +302,7 @@ interface DefaultPrinter {
   paper_width: string | null;
   text_size?: string | null;
   kot_print_layout?: string | null;
+  beep_before_print?: string | null;
 }
 
 function printerReadinessShape(printer: DefaultPrinter) {
@@ -502,8 +515,8 @@ router.post('/', requirePermission('printers.manage'), (req: Request, res: Respo
       const shouldBeDefault = Boolean(is_default) || isFirstPrinter;
       if (shouldBeDefault) db.prepare('UPDATE printers SET is_default = 0').run();
       db.prepare(`
-        INSERT INTO printers (id, name, device_name, connection_type, ip_address, port, paper_width, text_size, kot_print_layout, prints_kot, prints_bill, profile_id, is_default, cash_drawer_pulse_enabled, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO printers (id, name, device_name, connection_type, ip_address, port, paper_width, text_size, kot_print_layout, prints_kot, prints_bill, profile_id, is_default, cash_drawer_pulse_enabled, beep_before_print, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         name,
@@ -519,6 +532,7 @@ router.post('/', requirePermission('printers.manage'), (req: Request, res: Respo
         persistedProfileId,
         shouldBeDefault ? 1 : 0,
         cash_drawer_pulse_enabled === true ? 1 : 0,
+        req.body.beep_before_print ?? 'off',
         now(),
         now(),
       );
@@ -582,7 +596,7 @@ router.put('/:id', requirePermission('printers.manage'), (req: Request, res: Res
       db.prepare(`
         UPDATE printers SET
           name = ?, device_name = ?, connection_type = ?, ip_address = ?, port = ?,
-          paper_width = ?, text_size = ?, kot_print_layout = ?, prints_kot = ?, prints_bill = ?, profile_id = ?, is_default = ?, cash_drawer_pulse_enabled = ?, updated_at = ?
+          paper_width = ?, text_size = ?, kot_print_layout = ?, prints_kot = ?, prints_bill = ?, profile_id = ?, is_default = ?, cash_drawer_pulse_enabled = ?, beep_before_print = ?, updated_at = ?
         WHERE id = ?
       `).run(
         name !== undefined ? name : existing.name,
@@ -606,6 +620,7 @@ router.put('/:id', requirePermission('printers.manage'), (req: Request, res: Res
             ? 1
             : 0
           : existing.cash_drawer_pulse_enabled,
+        req.body.beep_before_print ?? existing.beep_before_print ?? 'off',
         now(),
         req.params.id,
       );
@@ -740,6 +755,7 @@ router.post(
         case 'network':
           if (!printer.ip_address)
             return res.status(400).json({ error: 'No IP address configured' });
+          await soundPrinterBeep(printer, getHttpRequestSignal(req));
           result = await printViaNetwork(
             printer.ip_address,
             printer.port || 9100,
@@ -748,6 +764,7 @@ router.post(
           );
           break;
         case 'usb':
+          await soundPrinterBeep(printer, getHttpRequestSignal(req));
           result = await printViaUSB(testData, osPrinterName(printer), getHttpRequestSignal(req));
           invalidatePrinterDetectCache();
           break;
@@ -914,6 +931,7 @@ router.post(
         case 'network':
           if (!printer.ip_address)
             return res.status(400).json({ error: 'No IP address configured' });
+          await soundPrinterBeep(printer, getHttpRequestSignal(req));
           result = await printViaNetwork(
             printer.ip_address,
             printer.port || 9100,
@@ -922,6 +940,7 @@ router.post(
           );
           break;
         case 'usb':
+          await soundPrinterBeep(printer, getHttpRequestSignal(req));
           result = await printViaUSB(testData, osPrinterName(printer), getHttpRequestSignal(req));
           invalidatePrinterDetectCache();
           break;
