@@ -381,6 +381,52 @@ async function main() {
       usePrinterStore.setState({ hardwarePrinter: null });
     }
 
+    // A printer list that never loaded is fetched before the KOT, never sent to the system dialog
+    const reloadPayloads: any[] = [];
+    const origGet = frontendApi.get;
+    frontendApi.get = async (url: string) => {
+      if (url === '/printers') {
+        return {
+          data: {
+            printers: [
+              { id: 'hw-reload', name: 'Bixolon', connection_type: 'network', is_default: 1 },
+            ],
+          },
+        };
+      }
+      return origGet(url);
+    };
+    frontendApi.post = async (url: string, payload: any) => {
+      if (url === '/printers/print-kot') reloadPayloads.push(payload);
+      return { data: { warnings: [] } };
+    };
+    try {
+      usePrinterStore.setState({ hardwarePrinter: null, printMethod: 'escpos' });
+      await usePrinterStore.getState().printKot({
+        ...appendRes.data.order,
+        items: appendRes.data.added_items,
+      });
+      assertEqualOrThrow(
+        reloadPayloads.length,
+        1,
+        'printKot reloads a missing printer list and posts the KOT to /printers/print-kot',
+      );
+      usePrinterStore.setState({ printMethod: 'browser' });
+      await usePrinterStore.getState().printKot({
+        ...appendRes.data.order,
+        items: appendRes.data.added_items,
+      });
+      assertEqualOrThrow(
+        reloadPayloads.length,
+        2,
+        'the desktop app posts the KOT to the station printers even when Browser Print is chosen',
+      );
+    } finally {
+      frontendApi.get = origGet;
+      frontendApi.post = origPost;
+      usePrinterStore.setState({ hardwarePrinter: null, printMethod: 'escpos' });
+    }
+
     // ── 2. Server Companion App KOT 403 & print-bill guard ────────────────────
     console.log('\n2. Server Companion App KOT 403 guard and print-bill setting enforcement');
     await startMainServer();

@@ -971,8 +971,16 @@ export const usePrinterStore = create<PrinterState>()(
           return [];
         }
         try {
-          const hw = get().hardwarePrinter;
-          const usesBackendPrinter = Boolean(hw && get().printMethod === 'escpos');
+          // Station routing lives in the desktop backend, so the app sends tickets there whenever a
+          // printer is configured; a list that failed to load at startup is fetched again first.
+          const desktopApp = !isTerminalBrowserRuntime();
+          let hw = get().hardwarePrinter;
+          if (!hw && (desktopApp || get().printMethod === 'escpos')) {
+            await get().refreshHardwarePrinter();
+            throwIfTenantChanged();
+            hw = get().hardwarePrinter;
+          }
+          const usesBackendPrinter = Boolean(hw && (desktopApp || get().printMethod === 'escpos'));
           const ticketItems = opts?.items ?? order.items ?? [];
           const layout = (hw ?? get().webusbPrinter)?.kot_print_layout ?? 'combined';
           if (
@@ -1188,6 +1196,10 @@ export const usePrinterStore = create<PrinterState>()(
               })),
               ...warnings,
             ] as PrintWarning[];
+          }
+
+          if (get().printMethod === 'escpos' && !isTerminalBrowserRuntime()) {
+            throw new Error('No kitchen printer is configured for ESC/POS printing');
           }
 
           // Browser fallback: render semantic KOT HTML when hardware or WebUSB is unavailable.
