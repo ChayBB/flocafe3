@@ -1210,6 +1210,12 @@ async function runTests() {
           tickets.some((t) => t.includes('Iced Tea') && !t.includes('Pad Thai')),
         `both layout prints one ticket per item and one combined ticket (got ${tickets.length})`,
       );
+      const { printerBeepBytes } = require('../main/printers/formatting-helpers');
+      assert(
+        printerBeepBytes({ beep_before_print: 'buzzer', beep_count: 2 })?.toString('hex') ===
+          '1b42011e1b42011e',
+        'two built-in buzzer beeps are two ESC B commands long enough for a Bixolon to sound',
+      );
       const escP = String.fromCharCode(0x1b, 0x70);
       const beep = `${escP}\x01K\x96`;
       assert(

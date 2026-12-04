@@ -577,9 +577,13 @@ export type PrinterBeepMode = (typeof PRINTER_BEEP_MODES)[number];
 
 export const PRINTER_BEEP_COUNTS = [1, 2] as const;
 
-/** ESC B sounds a built-in buzzer; ESC p drives an external buzzer on the drawer-kick port. */
+/**
+ * ESC B sounds a built-in buzzer; ESC p drives an external buzzer on the drawer-kick port.
+ * Bixolon sounds once per ESC B and stays silent for short durations, so each beep is its own
+ * 30-unit ESC B, the value the Bixolon Windows driver sends.
+ */
 const BEEP_BYTES: Record<Exclude<PrinterBeepMode, 'off'>, (count: number) => number[]> = {
-  buzzer: (count) => [0x1b, 0x42, count, 0x03],
+  buzzer: (count) => Array.from({ length: count }, () => [0x1b, 0x42, 0x01, 0x1e]).flat(),
   drawer_pin2: (count) =>
     Array.from({ length: count }, () => [0x1b, 0x70, 0x00, 0x4b, 0x96]).flat(),
   drawer_pin5: (count) =>
