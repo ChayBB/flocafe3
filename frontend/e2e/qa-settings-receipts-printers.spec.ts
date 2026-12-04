@@ -431,12 +431,12 @@ test.describe('@ci-tier2 Settings > Printers', () => {
     const beep = async () =>
       (
         (await (await page.request.get(`${BASE}/api/printers`, { headers })).json())
-          .printers as Array<{ id: string; beep_before_print: string }>
-      ).find((p) => p.id === printerId)?.beep_before_print;
+          .printers as Array<{ id: string; beep_before_print: string; beep_count: number }>
+      ).find((p) => p.id === printerId);
     try {
-      expect(await beep()).toBe('off');
+      expect((await beep())?.beep_before_print).toBe('off');
       await openPrintersTab(page);
-      const choose = async (label: string) => {
+      const choose = async (label: string, count?: string) => {
         await page
           .locator('div')
           .filter({ has: page.getByText('E2E Beep Printer', { exact: true }) })
@@ -445,12 +445,18 @@ test.describe('@ci-tier2 Settings > Printers', () => {
           .getByTitle('Edit', { exact: true })
           .click();
         await page.getByLabel('Beep before printing').selectOption({ label });
+        if (count) await page.getByLabel('Number of beeps').selectOption({ label: count });
         await page.getByRole('button', { name: 'Update', exact: true }).click();
       };
-      await choose('Buzzer on drawer port (pin 5)');
-      await expect.poll(beep).toBe('drawer_pin5');
+      await choose('Buzzer on drawer port (pin 5)', '2 beeps');
+      await expect
+        .poll(async () => {
+          const p = await beep();
+          return `${p?.beep_before_print}:${p?.beep_count}`;
+        })
+        .toBe('drawer_pin5:2');
       await choose('Off');
-      await expect.poll(beep).toBe('off');
+      await expect.poll(async () => (await beep())?.beep_before_print).toBe('off');
     } finally {
       await page.request.delete(`${BASE}/api/printers/${printerId}`, { headers });
     }
