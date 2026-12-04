@@ -66,6 +66,7 @@ export type HwPrinter = {
   port?: number;
   cash_drawer_pulse_enabled: number;
   beep_before_print?: PrinterBeepMode;
+  beep_count?: 1 | 2;
   paper_width: string;
   text_size?: PrinterTextSize;
   kot_print_layout?: KotPrintLayout;
@@ -104,6 +105,7 @@ export type PrinterForm = {
   prints_kot: boolean;
   prints_bill: boolean;
   beep_before_print: PrinterBeepMode;
+  beep_count: 1 | 2;
   profile_id: string;
 };
 
@@ -187,6 +189,7 @@ const emptyPrinterForm: PrinterForm = {
   prints_kot: true,
   prints_bill: true,
   beep_before_print: 'off',
+  beep_count: 1,
   profile_id: '',
 };
 
@@ -407,6 +410,7 @@ export function PrintersSettingsTab({
       prints_kot: p.prints_kot ?? true,
       prints_bill: p.prints_bill ?? true,
       beep_before_print: p.beep_before_print ?? 'off',
+      beep_count: p.beep_count === 2 ? 2 : 1,
       profile_id: p.configured_profile_id || '',
     });
     setPaperWidthTouched(false);
@@ -442,6 +446,7 @@ export function PrintersSettingsTab({
         prints_kot: printerForm.prints_kot,
         prints_bill: printerForm.prints_bill,
         beep_before_print: printerForm.beep_before_print,
+        beep_count: printerForm.beep_count,
         profile_id: printerForm.profile_id || null,
       };
       if (editingPrinterId) {
@@ -1067,23 +1072,42 @@ export function PrintersSettingsTab({
                 >
                   {t('printerBeepBeforePrint')}
                 </label>
-                <select
-                  id="printer-beep-before-print"
-                  data-testid="printer-beep-before-print"
-                  value={printerForm.beep_before_print}
-                  onChange={(event) =>
-                    setPrinterForm((p) => ({
-                      ...p,
-                      beep_before_print: event.target.value as PrinterBeepMode,
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-border rounded-lg bg-card text-foreground text-sm"
-                >
-                  <option value="off">{t('printerBeepOff')}</option>
-                  <option value="buzzer">{t('printerBeepBuzzer')}</option>
-                  <option value="drawer_pin2">{t('printerBeepDrawerPin2')}</option>
-                  <option value="drawer_pin5">{t('printerBeepDrawerPin5')}</option>
-                </select>
+                <div className="flex gap-2">
+                  <select
+                    id="printer-beep-before-print"
+                    data-testid="printer-beep-before-print"
+                    value={printerForm.beep_before_print}
+                    onChange={(event) =>
+                      setPrinterForm((p) => ({
+                        ...p,
+                        beep_before_print: event.target.value as PrinterBeepMode,
+                      }))
+                    }
+                    className="min-w-0 flex-1 px-3 py-2 border border-border rounded-lg bg-card text-foreground text-sm"
+                  >
+                    <option value="off">{t('printerBeepOff')}</option>
+                    <option value="buzzer">{t('printerBeepBuzzer')}</option>
+                    <option value="drawer_pin2">{t('printerBeepDrawerPin2')}</option>
+                    <option value="drawer_pin5">{t('printerBeepDrawerPin5')}</option>
+                  </select>
+                  {printerForm.beep_before_print !== 'off' && (
+                    <select
+                      aria-label={t('printerBeepCount')}
+                      data-testid="printer-beep-count"
+                      value={printerForm.beep_count}
+                      onChange={(event) =>
+                        setPrinterForm((p) => ({
+                          ...p,
+                          beep_count: event.target.value === '2' ? 2 : 1,
+                        }))
+                      }
+                      className="w-32 shrink-0 px-3 py-2 border border-border rounded-lg bg-card text-foreground text-sm"
+                    >
+                      <option value="1">{t('printerBeepOnce')}</option>
+                      <option value="2">{t('printerBeepTwice')}</option>
+                    </select>
+                  )}
+                </div>
                 <p className="mt-1 text-xs text-muted-foreground">{t('printerBeepHint')}</p>
               </div>
 

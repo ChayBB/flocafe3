@@ -575,22 +575,32 @@ export function appendCashDrawerPulse(data: Buffer): Buffer {
 export const PRINTER_BEEP_MODES = ['off', 'buzzer', 'drawer_pin2', 'drawer_pin5'] as const;
 export type PrinterBeepMode = (typeof PRINTER_BEEP_MODES)[number];
 
+export const PRINTER_BEEP_COUNTS = [1, 2] as const;
+
 /** ESC B sounds a built-in buzzer; ESC p drives an external buzzer on the drawer-kick port. */
-const BEEP_BYTES: Record<Exclude<PrinterBeepMode, 'off'>, number[]> = {
-  buzzer: [0x1b, 0x42, 0x02, 0x02],
-  drawer_pin2: [0x1b, 0x70, 0x00, 0x4b, 0x4b, 0x1b, 0x70, 0x00, 0x4b, 0x4b],
-  drawer_pin5: [0x1b, 0x70, 0x01, 0x4b, 0x4b, 0x1b, 0x70, 0x01, 0x4b, 0x4b],
+const BEEP_BYTES: Record<Exclude<PrinterBeepMode, 'off'>, (count: number) => number[]> = {
+  buzzer: (count) => [0x1b, 0x42, count, 0x03],
+  drawer_pin2: (count) =>
+    Array.from({ length: count }, () => [0x1b, 0x70, 0x00, 0x4b, 0x96]).flat(),
+  drawer_pin5: (count) =>
+    Array.from({ length: count }, () => [0x1b, 0x70, 0x01, 0x4b, 0x96]).flat(),
 };
 
-/** Long enough for both 150 ms on/off pulses; a printer busy pulsing drops incoming print data. */
-export const PRINTER_BEEP_SETTLE_MS = 700;
+/** Each beep is 150 ms on and 300 ms off; a printer busy pulsing drops incoming print data. */
+export function printerBeepSettleMs(printer: { beep_count?: number | null } | null | undefined) {
+  return beepCount(printer) * 450 + 100;
+}
+
+function beepCount(printer: { beep_count?: number | null } | null | undefined): number {
+  return printer?.beep_count === 2 ? 2 : 1;
+}
 
 export function printerBeepBytes(
-  printer: { beep_before_print?: string | null } | null | undefined,
+  printer: { beep_before_print?: string | null; beep_count?: number | null } | null | undefined,
 ): Buffer | null {
   const mode = printer?.beep_before_print;
   if (!mode || !Object.hasOwn(BEEP_BYTES, mode)) return null;
-  return Buffer.from(BEEP_BYTES[mode as keyof typeof BEEP_BYTES]);
+  return Buffer.from(BEEP_BYTES[mode as keyof typeof BEEP_BYTES](beepCount(printer)));
 }
 
 export interface RasterLineUnit {

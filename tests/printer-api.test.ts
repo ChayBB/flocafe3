@@ -1211,7 +1211,7 @@ async function runTests() {
         `both layout prints one ticket per item and one combined ticket (got ${tickets.length})`,
       );
       const escP = String.fromCharCode(0x1b, 0x70);
-      const beep = `${escP}\x01KK${escP}\x01KK`;
+      const beep = `${escP}\x01K\x96`;
       assert(
         kitchenPrinter.body.printer?.beep_before_print === 'off' &&
           !tickets.some((ticket) => ticket.includes(escP)),
@@ -1237,9 +1237,30 @@ async function runTests() {
           !tickets[1].includes(escP),
         `a beeping printer beeps as its own job before the ticket (got ${tickets.length} jobs)`,
       );
+      const badCount = await request(app)
+        .put(`/api/printers/${kitchenPrinterId}`)
+        .send({ beep_count: 3 });
+      assert(
+        badCount.status === 400,
+        `a beep count other than 1 or 2 is rejected (got ${badCount.status})`,
+      );
+      const twice = await request(app)
+        .put(`/api/printers/${kitchenPrinterId}`)
+        .send({ beep_count: 2 });
+      assert(
+        twice.status === 200 && twice.body.printer?.beep_count === 2,
+        `a printer saves two beeps (got ${twice.status} ${twice.body.printer?.beep_count})`,
+      );
+      assert((await printKitchen('combined')) === 200, 'double-beep kitchen ticket prints');
+      assert(
+        tickets.length === 2 &&
+          tickets[0].includes(`${beep}${beep}`) &&
+          tickets[1].includes('Pad Thai'),
+        'two beeps go out as their own job before the ticket',
+      );
       await request(app)
         .put(`/api/printers/${kitchenPrinterId}`)
-        .send({ beep_before_print: 'off' });
+        .send({ beep_before_print: 'off', beep_count: 1 });
       db.prepare(
         `INSERT INTO kitchen_stations (id, name, all_categories, kds_only, is_active) VALUES ('stn-kds-only', 'KDS Line', 1, 1, 1)`,
       ).run();

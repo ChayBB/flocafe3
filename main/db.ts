@@ -11023,6 +11023,17 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       }
     },
   },
+  {
+    version: 163,
+    name: 'add_printer_beep_count',
+    up: () => {
+      if (!getColumns(db, 'printers').includes('beep_count')) {
+        db.exec(
+          'ALTER TABLE printers ADD COLUMN beep_count INTEGER NOT NULL DEFAULT 1 CHECK (beep_count IN (1, 2))',
+        );
+      }
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [

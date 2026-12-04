@@ -164,7 +164,7 @@ import {
   resolveCurrencyPrefix,
   appendCashDrawerPulse,
   printerBeepBytes,
-  PRINTER_BEEP_SETTLE_MS,
+  printerBeepSettleMs,
   buildEscPos,
   parseAddons,
 } from './formatting-helpers';
@@ -2660,7 +2660,7 @@ export async function soundPrinterBeep(printer: any, signal?: AbortSignal): Prom
   const beep = printerBeepBytes(printer);
   if (!beep || printer?.connection_type === 'webusb' || signal?.aborted) return;
   const result = await sendToPrinter(printer, beep, signal);
-  if (result.ok) await new Promise((resolve) => setTimeout(resolve, PRINTER_BEEP_SETTLE_MS));
+  if (result.ok) await new Promise((resolve) => setTimeout(resolve, printerBeepSettleMs(printer)));
 }
 
 async function sendToPrinter(

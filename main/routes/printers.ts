@@ -1,6 +1,7 @@
 import { translateOrderMenuItems } from '../services/menu-translations';
 import { formatPhoneLocal } from '../lib/phone';
 import {
+  PRINTER_BEEP_COUNTS,
   PRINTER_BEEP_MODES,
   formatVariantItemHeading,
   parseVariantSelection,
@@ -175,6 +176,12 @@ function validatePrinterFields(body: any, existing?: any): string | null {
   ) {
     return 'beep_before_print must be off, buzzer, drawer_pin2, or drawer_pin5';
   }
+  if (
+    body.beep_count !== undefined &&
+    !(PRINTER_BEEP_COUNTS as readonly unknown[]).includes(body.beep_count)
+  ) {
+    return 'beep_count must be 1 or 2';
+  }
   if (body.paper_width !== undefined && !PRINTER_COLUMN_WIDTHS.includes(body.paper_width)) {
     return 'paper_width must be cols-32, cols-36, cols-40, cols-42, cols-44, or cols-48';
   }
@@ -278,6 +285,7 @@ export function printerShape(printer: any) {
     is_default: printer.is_default,
     cash_drawer_pulse_enabled: printer.cash_drawer_pulse_enabled,
     beep_before_print: printer.beep_before_print ?? 'off',
+    beep_count: printer.beep_count === 2 ? 2 : 1,
     paper_width: printer.paper_width,
     text_size: textSize,
     kot_print_layout: printerKotLayout(printer),
@@ -303,6 +311,7 @@ interface DefaultPrinter {
   text_size?: string | null;
   kot_print_layout?: string | null;
   beep_before_print?: string | null;
+  beep_count?: number | null;
 }
 
 function printerReadinessShape(printer: DefaultPrinter) {
@@ -515,8 +524,8 @@ router.post('/', requirePermission('printers.manage'), (req: Request, res: Respo
       const shouldBeDefault = Boolean(is_default) || isFirstPrinter;
       if (shouldBeDefault) db.prepare('UPDATE printers SET is_default = 0').run();
       db.prepare(`
-        INSERT INTO printers (id, name, device_name, connection_type, ip_address, port, paper_width, text_size, kot_print_layout, prints_kot, prints_bill, profile_id, is_default, cash_drawer_pulse_enabled, beep_before_print, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO printers (id, name, device_name, connection_type, ip_address, port, paper_width, text_size, kot_print_layout, prints_kot, prints_bill, profile_id, is_default, cash_drawer_pulse_enabled, beep_before_print, beep_count, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         name,
@@ -533,6 +542,7 @@ router.post('/', requirePermission('printers.manage'), (req: Request, res: Respo
         shouldBeDefault ? 1 : 0,
         cash_drawer_pulse_enabled === true ? 1 : 0,
         req.body.beep_before_print ?? 'off',
+        req.body.beep_count ?? 1,
         now(),
         now(),
       );
@@ -596,7 +606,7 @@ router.put('/:id', requirePermission('printers.manage'), (req: Request, res: Res
       db.prepare(`
         UPDATE printers SET
           name = ?, device_name = ?, connection_type = ?, ip_address = ?, port = ?,
-          paper_width = ?, text_size = ?, kot_print_layout = ?, prints_kot = ?, prints_bill = ?, profile_id = ?, is_default = ?, cash_drawer_pulse_enabled = ?, beep_before_print = ?, updated_at = ?
+          paper_width = ?, text_size = ?, kot_print_layout = ?, prints_kot = ?, prints_bill = ?, profile_id = ?, is_default = ?, cash_drawer_pulse_enabled = ?, beep_before_print = ?, beep_count = ?, updated_at = ?
         WHERE id = ?
       `).run(
         name !== undefined ? name : existing.name,
@@ -621,6 +631,7 @@ router.put('/:id', requirePermission('printers.manage'), (req: Request, res: Res
             : 0
           : existing.cash_drawer_pulse_enabled,
         req.body.beep_before_print ?? existing.beep_before_print ?? 'off',
+        req.body.beep_count ?? existing.beep_count ?? 1,
         now(),
         req.params.id,
       );
