@@ -1,0 +1,110 @@
+# Marketing and Membership Center proposal
+
+<!-- docs:policy-allow: phase-numbering, implementation-plan -->
+
+This page is the delivery proposal for the Marketing and Membership Center. It describes work that
+does not exist yet and is pending owner approval. Each phase starts only after the previous phase is
+approved. Baseline: [Existing system](EXISTING_SYSTEM_AUDIT.md). Gaps:
+[Gap analysis](GAP_ANALYSIS.md). Structure: [Architecture](ARCHITECTURE.md).
+
+## Rules for every phase
+
+- Every marketing surface sits behind a server-checked flag that defaults off. With the flag off,
+  marketing routes return `404` and POS, QR, KDS, KOT, and payment paths run unchanged.
+- Marketing code never runs inside the order, bill, payment, or KOT request path. Settlement keeps
+  calling the existing loyalty and promotion hooks only.
+- Migrations only add tables, columns, indexes, and settings. No existing data is rewritten.
+- No API key, token, or password is committed. Provider secrets go through
+  `writeProtectedSetting` and are added to `SENSITIVE_SETTING_KEYS`.
+- Development and test runs never send real SMS or real Facebook posts. The send mode defaults to
+  `dry_run`, and the mock provider is the only provider wired in tests.
+- New strings go to `en.json` and `th.json` only.
+- New test suites use the throwing `assert*OrThrow` helpers and are wired into `package.json`.
+- E2E runs use ports 4101 to 4103.
+
+## Flags
+
+| Setting key | Default | Gates |
+| --- | --- | --- |
+| `marketing_center_enabled` | `0` | The Marketing navigation entry and every `/api/marketing` route (exists) |
+| `marketing_membership_enabled` | `0` | Phase 1 member features (exists) |
+| `marketing_send_mode` | `dry_run` | Seeded; `dry_run`, `mock`, or `live` once Phase 2 reads it. `live` needs owner confirmation and a configured provider |
+| `marketing_campaigns_enabled` | `0` | Phase 2 campaigns |
+| `marketing_facebook_enabled` | `0` | Phase 3 |
+| `marketing_automation_enabled` | `0` | Phase 5 sweep |
+
+A module flag has effect only when `marketing_center_enabled` is `1`.
+
+## Phase 1: Smart Membership
+
+Built behind `marketing_center_enabled` and `marketing_membership_enabled`: member profile,
+timeline, consent, points adjustment, tier set, loyalty mode switch, member export and anonymize,
+and saved segments. Structure, permissions, and tables are in [Architecture](ARCHITECTURE.md); the
+endpoints are in [API reference](../reference/api.md#marketing). Covered by
+`npm run test:marketing-membership` and `npm run test:migration-v165-marketing-membership`.
+
+Not in this phase: member identity on QR orders, promotion create and edit screens, and the
+`channel: 'qr'` promotion context.
+
+## Phase 2: Campaign engine with SMS adapter
+
+Scope: campaign drafts, audience from a saved segment, consent and quiet-hour filtering, frequency
+cap, preview of the recipient count, dry run, and a `SmsProvider` interface with a mock provider.
+A real provider adapter is added only with owner approval and credentials supplied by the owner.
+
+Migrations: `marketing_campaigns`, `marketing_campaign_recipients`.
+
+Risks: accidental real sends (send mode defaults to `dry_run`; `live` needs owner confirmation and
+is refused when `NODE_ENV=test`), provider cost, opt-out handling for SMS replies (a desktop POS
+cannot receive provider webhooks while offline; opt-out falls back to staff-recorded withdrawal).
+
+Verification: adapter contract tests against the mock, recipient-filter tests, a test proving no
+network call is made in `dry_run` and `mock`.
+
+## Phase 3: Facebook through the Graph API
+
+Scope: connect one Page with a Page access token, draft and schedule posts, publish through the
+official Graph API only. No scraping, browser automation, or unofficial endpoints.
+
+Migrations: `marketing_social_posts`.
+
+Risks: token expiry and permission review on Meta's side; offline publish attempts. Posts queue and
+retry when online; failure is shown, never silent. Only `graph.facebook.com` is added to the
+outbound allowlist.
+
+Verification: client tests with a stubbed transport, a test proving `dry_run` never calls the
+transport.
+
+## Phase 4: Thai festival calendar
+
+Scope: a bundled festival list (fixed-date and per-year lunar dates such as Makha Bucha and Visakha
+Bucha), owner-editable, shown with Buddhist Era years, usable as a campaign and automation date
+source. Dates resolve in the store timezone per [Business time](../architecture/business-time.md).
+
+Migrations: `marketing_calendar_events`.
+
+Risks: lunar dates need a per-year table; a missing year is shown as missing, not guessed.
+
+## Phase 5: Automation engine
+
+Scope: triggers for birthday, win-back, tier change, points expiry, and festival dates; one sweep on
+a timer; each run keyed by rule, customer, and period so a restart never sends twice. Every action
+goes through the Phase 2 send path and its consent, quiet-hour, and cap checks.
+
+Migrations: `marketing_automation_rules`, `marketing_automation_runs`.
+
+Risks: overlap with the WhatsApp automation sweep. Mitigation: one owner per trigger; WhatsApp rules
+keep running unchanged until moved explicitly.
+
+## Phase 6: Analytics
+
+Scope: campaign attribution (redemptions and visits within a window after send), member repeat
+rate, tier mix, points liability, RFM bands. Read-only queries over existing tables.
+
+Risks: report queries on the live database. Mitigation: bounded date ranges and existing indexes.
+
+## Phase 7: Production readiness
+
+Scope: QA report, deployment and rollback procedure (flags off is the rollback; migrations are
+additive), PDPA notice and data-handling page, security review of secrets and outbound hosts.
+Deployment to the shop needs explicit owner approval.

@@ -112,6 +112,11 @@ export const PERMISSION_LABEL_KEYS = {
   'customers.edit': 'customersEdit',
   'customers.maintenance': 'customerMaintenance',
   'customers.cleanup': 'customerCleanup',
+  'marketing.view': 'marketingView',
+  'marketing.manage': 'marketingManage',
+  'marketing.consent.manage': 'marketingConsent',
+  'marketing.settings.manage': 'marketingSettings',
+  'marketing.member.export': 'marketingMemberExport',
 
   'catalog.view': 'catalogManagement',
   'catalog.manage': 'catalogManagement',

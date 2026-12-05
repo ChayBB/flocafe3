@@ -325,6 +325,41 @@ export const PERMISSION_DEFINITIONS = [
     configurable: true,
     risk: 'destructive',
   },
+  {
+    id: 'marketing.view',
+    area: 'customers',
+    defaultRoles: OWNER_MANAGER,
+    configurable: true,
+    risk: 'sensitive',
+  },
+  {
+    id: 'marketing.manage',
+    area: 'customers',
+    defaultRoles: OWNER_MANAGER,
+    configurable: true,
+    risk: 'sensitive',
+  },
+  {
+    id: 'marketing.consent.manage',
+    area: 'customers',
+    defaultRoles: OWNER_MANAGER_CASHIER,
+    configurable: true,
+    risk: 'sensitive',
+  },
+  {
+    id: 'marketing.settings.manage',
+    area: 'customers',
+    defaultRoles: OWNER,
+    configurable: true,
+    risk: 'sensitive',
+  },
+  {
+    id: 'marketing.member.export',
+    area: 'customers',
+    defaultRoles: OWNER,
+    configurable: true,
+    risk: 'destructive',
+  },
 
   {
     id: 'catalog.view',

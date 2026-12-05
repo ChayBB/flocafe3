@@ -1,0 +1,175 @@
+/** Marketing and membership contract shared by the Express routes and the renderer. */
+
+export const MARKETING_FLAG_SETTINGS = {
+  center: 'marketing_center_enabled',
+  membership: 'marketing_membership_enabled',
+} as const;
+
+export type MarketingModule = Exclude<keyof typeof MARKETING_FLAG_SETTINGS, 'center'>;
+
+export interface MarketingFlags {
+  center: boolean;
+  membership: boolean;
+}
+
+export const CONSENT_PURPOSES = [
+  'marketing_sms',
+  'marketing_whatsapp',
+  'marketing_social_audience',
+  'profiling',
+] as const;
+export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
+
+export const CONSENT_STATUSES = ['granted', 'withdrawn'] as const;
+export type ConsentStatus = (typeof CONSENT_STATUSES)[number];
+
+export const CONSENT_SOURCES = ['pos', 'qr', 'import', 'staff'] as const;
+export type ConsentSource = (typeof CONSENT_SOURCES)[number];
+
+export interface ConsentState {
+  purpose: ConsentPurpose;
+  status: ConsentStatus | null;
+  source: ConsentSource | null;
+  notice_version: string | null;
+  created_at: string | null;
+}
+
+export const TIMELINE_KINDS = ['bill', 'points', 'wallet', 'tier', 'message', 'consent'] as const;
+export type TimelineKind = (typeof TIMELINE_KINDS)[number];
+
+export interface TimelineEvent {
+  kind: TimelineKind;
+  ref: string;
+  at: string;
+  label: string;
+  amount: number | null;
+  detail: string | null;
+}
+
+/** Every rule is optional; an empty rule set matches every active customer. */
+export interface SegmentRules {
+  tiers?: string[];
+  lastVisitWithinDays?: number;
+  lastVisitOlderThanDays?: number;
+  minVisits?: number;
+  minTotalSpent?: number;
+  birthdayMonth?: number;
+  consentPurpose?: ConsentPurpose;
+}
+
+export interface TierInput {
+  code: string;
+  name: string;
+  min_qualifying_cents: number;
+  multiplier: number;
+  benefits?: string | null;
+}
+
+const isPositiveInt = (value: unknown) => Number.isInteger(value) && (value as number) > 0;
+
+export function validateSegmentRules(raw: unknown): { rules: SegmentRules; errors: string[] } {
+  const errors: string[] = [];
+  const rules: SegmentRules = {};
+  if (raw === null || raw === undefined) return { rules, errors };
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { rules, errors: ['rules_invalid'] };
+  const input = raw as Record<string, unknown>;
+  const known = new Set([
+    'tiers',
+    'lastVisitWithinDays',
+    'lastVisitOlderThanDays',
+    'minVisits',
+    'minTotalSpent',
+    'birthdayMonth',
+    'consentPurpose',
+  ]);
+  for (const key of Object.keys(input)) if (!known.has(key)) errors.push(`unknown_rule:${key}`);
+
+  if (input.tiers !== undefined) {
+    if (
+      !Array.isArray(input.tiers) ||
+      input.tiers.length === 0 ||
+      !input.tiers.every((code) => typeof code === 'string' && code.trim() !== '')
+    )
+      errors.push('tiers_invalid');
+    else rules.tiers = [...new Set(input.tiers.map((code) => String(code).trim()))];
+  }
+  for (const key of ['lastVisitWithinDays', 'lastVisitOlderThanDays', 'minVisits'] as const) {
+    if (input[key] === undefined) continue;
+    if (!isPositiveInt(input[key])) errors.push(`${key}_invalid`);
+    else rules[key] = input[key] as number;
+  }
+  if (input.minTotalSpent !== undefined) {
+    const value = input.minTotalSpent;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0)
+      errors.push('minTotalSpent_invalid');
+    else rules.minTotalSpent = value;
+  }
+  if (input.birthdayMonth !== undefined) {
+    const month = input.birthdayMonth;
+    if (!Number.isInteger(month) || (month as number) < 1 || (month as number) > 12)
+      errors.push('birthdayMonth_invalid');
+    else rules.birthdayMonth = month as number;
+  }
+  if (input.consentPurpose !== undefined) {
+    if (!CONSENT_PURPOSES.includes(input.consentPurpose as ConsentPurpose))
+      errors.push('consentPurpose_invalid');
+    else rules.consentPurpose = input.consentPurpose as ConsentPurpose;
+  }
+  if (
+    rules.lastVisitWithinDays !== undefined &&
+    rules.lastVisitOlderThanDays !== undefined &&
+    rules.lastVisitOlderThanDays >= rules.lastVisitWithinDays
+  )
+    errors.push('lastVisit_range_empty');
+  return { rules, errors };
+}
+
+const TIER_CODE_PATTERN = /^[a-z0-9_-]{1,32}$/;
+
+/** Tiers must have unique codes, start at zero spend, and climb in both spend and multiplier. */
+export function validateTiers(raw: unknown): { tiers: TierInput[]; errors: string[] } {
+  if (!Array.isArray(raw) || raw.length === 0) return { tiers: [], errors: ['tiers_required'] };
+  if (raw.length > 10) return { tiers: [], errors: ['tiers_too_many'] };
+  const errors: string[] = [];
+  const tiers: TierInput[] = [];
+  const codes = new Set<string>();
+  raw.forEach((entry, index) => {
+    const tier = (entry ?? {}) as Record<string, unknown>;
+    const code = typeof tier.code === 'string' ? tier.code.trim() : '';
+    const name = typeof tier.name === 'string' ? tier.name.trim() : '';
+    const min = tier.min_qualifying_cents;
+    const multiplier = tier.multiplier;
+    if (!TIER_CODE_PATTERN.test(code)) errors.push(`tier_${index}_code_invalid`);
+    else if (codes.has(code)) errors.push(`tier_${index}_code_duplicate`);
+    codes.add(code);
+    if (!name || name.length > 60) errors.push(`tier_${index}_name_invalid`);
+    if (!Number.isInteger(min) || (min as number) < 0) errors.push(`tier_${index}_min_invalid`);
+    if (
+      typeof multiplier !== 'number' ||
+      !Number.isFinite(multiplier) ||
+      multiplier < 1 ||
+      multiplier > 10
+    )
+      errors.push(`tier_${index}_multiplier_invalid`);
+    const benefits =
+      typeof tier.benefits === 'string' && tier.benefits.trim()
+        ? tier.benefits.trim().slice(0, 500)
+        : null;
+    tiers.push({
+      code,
+      name,
+      min_qualifying_cents: min as number,
+      multiplier: multiplier as number,
+      benefits,
+    });
+  });
+  if (errors.length > 0) return { tiers: [], errors };
+  const sorted = [...tiers].sort((a, b) => a.min_qualifying_cents - b.min_qualifying_cents);
+  if (sorted[0].min_qualifying_cents !== 0) errors.push('tiers_first_must_start_at_zero');
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (sorted[i].min_qualifying_cents === sorted[i - 1].min_qualifying_cents)
+      errors.push('tiers_thresholds_must_differ');
+    if (sorted[i].multiplier < sorted[i - 1].multiplier) errors.push('tiers_multiplier_must_climb');
+  }
+  return { tiers: errors.length > 0 ? [] : sorted, errors };
+}

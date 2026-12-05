@@ -91,6 +91,18 @@ was rejected, so a future reader does not re-open a settled question.
 | [0004-data-only-tax-packs.md](decisions/0004-data-only-tax-packs.md) | Country tax packs are data, never executable plugins. |
 | [0005-owner-configurable-permissions-with-fixed-context-policy.md](decisions/0005-owner-configurable-permissions-with-fixed-context-policy.md) | Permissions are owner-configurable; sensitive context-policy checks are not. |
 
+## Marketing and Membership Center
+
+The membership module is built and switched off by default. The plan page describes later phases
+pending approval; move it to an issue or spec once those phases are built.
+
+| Page | Subject |
+| --- | --- |
+| [EXISTING_SYSTEM_AUDIT.md](marketing/EXISTING_SYSTEM_AUDIT.md) | What customers, loyalty, promotions, smart menu, QR, and messaging code already provides. |
+| [GAP_ANALYSIS.md](marketing/GAP_ANALYSIS.md) | Requested capabilities against the existing modules: reuse, extend, or new. |
+| [IMPLEMENTATION_PLAN.md](marketing/IMPLEMENTATION_PLAN.md) | Phases, flags, migrations, risks, and verification. |
+| [ARCHITECTURE.md](marketing/ARCHITECTURE.md) | Membership module boundaries, files, permissions, tables, and data-protection behaviour. |
+
 ## Operator guides
 
 These sit at flat paths under `docs/` because they are referenced from outside this tree: the

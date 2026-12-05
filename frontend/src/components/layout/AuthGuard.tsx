@@ -91,6 +91,7 @@ export const PAGE_PERMISSIONS = [
   ['/expenses', 'expenses.view'],
   ['/tables', 'tables.view'],
   ['/customers', 'customers.view'],
+  ['/marketing', 'marketing.view'],
   ['/whatsapp', 'whatsapp.use'],
   ['/support', 'support.use'],
   ['/print-test', 'printers.manage'],

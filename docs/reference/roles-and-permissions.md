@@ -109,6 +109,11 @@ An owner can flip any configurable cell for a role, or for one user, from the in
 | Customers    | Edit customers                                             |   ✓   |    ✓    |    ✓    |   —    |  —   |
 | Customers    | Repair customer phone records                              |   ✓   |    ✓    |    —    |   —    |  —   |
 | Customers    | Clean up customer records                                  |   ✓   |    —    |    —    |   —    |  —   |
+| Customers    | View member profiles, tiers, and segments                  |   ✓   |    ✓    |    —    |   —    |  —   |
+| Customers    | Manage member tiers and segments                           |   ✓   |    ✓    |    —    |   —    |  —   |
+| Customers    | Record customer marketing consent                          |   ✓   |    ✓    |    ✓    |   —    |  —   |
+| Customers    | Switch marketing on or off, change loyalty mode, adjust points |   ✓   |    —    |    —    |   —    |  —   |
+| Customers    | Export or remove a member's personal data                  |   ✓   |    —    |    —    |   —    |  —   |
 | Menu         | Manage products, categories, and addons                    |   ✓   |    ✓    |    —    |   —    |  —   |
 | Menu         | Import and export menu data                                |   ✓   |    ✓    |    —    |   —    |  —   |
 | Menu         | Manage supplies and recipes                                |   ✓   |    ✓    |    —    |   —    |  —   |

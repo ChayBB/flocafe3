@@ -1,0 +1,72 @@
+# Marketing and membership: gap analysis
+
+Compares the requested Marketing and Membership Center with what the source provides. Evidence for
+every "exists" entry is in [Existing system](EXISTING_SYSTEM_AUDIT.md). Delivery order is in the
+[proposal](IMPLEMENTATION_PLAN.md).
+
+Legend: **Reuse** means build on the existing module unchanged. **Extend** means add to an existing
+module or table. **New** means nothing exists. **Built** means the membership module provides it;
+see [Architecture](ARCHITECTURE.md).
+
+## Membership
+
+| Capability | Gap | Action |
+| --- | --- | --- |
+| Member profile (name, phone, birthday) | Fields exist on `customers` | Reuse |
+| Member profile screen with tier, points, consent | `/marketing` member panel | Built |
+| Customer timeline (bills, points, tier changes, messages, consent) | Read-only union over existing tables | Built |
+| Points ledger | Built and append-only | Reuse `main/lib/loyalty-points.ts` |
+| Switching cashback to points | Owner-only, confirmed, audited | Built |
+| Tier configuration | Tier set editor on `member_tiers`, audited | Built |
+| Tier override | API exists, no UI | Extend the member screen |
+| PDPA consent | Append-only `customer_consents` | Built |
+| PDPA data subject requests (export, erase) | Owner-only export and anonymize | Built |
+| Segmentation | Saved segments evaluated on demand | Built |
+| Member identity on QR orders | QR orders carry no customer | Out of scope for membership; noted as a risk |
+
+## Promotions and coupons
+
+| Capability | Gap | Action |
+| --- | --- | --- |
+| Rule engine, stacking, budgets, redemptions | Built | Reuse |
+| Create, edit, pause promotions | No API, preview-only form | New CRUD routes and replace `PromotionDraftForm` |
+| QR channel promotions | Context hard-codes `channel: 'pos'` | Extend after the QR flow can carry a channel; not before |
+| Member-tier and birthday promotions | Engine has customer context; no admin path | Extend through CRUD |
+
+## Campaigns and messaging
+
+| Capability | Gap | Action |
+| --- | --- | --- |
+| SMS sending | Absent | New provider adapter, mock provider default |
+| Dry run | Absent for marketing; WhatsApp sends for real | New: dry run is the default send mode |
+| Consent and opt-out filtering | WhatsApp blocklist only | New consent check shared by every channel |
+| Quiet hours | WhatsApp only | Reuse the WhatsApp safety settings shape |
+| Frequency cap per customer | Absent | New |
+| Campaign records and per-recipient results | Absent | New tables |
+| WhatsApp as a campaign channel | Built separately | Extend later through the same adapter interface |
+
+## Facebook
+
+| Capability | Gap | Action |
+| --- | --- | --- |
+| Page post through Graph API | Absent | New client using the official Graph API only |
+| Token storage | Pattern exists | Reuse `writeProtectedSetting` |
+| Outbound host allowlist | No Graph host | Extend the allowlist for `graph.facebook.com` only |
+
+## Festival calendar, automation, analytics
+
+| Capability | Gap | Action |
+| --- | --- | --- |
+| Thai festival calendar | Absent | New data table seeded from a bundled list, owner-editable |
+| Automation triggers | WhatsApp-only sweep | New marketing automation sweep with idempotency keys |
+| Campaign attribution | Absent | New report joining campaign recipients to bills and redemptions |
+| Member analytics (repeat rate, tier mix, RFM) | Absent | New report on existing bills and ledgers |
+
+## Platform
+
+| Capability | Gap | Action |
+| --- | --- | --- |
+| Feature flags | `marketing_center_enabled`, `marketing_membership_enabled` checked server-side | Built; later modules add their own flag |
+| `marketing.*` permissions | Five entries in `shared/permissions.ts` | Built |
+| Marketing audit log | Append-only `marketing_audit_log` | Built |
+| English and Thai strings | Hub keys exist | Extend `en.json` and `th.json` only |

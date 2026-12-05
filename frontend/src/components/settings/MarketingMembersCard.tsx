@@ -6,6 +6,8 @@ import { ArrowLeft, ChevronRight, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PromotionDraftForm } from '@/components/settings/PromotionDraftForm';
 import { useTranslations, type AppConfig } from 'use-intl';
+import { useAuthStore } from '@/store/auth';
+import { tenantCan } from '@/lib/permissions';
 
 type SettingsKey = keyof AppConfig['Messages']['settings'];
 
@@ -79,6 +81,8 @@ export function MarketingMembersCard() {
   const tDraft = useTranslations('promotionDraft');
   const [group, setGroup] = useState<PromoGroup | null>(null);
   const [creating, setCreating] = useState(false);
+  const tenant = useAuthStore((s) => s.currentTenant);
+  const membersHref = tenantCan(tenant, 'marketing.view') ? '/marketing' : '/customers';
   if (creating) return <PromotionDraftForm onBack={() => setCreating(false)} />;
   if (group) return <PromoTypeList group={group} onBack={() => setGroup(null)} />;
   return (
@@ -99,7 +103,8 @@ export function MarketingMembersCard() {
         </Button>
       </div>
       <ul className="divide-y divide-border">
-        {OPTIONS.map((option) => {
+        {OPTIONS.map((listed) => {
+          const option = listed.id === 'members' ? { ...listed, href: membersHref } : listed;
           const body = (
             <>
               <span className="min-w-0 flex-1">

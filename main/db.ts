@@ -11044,6 +11044,61 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       }
     },
   },
+  {
+    version: 165,
+    name: 'add_marketing_membership',
+    up: () => {
+      // Marketing ships switched off; the send mode never starts live.
+      insertSettingIfMissing('marketing_center_enabled', '0');
+      insertSettingIfMissing('marketing_membership_enabled', '0');
+      insertSettingIfMissing('marketing_send_mode', 'dry_run');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS customer_consents (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          customer_id TEXT NOT NULL REFERENCES customers(id),
+          purpose TEXT NOT NULL CHECK (purpose IN (
+            'marketing_sms', 'marketing_whatsapp', 'marketing_social_audience', 'profiling'
+          )),
+          status TEXT NOT NULL CHECK (status IN ('granted', 'withdrawn')),
+          source TEXT NOT NULL CHECK (source IN ('pos', 'qr', 'import', 'staff')),
+          notice_version TEXT,
+          actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_customer_consents_customer
+          ON customer_consents(customer_id, purpose, created_at);
+        CREATE TRIGGER IF NOT EXISTS customer_consents_no_update BEFORE UPDATE ON customer_consents
+        BEGIN SELECT RAISE(ABORT, 'customer_consents is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS customer_consents_no_delete BEFORE DELETE ON customer_consents
+        BEGIN SELECT RAISE(ABORT, 'customer_consents is append-only'); END;
+
+        CREATE TABLE IF NOT EXISTS marketing_segments (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          rules_json TEXT NOT NULL DEFAULT '{}',
+          created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS marketing_audit_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+          action TEXT NOT NULL,
+          target_type TEXT,
+          target_id TEXT,
+          details_json TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_marketing_audit_created
+          ON marketing_audit_log(created_at, id);
+        CREATE TRIGGER IF NOT EXISTS marketing_audit_log_no_update BEFORE UPDATE ON marketing_audit_log
+        BEGIN SELECT RAISE(ABORT, 'marketing_audit_log is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS marketing_audit_log_no_delete BEFORE DELETE ON marketing_audit_log
+        BEGIN SELECT RAISE(ABORT, 'marketing_audit_log is append-only'); END;
+      `);
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [

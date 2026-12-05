@@ -789,6 +789,39 @@ Router: `main/routes/customers.ts`. Full path: `/api/customers`.
 | `PUT` | `/:id` | `ROLE_ACCESS.ownerManagerCashier` + customer write limiter | path: `id`; body: `phone`, `first_name`, `last_name`, `name`, `birthday`, `email`, `address`, `notes`, `country_code` | `{ customer }`. Omitted fields are kept. `first_name`/`last_name` rejoin `name`; a changed `name` sent alone clears them. An empty `birthday` clears it. |
 | `GET` | `/:id/points` | `customers.view` + customer read limiter | path: `id` | Settles due point expiry and tier changes first, then returns `balance`, `tier`, `qualifyingCents`, override and grace dates, `tiers`, the last 100 `points_ledger` rows and the last 50 `member_tier_audit` rows. |
 
+### Marketing
+
+Router: `main/routes/marketing.ts`. Full path: `/api/marketing`. Every route except `/flags` answers
+`404` with code `marketing_disabled` unless both `marketing_center_enabled` and
+`marketing_membership_enabled` are `1`; both default to `0`. Validation failures return
+`{ error, code }`. Every write appends to the append-only `marketing_audit_log`.
+
+| Method | Path | Authorization | Parameters | Response |
+| --- | --- | --- | --- | --- |
+| `GET` | `/flags` | `marketing.view` | none | `{ center, membership, loyaltyMode }`. Answers while marketing is off. |
+| `PUT` | `/flags` | `marketing.settings.manage` | body: `center`, `membership` (booleans, each optional) | Saved flags. |
+| `GET` | `/members/:id` | `marketing.view` | path: `id` | `{ customer, stats, loyaltyMode, pointsBalance, walletBalance, consents }`; `stats` counts paid bills. `consents` lists every purpose with its latest status or `null`. |
+| `GET` | `/members/:id/timeline` | `marketing.view` | query: `?before`, `?limit` (1 to 100, default 50) | Events newest first from `bills`, `points_ledger`, `loyalty_ledger`, `member_tier_audit`, `customer_consents`, and `whatsapp_messages`: `{ kind, ref, at, label, amount, detail }`. |
+| `POST` | `/members/:id/points-adjust` | `marketing.settings.manage` | body: `points` (non-zero integer, at most 100000 either way), `reason` | `{ balance }`. Writes an `adjust` row. `409` `points_disabled` outside points mode, `409` `points_insufficient` below zero. |
+| `GET` | `/members/:id/consents` | `marketing.view` | path: `id` | Consent history, newest first. |
+| `POST` | `/members/:id/consents` | `marketing.consent.manage` | body: `purpose`, `status` (`granted` or `withdrawn`), `source` (default `staff`), `notice_version` | Current consent per purpose. Rows in `customer_consents` cannot be updated or deleted. |
+| `GET` | `/members/:id/export` | `marketing.member.export` | path: `id` | The customer row, consent history, both ledgers, tier history, bills, and WhatsApp messages. |
+| `POST` | `/members/:id/anonymize` | `marketing.member.export` | body: `confirm: true` | `{ ok }`. Clears name, names, email, phone, address, notes, birthday, and tags, sets `is_active = 0`, and withdraws granted consent. Bills and ledgers stay linked. |
+| `GET` | `/tiers` | `marketing.view` | none | `member_tiers` rows. |
+| `PUT` | `/tiers` | `marketing.manage` | body: `tiers` (1 to 10 of `code`, `name`, `min_qualifying_cents`, `multiplier`, `benefits`) | Saved tiers. The lowest tier starts at 0, thresholds differ, and multipliers do not fall. `409` `tier_in_use` when a removed code is still assigned. Customers with a tier are re-evaluated. |
+| `PUT` | `/loyalty-mode` | `marketing.settings.manage` | body: `mode` (`cashback` or `points`), `confirm: true` | `{ mode }`. Existing ledgers are untouched. |
+| `GET` | `/segments` | `marketing.view` | none | Saved segments with parsed `rules`. |
+| `POST` | `/segments/preview` | `marketing.view` | body: `rules` | `{ count, members }` for unsaved rules, up to 50 members. |
+| `POST` | `/segments` | `marketing.manage` | body: `name`, `rules` | Saved segment. |
+| `PUT` | `/segments/:id` | `marketing.manage` | body: `name`, `rules` | Saved segment. |
+| `DELETE` | `/segments/:id` | `marketing.manage` | path: `id` | `{ ok }`. |
+| `GET` | `/segments/:id/preview` | `marketing.view` | path: `id` | `{ count, members }`. |
+
+Segment `rules` are all optional and combine with AND over active customers: `tiers` (effective
+tier codes), `lastVisitWithinDays`, `lastVisitOlderThanDays` (has visited, not within the window),
+`minVisits`, `minTotalSpent` (major currency units over paid bills), `birthdayMonth` (1 to 12), and
+`consentPurpose` (latest consent for that purpose is `granted`). Unknown keys are refused.
+
 ### Staff and users
 
 Router: `main/routes/staff.ts`. Full path: `/api/staff`, also mounted at `/api/users`.
