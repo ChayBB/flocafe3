@@ -533,6 +533,65 @@ export function PrintersSettingsTab({
     }
   };
 
+  const editingPrinter = editingPrinterId
+    ? hwPrinters.find((printer) => printer.id === editingPrinterId)
+    : undefined;
+
+  const printerSummary = (p: HwPrinter, editing: boolean) => (
+    <>
+      <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-muted shrink-0">
+        {p.connection_type === 'network' ? (
+          <Wifi size={18} className="text-muted-foreground" />
+        ) : p.connection_type === 'webusb' ? (
+          <Usb size={18} className="text-orange-500" />
+        ) : (
+          <Usb size={18} className="text-muted-foreground" />
+        )}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-foreground text-sm">{p.name}</span>
+          {p.is_default === 1 && (
+            <span className="text-[10px] bg-brand/10 text-brand px-2 py-0.5 rounded-full font-medium">
+              {t('defaultPrinter')}
+            </span>
+          )}
+          {editing && (
+            <span className="text-[10px] bg-brand text-white px-2 py-0.5 rounded-full font-medium">
+              {t('editingPrinterBadge')}
+            </span>
+          )}
+          {canManagePrinters && (
+            <PrinterStatusBadge
+              printerId={p.id}
+              connectionType={p.connection_type}
+              enabled={isActive}
+              refreshKey={statusVersion}
+            />
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          {p.connection_type === 'network' ? (
+            <Ltr>
+              {p.ip_address}:{p.port}
+            </Ltr>
+          ) : p.connection_type === 'usb' ? (
+            p.device_name && p.device_name !== p.name ? (
+              `${t('connectionUsb')} · ${p.device_name}`
+            ) : (
+              t('connectionUsb')
+            )
+          ) : (
+            t('browserWebusb')
+          )}
+          {' · '}
+          {printWidthLabel(p.paper_width)}
+          {p.profile_name ? ` · ${p.profile_name}` : ''}
+        </p>
+      </div>
+    </>
+  );
+
   return (
     <SettingsTabShell maxWidth="wide">
       <div className="space-y-6">
@@ -744,55 +803,16 @@ export function PrintersSettingsTab({
             {hwPrinters.map((p) => (
               <div
                 key={p.id}
+                data-editing={showPrinterForm && editingPrinterId === p.id ? 'true' : undefined}
                 className={`flex items-center gap-3 rounded-xl border p-4 ${
-                  p.is_default ? 'border-brand bg-brand/5' : 'border-border'
+                  showPrinterForm && editingPrinterId === p.id
+                    ? 'border-brand ring-2 ring-brand/40 bg-brand/5'
+                    : p.is_default
+                      ? 'border-brand bg-brand/5'
+                      : 'border-border'
                 }`}
               >
-                <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-muted shrink-0">
-                  {p.connection_type === 'network' ? (
-                    <Wifi size={18} className="text-muted-foreground" />
-                  ) : p.connection_type === 'webusb' ? (
-                    <Usb size={18} className="text-orange-500" />
-                  ) : (
-                    <Usb size={18} className="text-muted-foreground" />
-                  )}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-foreground text-sm">{p.name}</span>
-                    {p.is_default === 1 && (
-                      <span className="text-[10px] bg-brand/10 text-brand px-2 py-0.5 rounded-full font-medium">
-                        {t('defaultPrinter')}
-                      </span>
-                    )}
-                    {canManagePrinters && (
-                      <PrinterStatusBadge
-                        printerId={p.id}
-                        connectionType={p.connection_type}
-                        enabled={isActive}
-                        refreshKey={statusVersion}
-                      />
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {p.connection_type === 'network' ? (
-                      <Ltr>
-                        {p.ip_address}:{p.port}
-                      </Ltr>
-                    ) : p.connection_type === 'usb' ? (
-                      p.device_name && p.device_name !== p.name ? (
-                        `${t('connectionUsb')} · ${p.device_name}`
-                      ) : (
-                        t('connectionUsb')
-                      )
-                    ) : (
-                      t('browserWebusb')
-                    )}
-                    {' · '}
-                    {printWidthLabel(p.paper_width)}
-                    {p.profile_name ? ` · ${p.profile_name}` : ''}
-                  </p>
-                </div>
+                {printerSummary(p, showPrinterForm && editingPrinterId === p.id)}
                 {canManagePrinters && (
                   <div className="flex items-center gap-1 shrink-0">
                     <button
@@ -838,6 +858,14 @@ export function PrintersSettingsTab({
               <h3 className="font-semibold text-foreground text-sm mb-4">
                 {editingPrinterId ? t('editPrinter') : t('addPrinter')}
               </h3>
+              {editingPrinter && (
+                <div
+                  data-testid="editing-printer-card"
+                  className="mb-4 flex items-center gap-3 rounded-xl border border-brand bg-brand/5 p-4 ring-2 ring-brand/40"
+                >
+                  {printerSummary(editingPrinter, true)}
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs text-muted-foreground mb-1">

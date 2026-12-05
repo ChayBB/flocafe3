@@ -4014,7 +4014,8 @@
     "kotLayoutSample_addOn": "Add-on order",
     "kotLayoutSample_reprint": "Reprint",
     "kotLayoutCompare": "Compare paper",
-    "kotLayoutCompareRow": "{preset}: about {length} mm"
+    "kotLayoutCompareRow": "{preset}: about {length} mm",
+    "editingPrinterBadge": "Editing"
   },
   "setup": {
     "alreadyCompleted": "Setup has already been completed on this install. Redirecting to login…",

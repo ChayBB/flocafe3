@@ -4014,7 +4014,8 @@
     "kotLayoutSample_addOn": "สั่งเพิ่ม",
     "kotLayoutSample_reprint": "พิมพ์ซ้ำ",
     "kotLayoutCompare": "เทียบความยาวกระดาษ",
-    "kotLayoutCompareRow": "{preset}: ประมาณ {length} มม."
+    "kotLayoutCompareRow": "{preset}: ประมาณ {length} มม.",
+    "editingPrinterBadge": "กำลังแก้ไข"
   },
   "setup": {
     "alreadyCompleted": "ตั้งค่าการติดตั้งนี้เสร็จสมบูรณ์แล้ว กำลังกลับไปหน้าเข้าสู่ระบบ…",
