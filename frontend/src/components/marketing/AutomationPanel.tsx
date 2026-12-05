@@ -56,7 +56,7 @@ const emptyDraft = (trigger: AutomationTrigger = 'birthday'): Draft => ({
   message: '',
 });
 
-const TRIGGER_KEYS: Record<AutomationTrigger, string> = {
+export const TRIGGER_KEYS: Record<AutomationTrigger, string> = {
   birthday: 'triggerBirthday',
   winback: 'triggerWinback',
   tier_promoted: 'triggerTierPromoted',

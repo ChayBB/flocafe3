@@ -796,14 +796,15 @@ Router: `main/routes/marketing.ts`. Full path: `/api/marketing`. Every route exc
 segment routes also need `marketing_membership_enabled`; campaign routes need membership and
 `marketing_campaigns_enabled`; `/social-posts` routes need `marketing_facebook_enabled`;
 `/calendar` routes need `marketing_calendar_enabled`; automation routes need membership,
-`marketing_campaigns_enabled`, and `marketing_automation_enabled`;
-`/campaign-settings` opens when campaigns or Facebook posts are open. Every flag defaults to `0`. Validation failures return
+`marketing_campaigns_enabled`, and `marketing_automation_enabled`; `/analytics` routes need
+membership and `marketing_analytics_enabled`;
+`/campaign-settings` opens when campaigns or Facebook posts are open. Every flag defaults to `0`; `marketing_analytics_enabled` has no seeded row and reads as `0` until saved. Validation failures return
 `{ error, code }`. Every write appends to the append-only `marketing_audit_log`.
 
 | Method | Path | Authorization | Parameters | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/flags` | `marketing.view` | none | `{ center, membership, campaigns, facebook, calendar, automation, loyaltyMode }`. Answers while marketing is off. |
-| `PUT` | `/flags` | `marketing.settings.manage` | body: `center`, `membership`, `campaigns`, `facebook`, `calendar`, `automation` (booleans, each optional) | Saved flags. |
+| `GET` | `/flags` | `marketing.view` | none | `{ center, membership, campaigns, facebook, calendar, automation, analytics, loyaltyMode }`. Answers while marketing is off. |
+| `PUT` | `/flags` | `marketing.settings.manage` | body: `center`, `membership`, `campaigns`, `facebook`, `calendar`, `automation`, `analytics` (booleans, each optional) | Saved flags. |
 | `GET` | `/members/:id` | `marketing.view` | path: `id` | `{ customer, stats, loyaltyMode, pointsBalance, walletBalance, consents }`; `stats` counts paid bills. `consents` lists every purpose with its latest status or `null`. |
 | `GET` | `/members/:id/timeline` | `marketing.view` | query: `?before`, `?limit` (1 to 100, default 50) | Events newest first from `bills`, `points_ledger`, `loyalty_ledger`, `member_tier_audit`, `customer_consents`, and `whatsapp_messages`: `{ kind, ref, at, label, amount, detail }`. |
 | `POST` | `/members/:id/points-adjust` | `marketing.settings.manage` | body: `points` (non-zero integer, at most 100000 either way), `reason` | `{ balance }`. Writes an `adjust` row. `409` `points_disabled` outside points mode, `409` `points_insufficient` below zero. |
@@ -852,6 +853,8 @@ segment routes also need `marketing_membership_enabled`; campaign routes need me
 | `GET` | `/automation-rules/:id/preview` | `marketing.campaigns.manage` | path: `id` | `{ matched, alreadyHandled, eligible, skipped, samples, sendMode, quietHours }` for today, without writing. |
 | `GET` | `/automation-rules/:id/runs` | `marketing.view` | path: `id` | The last 200 runs: `period_key`, `status` (`pending`, `dry_run`, `sent`, `skipped`, `failed`), `skip_reason`, rendered `body`. |
 | `POST` | `/automation/run` | `marketing.campaigns.send` | body: `confirm: true` | `{ status, rules, dryRun, sent, skipped, failed }`; `status` is `done`, `quiet_hours`, or `live_unavailable`. |
+| `GET` | `/analytics/members` | `marketing.view` | query: `from`, `to` (store-local `YYYY-MM-DD`, at most 400 days apart) | `{ from, to, members: { active, joined }, repeat: { customers, repeatCustomers, rate, bills, revenue }, tierMix, points: { mode, outstanding, value }, rfm }`. `range_invalid`. |
+| `GET` | `/analytics/attribution` | `marketing.view` | query: `from`, `to`, `window` (1 to 90 days, default 7) | `{ from, to, windowDays, campaigns, automations }`; each row has `messaged`, `returned`, `redeemed`, `bills`, `revenue`, and automation rows a `dryRun` flag. `range_invalid`, `window_invalid`. |
 
 Segment `rules` are all optional and combine with AND over active customers: `tiers` (effective
 tier codes), `lastVisitWithinDays`, `lastVisitOlderThanDays` (has visited, not within the window),
@@ -880,6 +883,17 @@ frequency-cap rules; the cap counts campaign and automation sends together. A sw
 (birthday year, last-visit date, tier audit row, first expiry date, or festival start), so a
 second sweep or a restart never sends twice. WhatsApp automation is a separate module and keeps
 its own rules.
+
+Analytics is read-only and writes no audit row. It counts paid bills with a customer, timed by
+`paid_at` (falling back to `created_at`), over store-local days. Repeat rate is the
+share of visiting members with two or more bills in the range. Points liability sums
+`points_ledger` for active members and values it at the current redeem rate in points mode. RFM
+bands use days from the last paid visit to the range end and visits inside the range: within 30
+days, `champion` (4 or more visits) or `recent`; within 90 days, `loyal` (4 or more) or `at_risk`;
+older, `lapsed`; no paid visit, `no_visits`. Attribution covers campaigns sent in the range (up to
+200) and automation rules with runs in the range; a member counts as returned after a paid bill,
+and as redeemed after a `redeem` ledger row, within `window` days after their message. Dry-run
+messages are counted; nothing was delivered, so they serve as a baseline.
 
 ### Staff and users
 

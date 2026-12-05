@@ -7,6 +7,7 @@ export const MARKETING_FLAG_SETTINGS = {
   facebook: 'marketing_facebook_enabled',
   calendar: 'marketing_calendar_enabled',
   automation: 'marketing_automation_enabled',
+  analytics: 'marketing_analytics_enabled',
 } as const;
 
 export type MarketingModule = Exclude<keyof typeof MARKETING_FLAG_SETTINGS, 'center'>;
@@ -18,6 +19,7 @@ export interface MarketingFlags {
   facebook: boolean;
   calendar: boolean;
   automation: boolean;
+  analytics: boolean;
 }
 
 /** `live` exists in the schema but has no provider; the backend refuses it. */
@@ -323,3 +325,6 @@ export interface AutomationRule {
 }
 
 export type AutomationRunStatus = 'pending' | 'dry_run' | 'sent' | 'skipped' | 'failed';
+
+export const RFM_BANDS = ['champion', 'loyal', 'recent', 'at_risk', 'lapsed', 'no_visits'] as const;
+export type RfmBand = (typeof RFM_BANDS)[number];

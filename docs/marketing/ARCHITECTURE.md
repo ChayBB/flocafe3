@@ -4,8 +4,8 @@
 
 The Marketing and Membership Center adds member management on top of the existing customer,
 loyalty, and promotion modules described in [Existing system](EXISTING_SYSTEM_AUDIT.md). The
-membership, SMS campaign, Facebook post, festival calendar, and automation modules are built.
-Analytics is a proposal in [the plan](IMPLEMENTATION_PLAN.md).
+membership, SMS campaign, Facebook post, festival calendar, automation, and analytics modules are
+built.
 
 ## Boundaries
 
@@ -14,13 +14,14 @@ Analytics is a proposal in [the plan](IMPLEMENTATION_PLAN.md).
 - **Loyalty and promotions stay where they are.** Points, tiers, and promotion evaluation remain in
   `main/lib/loyalty-points.ts`, `main/lib/promotion-engine.ts`, and `main/services/promotions.ts`.
   Settlement keeps calling them. Marketing adds management routes and screens on top.
-- **Switched off by default.** Every marketing flag seeds as `0`. While
+- **Switched off by default.** Every marketing flag defaults to `0`. While
   `marketing_center_enabled` is off, every `/api/marketing` route except `/flags` answers `404`
   with code `marketing_disabled`, and the sidebar hides the Marketing entry. Member, tier, and
   segment routes also need `marketing_membership_enabled`; campaign routes need membership and
   `marketing_campaigns_enabled`; Facebook post routes need only `marketing_facebook_enabled`, and
   calendar routes need only `marketing_calendar_enabled`; automation routes need membership,
-  campaigns, and `marketing_automation_enabled`.
+  campaigns, and `marketing_automation_enabled`; analytics routes need membership and
+  `marketing_analytics_enabled`.
 - **Backend decides.** Consent, tier validation, segment rules, and permissions are evaluated in
   Express. See
   [Backend-authoritative security and tax](../decisions/0002-backend-authoritative-security-and-tax.md).
@@ -75,7 +76,8 @@ flowchart LR
 | `main/services/marketing/providers/facebook.ts` | `SocialProvider` interface and the in-memory mock publisher |
 | `main/services/marketing/calendar.ts` | Festival occurrences for a date range, missing lunar years, owner events, and per-year lunar dates |
 | `main/services/marketing/automation.ts` | Automation rules, trigger matching, preview, the claimed-run send, and the 15-minute sweep started by `main/server.ts` |
-| `frontend/src/components/marketing/` | `MarketingCenter`, `MemberPanel`, `TiersEditor`, `SegmentsPanel`, `CampaignsPanel`, `SocialPanel`, `CalendarPanel`, `AutomationPanel` |
+| `main/services/marketing/analytics.ts` | Read-only member analytics (repeat rate, tier mix, points liability, RFM bands) and campaign and automation attribution over a bounded store-local range |
+| `frontend/src/components/marketing/` | `MarketingCenter`, `MemberPanel`, `TiersEditor`, `SegmentsPanel`, `CampaignsPanel`, `SocialPanel`, `CalendarPanel`, `AutomationPanel`, `AnalyticsPanel` |
 | `frontend/src/app/(dashboard)/marketing/page.tsx` | The `/marketing` screen |
 
 The endpoint contract is in [API reference](../reference/api.md#marketing).

@@ -10,6 +10,7 @@ import type {
   ConsentPurpose,
   ConsentState,
   MarketingFlags,
+  RfmBand,
   SegmentRules,
   SocialPostStatus,
   TierInput,
@@ -164,6 +165,48 @@ export interface SocialPost {
   published_at: string | null;
 }
 
+export interface MemberAnalytics {
+  from: string;
+  to: string;
+  members: { active: number; joined: number };
+  repeat: {
+    customers: number;
+    repeatCustomers: number;
+    rate: number | null;
+    bills: number;
+    revenue: number;
+  };
+  tierMix: { code: string | null; name: string | null; members: number }[];
+  points: { mode: 'cashback' | 'points'; outstanding: number; value: number | null };
+  rfm: { band: RfmBand; members: number; revenue: number }[];
+}
+
+export interface AttributionResult {
+  messaged: number;
+  returned: number;
+  redeemed: number;
+  bills: number;
+  revenue: number;
+}
+
+export interface Attribution {
+  from: string;
+  to: string;
+  windowDays: number;
+  campaigns: (AttributionResult & {
+    id: string;
+    name: string;
+    sendMode: string | null;
+    at: string;
+  })[];
+  automations: (AttributionResult & {
+    id: string;
+    name: string;
+    trigger: AutomationTrigger;
+    dryRun: boolean;
+  })[];
+}
+
 export function marketingErrorCode(error: unknown): string | null {
   return (error as { response?: { data?: { code?: string } } })?.response?.data?.code ?? null;
 }
@@ -294,6 +337,14 @@ export const marketingApi = {
   runAutomations: () =>
     api
       .post<AutomationRunSummary>('/marketing/automation/run', { confirm: true })
+      .then((r) => r.data),
+  memberAnalytics: (from: string, to: string) =>
+    api
+      .get<MemberAnalytics>('/marketing/analytics/members', { params: { from, to } })
+      .then((r) => r.data),
+  attribution: (from: string, to: string, window: number) =>
+    api
+      .get<Attribution>('/marketing/analytics/attribution', { params: { from, to, window } })
       .then((r) => r.data),
   setLunarDate: (festivalKey: string, year: number, date: string | null) =>
     api

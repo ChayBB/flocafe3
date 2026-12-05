@@ -15,15 +15,16 @@ structure is in [Architecture](ARCHITECTURE.md); the capability matrix is
 | 3 | Facebook posts: drafts, schedule, publish, retry, due-post sweep, `dry_run` and `mock` publishing | `marketing_facebook_enabled` | v167 | `test:marketing-social`, `test:migration-v167-marketing-social-posts` |
 | 4 | Festival calendar: bundled Thai festivals, owner dates, per-year lunar dates, missing-date list, Buddhist Era display | `marketing_calendar_enabled` | v168 | `test:marketing-calendar`, `test:migration-v168-marketing-calendar-events` |
 | 5 | Automation: birthday, win-back, tier promotion, points expiry, and festival SMS rules, preview, run now, 15-minute sweep, one run per rule, customer, and period | `marketing_automation_enabled` (needs membership and campaigns) | v169 | `test:marketing-automation`, `test:migration-v169-marketing-automation` |
+| 6 | Analytics: repeat rate, joins, tier mix, points liability, RFM bands, campaign and automation attribution | `marketing_analytics_enabled` (needs membership) | none | `test:marketing-analytics` |
 
-All ten suites run in `test:standard:5`.
+All eleven suites run in `test:standard:5`.
 
 ## Test evidence
 
 Focused checks run on the current tree, all passing:
 
 - `test:marketing-membership`, `test:marketing-campaigns`, `test:marketing-social`,
-  `test:marketing-calendar`, `test:marketing-automation`
+  `test:marketing-calendar`, `test:marketing-automation`, `test:marketing-analytics`
 - `test:migration-v165-marketing-membership`, `test:migration-v166-marketing-campaigns`,
   `test:migration-v167-marketing-social-posts`, `test:migration-v168-marketing-calendar-events`,
   `test:migration-v169-marketing-automation`
@@ -48,6 +49,9 @@ databases, never the shop database:
 - Automation: tab opens once campaigns and automation are on; a festival rule for Father's Day
   saved and previewed (one member matched, skipped for missing SMS consent); switched on and run
   now in dry run; the run list showed the skip.
+- Analytics: tab opens once membership and analytics are on; the default 30-day range loaded
+  member counts, tier mix, cashback liability note, RFM bands, and empty campaign and automation
+  results; layout checked at desktop and 375 px widths.
 
 No real SMS or Facebook post was sent. No production deployment was made.
 
@@ -64,7 +68,11 @@ No real SMS or Facebook post was sent. No production deployment was made.
 - Automation `{points}` shows the whole points balance, not only the points about to expire.
 - A skip is recorded once per occasion: a member who grants SMS consent after being skipped for
   this year's birthday is greeted from the next occasion.
-- The automation screen was checked in English only; Thai strings passed `i18n:check`.
+- The automation and analytics screens were checked in English only; Thai strings passed
+  `i18n:check`.
+- Attribution shows correlation: a member who came back after a message may have come anyway.
+- The analytics default range uses the browser date, which can differ from the store date near
+  midnight when the two timezones differ.
 - The marketing screens were checked through `next dev`, not the desktop static export; the shop
   app shows them only after a frontend build and an app restart, both pending owner approval.
 
@@ -73,7 +81,7 @@ No real SMS or Facebook post was sent. No production deployment was made.
 1. Owner review of the automation module in the shop app after an approved backend and frontend
    build; the backend build runs migration v169 on the shop database (with the automatic
    pre-migration backup).
-2. Phase 6, analytics: campaign and automation attribution, repeat rate, tier mix, points
-   liability, and RFM bands as read-only reports.
+2. Phase 7, production readiness: QA report, deployment and rollback procedure, PDPA notice, and
+   a security review of secrets and outbound hosts.
 3. Real SMS provider and Graph API publisher only after owner approval, with owner-supplied
    credentials stored through `writeProtectedSetting` and the outbound allowlist extended per host.

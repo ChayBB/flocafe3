@@ -34,6 +34,7 @@ approved. Baseline: [Existing system](EXISTING_SYSTEM_AUDIT.md). Gaps:
 | `marketing_frequency_cap_days` | `7` | Days between campaign messages to one customer (exists) |
 | `marketing_facebook_enabled` | `0` | Phase 3 Facebook posts (exists) |
 | `marketing_automation_enabled` | `0` | Phase 5 sweep |
+| `marketing_analytics_enabled` | `0` (no seeded row) | Phase 6 reports |
 
 A module flag has effect only when `marketing_center_enabled` is `1`.
 
@@ -105,10 +106,11 @@ rules; marketing automation sends SMS only, so the two never own the same channe
 
 ## Phase 6: Analytics
 
-Scope: campaign attribution (redemptions and visits within a window after send), member repeat
-rate, tier mix, points liability, RFM bands. Read-only queries over existing tables.
-
-Risks: report queries on the live database. Mitigation: bounded date ranges and existing indexes.
+Built behind `marketing_analytics_enabled` (with the center and membership flags): member repeat
+rate, joins, tier mix, points liability, RFM bands, and attribution of campaign and automation
+messages to paid bills and redemptions within a 1 to 90 day window. Queries are read-only over
+existing tables, limited to store-local ranges of up to 400 days and 200 rows per list. No
+migration: the flag reads as off until saved. Covered by `npm run test:marketing-analytics`.
 
 ## Phase 7: Production readiness
 

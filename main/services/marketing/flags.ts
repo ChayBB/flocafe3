@@ -27,18 +27,21 @@ export function readMarketingFlags(db: Database.Database): MarketingFlags {
     facebook: isOn(readSetting(db, MARKETING_FLAG_SETTINGS.facebook)),
     calendar: isOn(readSetting(db, MARKETING_FLAG_SETTINGS.calendar)),
     automation: isOn(readSetting(db, MARKETING_FLAG_SETTINGS.automation)),
+    analytics: isOn(readSetting(db, MARKETING_FLAG_SETTINGS.analytics)),
   };
 }
 
 /**
  * Campaigns build on membership segments and consent, so they need membership switched on too.
- * Automation sends through the campaign path, so it needs campaigns as well.
+ * Automation sends through the campaign path, so it needs campaigns as well. Analytics reports on
+ * members, so it needs membership.
  */
 export function marketingModuleEnabled(db: Database.Database, module: MarketingModule): boolean {
   const flags = readMarketingFlags(db);
   if (!flags.center || !flags[module]) return false;
   if (module === 'campaigns') return flags.membership;
   if (module === 'automation') return flags.membership && flags.campaigns;
+  if (module === 'analytics') return flags.membership;
   return true;
 }
 

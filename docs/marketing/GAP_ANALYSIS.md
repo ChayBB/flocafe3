@@ -60,8 +60,8 @@ see [Architecture](ARCHITECTURE.md).
 | --- | --- | --- |
 | Thai festival calendar | Built: fixed dates bundled, lunar dates entered by the owner per year | Use as a trigger in the automation engine |
 | Automation triggers | Built for SMS: birthday, win-back, tier promotion, points expiry, festival, keyed per rule, customer, and period | WhatsApp automation stays separate |
-| Campaign attribution | Absent | New report joining campaign recipients to bills and redemptions |
-| Member analytics (repeat rate, tier mix, RFM) | Absent | New report on existing bills and ledgers |
+| Campaign attribution | Built: campaign and automation messages joined to paid bills and redemptions within a 1 to 90 day window | Correlation only; no control group |
+| Member analytics (repeat rate, tier mix, RFM) | Built: read-only report on paid bills, tiers, and the points ledger over a range of up to 400 days | None |
 
 ## Platform
 

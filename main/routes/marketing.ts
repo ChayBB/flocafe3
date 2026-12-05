@@ -37,6 +37,7 @@ import {
   saveRule,
   setRuleEnabled,
 } from '../services/marketing/automation';
+import { attribution, memberAnalytics } from '../services/marketing/analytics';
 import { consentHistory, MarketingError, recordConsent } from '../services/marketing/consent';
 import {
   deletePost,
@@ -744,6 +745,30 @@ router.post(
       res.status(500).json({ error: 'Failed to run automations' });
     }
   },
+);
+
+const analytics = requireMarketingModule('analytics', getDatabase);
+
+router.get('/analytics/members', analytics, requirePermission('marketing.view'), (req, res) =>
+  handle(
+    res,
+    () => memberAnalytics(getDatabase(), req.query.from, req.query.to),
+    'Failed to load member analytics',
+  ),
+);
+
+router.get('/analytics/attribution', analytics, requirePermission('marketing.view'), (req, res) =>
+  handle(
+    res,
+    () =>
+      attribution(
+        getDatabase(),
+        req.query.from,
+        req.query.to,
+        req.query.window === undefined ? undefined : req.query.window,
+      ),
+    'Failed to load campaign results',
+  ),
 );
 
 export { router as marketingRoutes };
