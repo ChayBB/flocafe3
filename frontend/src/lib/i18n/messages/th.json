@@ -3421,6 +3421,7 @@
     "qcTableQrConfirmCloseAll": "รีเซ็ตเซสชันลูกค้าทุกโต๊ะหรือไม่? โต๊ะที่ใช้งานจะกลับมารับออเดอร์อัตโนมัติหลัง POS ซิงก์",
     "qcTableQrBatchResult": "ดำเนินการสำเร็จ {success} จาก {total} โต๊ะ",
     "qcTableQrPrintAll": "พิมพ์ QR ทั้งหมด (A4)",
+    "qcTableQrDownloadA4": "ดาวน์โหลดไฟล์ QR ทุกโต๊ะ (PDF A4)",
     "qcTableQrOpen": "สร้างและแสดง QR Cloud",
     "qcTableQrClose": "รีเซ็ตเซสชันลูกค้าของโต๊ะนี้",
     "qcTableQrClosed": "รีเซ็ตเซสชันลูกค้าแล้ว โต๊ะที่ใช้งานจะรับออเดอร์อัตโนมัติหลัง POS ซิงก์",

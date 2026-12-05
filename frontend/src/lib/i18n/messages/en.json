@@ -3421,6 +3421,7 @@
     "qcTableQrConfirmCloseAll": "Reset guest sessions for all tables? Active tables resume ordering automatically after POS synchronization.",
     "qcTableQrBatchResult": "Completed for {success} of {total} tables.",
     "qcTableQrPrintAll": "Print all QR codes (A4)",
+    "qcTableQrDownloadA4": "Download all table QR codes (A4 PDF)",
     "qcTableQrOpen": "Create and show Cloud QR",
     "qcTableQrClose": "Reset this table’s guest sessions",
     "qcTableQrClosed": "Guest sessions reset. Active tables resume ordering automatically after POS synchronization.",

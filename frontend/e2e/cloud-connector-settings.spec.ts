@@ -190,6 +190,64 @@ test('OrderFlow keeps one table sticker panel across connector status refreshes'
   );
 });
 
+test('all table QR codes download as one white A4 PDF', async ({ page }) => {
+  await page.goto(`${E2E_BASE_URL}/auth/login`);
+  await page.getByLabel('Email').fill('owner@flo.local');
+  await page.getByLabel('Password').fill(E2E_PASSWORD);
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await page.waitForURL((url) => !url.pathname.includes('/auth/login'));
+  await setLanguage(page, 'en');
+  const baseline = await page.request.get(connectorApi, {
+    headers: { Authorization: `Bearer ${getE2eToken()}` },
+  });
+  const { config, status } = await baseline.json();
+  await page.route(connectorApi, (route) =>
+    route.fulfill({ json: { config: { ...config, enabled: true, mode: 'integrated' }, status } }),
+  );
+  const dataUrl =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
+  const tables = Array.from({ length: 13 }, (_, index) => ({
+    id: `fixture-${index + 1}`,
+    number: String(index + 1),
+  }));
+  await page.route(`${connectorApi}/table-qr`, (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { tables } });
+    expect(route.request().postDataJSON()).toEqual({
+      action: 'open',
+      all_tables: true,
+      confirmed: true,
+    });
+    return route.fulfill({
+      json: {
+        tables: tables.map((table) => ({
+          ...table,
+          data_url: dataUrl,
+          expires_at: '2030-01-01T00:00:00Z',
+        })),
+      },
+    });
+  });
+  await page.goto(`${E2E_BASE_URL}/settings?tab=orderflow`);
+  await page.getByRole('button', { name: 'Load POS tables' }).click();
+  await page.getByLabel('POS table', { exact: true }).selectOption({ label: 'Select all tables' });
+  await page.getByRole('button', { name: 'Create QR for all active tables' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Create QR for all active tables' })
+    .click();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download all table QR codes (A4 PDF)' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('cloud-table-qr-A4.pdf');
+  const pdf = (await readFile(await download.path())).toString('latin1');
+  expect(pdf.startsWith('%PDF-1.4')).toBe(true);
+  expect(pdf).toContain('/Count 2');
+  expect(pdf.match(/\/MediaBox \[0 0 595.28 841.89\]/g)).toHaveLength(2);
+  expect(pdf.match(/\/Width 2480 \/Height 3508/g)).toHaveLength(2);
+  const xref = Number(pdf.match(/startxref\n(\d+)/)![1]);
+  expect(pdf.slice(xref, xref + 4)).toBe('xref');
+});
+
 test('Cloud Inbox requires a table and explicit staff confirmation', async ({ page }) => {
   await page.goto(`${E2E_BASE_URL}/auth/login`);
   await page.getByLabel('Email').fill('owner@flo.local');
