@@ -116,6 +116,8 @@ export const PERMISSION_LABEL_KEYS = {
   'marketing.manage': 'marketingManage',
   'marketing.consent.manage': 'marketingConsent',
   'marketing.settings.manage': 'marketingSettings',
+  'marketing.campaigns.manage': 'marketingCampaigns',
+  'marketing.campaigns.send': 'marketingCampaignSend',
   'marketing.member.export': 'marketingMemberExport',
 
   'catalog.view': 'catalogManagement',

@@ -793,13 +793,14 @@ Router: `main/routes/customers.ts`. Full path: `/api/customers`.
 
 Router: `main/routes/marketing.ts`. Full path: `/api/marketing`. Every route except `/flags` answers
 `404` with code `marketing_disabled` unless both `marketing_center_enabled` and
-`marketing_membership_enabled` are `1`; both default to `0`. Validation failures return
+`marketing_membership_enabled` are `1`; both default to `0`. Campaign routes also need
+`marketing_campaigns_enabled` set to `1` (default `0`). Validation failures return
 `{ error, code }`. Every write appends to the append-only `marketing_audit_log`.
 
 | Method | Path | Authorization | Parameters | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/flags` | `marketing.view` | none | `{ center, membership, loyaltyMode }`. Answers while marketing is off. |
-| `PUT` | `/flags` | `marketing.settings.manage` | body: `center`, `membership` (booleans, each optional) | Saved flags. |
+| `GET` | `/flags` | `marketing.view` | none | `{ center, membership, campaigns, loyaltyMode }`. Answers while marketing is off. |
+| `PUT` | `/flags` | `marketing.settings.manage` | body: `center`, `membership`, `campaigns` (booleans, each optional) | Saved flags. |
 | `GET` | `/members/:id` | `marketing.view` | path: `id` | `{ customer, stats, loyaltyMode, pointsBalance, walletBalance, consents }`; `stats` counts paid bills. `consents` lists every purpose with its latest status or `null`. |
 | `GET` | `/members/:id/timeline` | `marketing.view` | query: `?before`, `?limit` (1 to 100, default 50) | Events newest first from `bills`, `points_ledger`, `loyalty_ledger`, `member_tier_audit`, `customer_consents`, and `whatsapp_messages`: `{ kind, ref, at, label, amount, detail }`. |
 | `POST` | `/members/:id/points-adjust` | `marketing.settings.manage` | body: `points` (non-zero integer, at most 100000 either way), `reason` | `{ balance }`. Writes an `adjust` row. `409` `points_disabled` outside points mode, `409` `points_insufficient` below zero. |
@@ -816,11 +817,27 @@ Router: `main/routes/marketing.ts`. Full path: `/api/marketing`. Every route exc
 | `PUT` | `/segments/:id` | `marketing.manage` | body: `name`, `rules` | Saved segment. |
 | `DELETE` | `/segments/:id` | `marketing.manage` | path: `id` | `{ ok }`. |
 | `GET` | `/segments/:id/preview` | `marketing.view` | path: `id` | `{ count, members }`. |
+| `GET` | `/campaign-settings` | `marketing.view` | none | `{ sendMode, quietHoursStart, quietHoursEnd, frequencyCapDays }`. |
+| `PUT` | `/campaign-settings` | `marketing.settings.manage` | body: `sendMode` (`dry_run` or `mock`), `quietHoursStart`, `quietHoursEnd` (`HH:MM`), `frequencyCapDays` (0 to 90), each optional | Saved settings. `live` answers `live_unavailable`. |
+| `GET` | `/campaigns` | `marketing.view` | none | Campaigns, newest first. |
+| `GET` | `/campaigns/:id` | `marketing.view` | path: `id` | The campaign. |
+| `GET` | `/campaigns/:id/recipients` | `marketing.view` | path: `id` | One row per planned recipient: `status` (`dry_run`, `sent`, `skipped`, `failed`), `skip_reason`, rendered `body`. |
+| `POST` | `/campaigns` | `marketing.campaigns.manage` | body: `name` (up to 80), `segment_id`, `message` (up to 480) | Saved draft. |
+| `PUT` | `/campaigns/:id` | `marketing.campaigns.manage` | body: `name`, `segment_id`, `message` | Saved draft. `409` `campaign_not_draft` after sending. |
+| `DELETE` | `/campaigns/:id` | `marketing.campaigns.manage` | path: `id` | `{ ok }`. Drafts only. |
+| `POST` | `/campaigns/:id/preview` | `marketing.campaigns.manage` | path: `id` | `{ matched, eligible, skipped, samples, sms, sendMode, quietHours }`. |
+| `POST` | `/campaigns/:id/send` | `marketing.campaigns.send` | body: `confirm: true` | The finished campaign with counts. `409` `quiet_hours` inside quiet hours, `live_unavailable` for live mode, `campaign_not_draft` when already sent. |
 
 Segment `rules` are all optional and combine with AND over active customers: `tiers` (effective
 tier codes), `lastVisitWithinDays`, `lastVisitOlderThanDays` (has visited, not within the window),
 `minVisits`, `minTotalSpent` (major currency units over paid bills), `birthdayMonth` (1 to 12), and
 `consentPurpose` (latest consent for that purpose is `granted`). Unknown keys are refused.
+
+A campaign targets one saved segment over SMS. Members without a phone, without granted
+`marketing_sms` consent, or sent another campaign within `frequencyCapDays` are recorded as
+skipped. Messages render `{name}`, `{first_name}`, `{tier}`, `{points}`, and `{store_name}`.
+`dry_run` records recipients without calling a provider; `mock` hands each message to the
+in-process mock in `main/services/marketing/providers/sms.ts`. No live SMS provider exists.
 
 ### Staff and users
 

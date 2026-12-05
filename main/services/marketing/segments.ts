@@ -96,6 +96,32 @@ const STATS_JOIN = `
     GROUP BY customer_id
   ) s ON s.customer_id = c.id`;
 
+export interface SegmentMember {
+  id: string;
+  name: string;
+  first_name: string | null;
+  phone: string | null;
+  tier_code: string | null;
+}
+
+/** Every member the rules match, for building a campaign audience. */
+export function segmentMembers(
+  db: Database.Database,
+  rules: SegmentRules,
+  at: string,
+): SegmentMember[] {
+  const { where, params } = segmentQuery(rules, at);
+  return db
+    .prepare(
+      `SELECT c.id, c.name, c.first_name, c.phone,
+              CASE WHEN c.tier_override_code IS NOT NULL
+                    AND (c.tier_override_until IS NULL OR c.tier_override_until > ?)
+                   THEN c.tier_override_code ELSE c.tier_code END AS tier_code
+       FROM customers c ${STATS_JOIN} WHERE ${where} ORDER BY c.id`,
+    )
+    .all(at, ...params) as SegmentMember[];
+}
+
 export function previewRules(
   db: Database.Database,
   rules: SegmentRules,

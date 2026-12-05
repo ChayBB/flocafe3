@@ -37,12 +37,12 @@ see [Architecture](ARCHITECTURE.md).
 
 | Capability | Gap | Action |
 | --- | --- | --- |
-| SMS sending | Absent | New provider adapter, mock provider default |
-| Dry run | Absent for marketing; WhatsApp sends for real | New: dry run is the default send mode |
-| Consent and opt-out filtering | WhatsApp blocklist only | New consent check shared by every channel |
-| Quiet hours | WhatsApp only | Reuse the WhatsApp safety settings shape |
-| Frequency cap per customer | Absent | New |
-| Campaign records and per-recipient results | Absent | New tables |
+| SMS sending | Built: mock provider only | Real provider adapter needs owner approval |
+| Dry run | Built | Dry run is the default send mode |
+| Consent and opt-out filtering | Built for SMS campaigns | Reuse for later channels |
+| Quiet hours | Built for SMS campaigns | Reuses the WhatsApp quiet-hours check |
+| Frequency cap per customer | Built | None |
+| Campaign records and per-recipient results | Built | None |
 | WhatsApp as a campaign channel | Built separately | Extend later through the same adapter interface |
 
 ## Facebook

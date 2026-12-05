@@ -19,10 +19,11 @@ import {
 import { useAuthStore } from '@/store/auth';
 import { tenantCan } from '@/lib/permissions';
 import { Ltr } from '@/components/layout/Ltr';
-import type { MarketingFlags } from '@shared/marketing';
+import type { CampaignSettings, MarketingFlags } from '@shared/marketing';
 import { MemberPanel } from './MemberPanel';
 import { TiersEditor } from './TiersEditor';
 import { SegmentsPanel } from './SegmentsPanel';
+import { CampaignsPanel } from './CampaignsPanel';
 import { marketingApi } from './marketing-api';
 
 interface CustomerRow {
@@ -76,7 +77,7 @@ export function MarketingCenter() {
   const saveFlags = async (patch: Partial<MarketingFlags>) => {
     try {
       const saved = await marketingApi.saveFlags(patch);
-      setFlags({ center: saved.center, membership: saved.membership });
+      setFlags({ center: saved.center, membership: saved.membership, campaigns: saved.campaigns });
       toast.success(t('saved'));
     } catch {
       toast.error(t('saveFailed'));
@@ -116,6 +117,17 @@ export function MarketingCenter() {
         onChange={(value) => saveFlags({ membership: value })}
         testId="flag-membership"
       />
+      {enabled && (
+        <FlagRow
+          label={t('flagCampaigns')}
+          hint={t('flagCampaignsHint')}
+          value={!!flags?.campaigns}
+          disabled={!canSettings}
+          onChange={(value) => saveFlags({ campaigns: value })}
+          testId="flag-campaigns"
+        />
+      )}
+      {enabled && flags?.campaigns && <CampaignSettingsForm canEdit={canSettings} />}
       {enabled && canSettings && (
         <div className="border-t border-border pt-4">
           <p className="font-medium text-foreground">{t('loyaltyModeTitle')}</p>
@@ -159,6 +171,7 @@ export function MarketingCenter() {
             <TabsTrigger value="members">{t('tabMembers')}</TabsTrigger>
             <TabsTrigger value="tiers">{t('tabTiers')}</TabsTrigger>
             <TabsTrigger value="segments">{t('tabSegments')}</TabsTrigger>
+            {flags.campaigns && <TabsTrigger value="campaigns">{t('tabCampaigns')}</TabsTrigger>}
             <TabsTrigger value="settings">{t('tabSettings')}</TabsTrigger>
           </TabsList>
 
@@ -230,6 +243,12 @@ export function MarketingCenter() {
             />
           </TabsContent>
 
+          {flags.campaigns && (
+            <TabsContent value="campaigns">
+              <CampaignsPanel />
+            </TabsContent>
+          )}
+
           <TabsContent value="settings">{settingsCard}</TabsContent>
         </Tabs>
       )}
@@ -286,5 +305,90 @@ function FlagRow({
         onChange={(event) => onChange(event.target.checked)}
       />
     </label>
+  );
+}
+
+function CampaignSettingsForm({ canEdit }: { canEdit: boolean }) {
+  const t = useTranslations('marketing');
+  const [settings, setSettings] = useState<CampaignSettings | null>(null);
+
+  useEffect(() => {
+    marketingApi
+      .campaignSettings()
+      .then(setSettings)
+      .catch(() => toast.error(t('loadFailed')));
+  }, [t]);
+
+  if (!settings) return null;
+
+  const save = async () => {
+    try {
+      setSettings(
+        await marketingApi.saveCampaignSettings({
+          ...settings,
+          sendMode: settings.sendMode === 'mock' ? 'mock' : 'dry_run',
+        }),
+      );
+      toast.success(t('saved'));
+    } catch {
+      toast.error(t('saveFailed'));
+    }
+  };
+
+  return (
+    <div className="space-y-3 border-t border-border pt-4" data-testid="campaign-settings">
+      <p className="font-medium text-foreground">{t('campaignSettingsTitle')}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-sm">
+          <span className="mb-1 block text-muted-foreground">{t('sendMode')}</span>
+          <select
+            className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+            value={settings.sendMode === 'mock' ? 'mock' : 'dry_run'}
+            disabled={!canEdit}
+            onChange={(e) =>
+              setSettings({ ...settings, sendMode: e.target.value as CampaignSettings['sendMode'] })
+            }
+          >
+            <option value="dry_run">{t('modeDryRun')}</option>
+            <option value="mock">{t('modeMock')}</option>
+          </select>
+        </label>
+        <label className="block text-sm">
+          <span className="mb-1 block text-muted-foreground">{t('frequencyCapDays')}</span>
+          <Input
+            type="number"
+            min={0}
+            max={90}
+            value={settings.frequencyCapDays}
+            disabled={!canEdit}
+            onChange={(e) => setSettings({ ...settings, frequencyCapDays: Number(e.target.value) })}
+          />
+        </label>
+        <label className="block text-sm">
+          <span className="mb-1 block text-muted-foreground">{t('quietHoursStart')}</span>
+          <Input
+            type="time"
+            value={settings.quietHoursStart}
+            disabled={!canEdit}
+            onChange={(e) => setSettings({ ...settings, quietHoursStart: e.target.value })}
+          />
+        </label>
+        <label className="block text-sm">
+          <span className="mb-1 block text-muted-foreground">{t('quietHoursEnd')}</span>
+          <Input
+            type="time"
+            value={settings.quietHoursEnd}
+            disabled={!canEdit}
+            onChange={(e) => setSettings({ ...settings, quietHoursEnd: e.target.value })}
+          />
+        </label>
+      </div>
+      <p className="text-xs text-muted-foreground">{t('sendModeHint')}</p>
+      {canEdit && (
+        <Button type="button" variant="outline" onClick={save}>
+          {t('save')}
+        </Button>
+      )}
+    </div>
   );
 }

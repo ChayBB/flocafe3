@@ -216,6 +216,18 @@ export const PERMISSION_CAPABILITIES = [
     allowedRoles: ROLE_ACCESS.owner,
   },
   {
+    id: 'marketingCampaigns',
+    area: 'customers',
+    labelKey: 'marketingCampaigns',
+    allowedRoles: ROLE_ACCESS.ownerManager,
+  },
+  {
+    id: 'marketingCampaignSend',
+    area: 'customers',
+    labelKey: 'marketingCampaignSend',
+    allowedRoles: ROLE_ACCESS.owner,
+  },
+  {
     id: 'marketingMemberExport',
     area: 'customers',
     labelKey: 'marketingMemberExport',

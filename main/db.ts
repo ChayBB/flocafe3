@@ -11099,6 +11099,57 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       `);
     },
   },
+  {
+    version: 166,
+    name: 'add_marketing_campaigns',
+    up: () => {
+      insertSettingIfMissing('marketing_campaigns_enabled', '0');
+      insertSettingIfMissing('marketing_quiet_hours_start', '21:00');
+      insertSettingIfMissing('marketing_quiet_hours_end', '09:00');
+      insertSettingIfMissing('marketing_frequency_cap_days', '7');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS marketing_campaigns (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          channel TEXT NOT NULL DEFAULT 'sms' CHECK (channel IN ('sms')),
+          segment_id TEXT,
+          message TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'draft'
+            CHECK (status IN ('draft', 'sending', 'sent', 'cancelled')),
+          send_mode TEXT CHECK (send_mode IS NULL OR send_mode IN ('dry_run', 'mock', 'live')),
+          provider TEXT,
+          recipient_count INTEGER NOT NULL DEFAULT 0,
+          sent_count INTEGER NOT NULL DEFAULT 0,
+          skipped_count INTEGER NOT NULL DEFAULT 0,
+          failed_count INTEGER NOT NULL DEFAULT 0,
+          created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          sent_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          sent_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_marketing_campaigns_status
+          ON marketing_campaigns(status, created_at);
+
+        CREATE TABLE IF NOT EXISTS marketing_campaign_recipients (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          campaign_id TEXT NOT NULL REFERENCES marketing_campaigns(id) ON DELETE CASCADE,
+          customer_id TEXT NOT NULL REFERENCES customers(id),
+          phone TEXT,
+          body TEXT,
+          status TEXT NOT NULL
+            CHECK (status IN ('dry_run', 'sent', 'skipped', 'failed')),
+          skip_reason TEXT,
+          provider_message_id TEXT,
+          error TEXT,
+          created_at TEXT NOT NULL,
+          UNIQUE (campaign_id, customer_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_marketing_recipients_customer
+          ON marketing_campaign_recipients(customer_id, status, created_at);
+      `);
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [

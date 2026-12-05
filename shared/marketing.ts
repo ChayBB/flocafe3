@@ -3,6 +3,7 @@
 export const MARKETING_FLAG_SETTINGS = {
   center: 'marketing_center_enabled',
   membership: 'marketing_membership_enabled',
+  campaigns: 'marketing_campaigns_enabled',
 } as const;
 
 export type MarketingModule = Exclude<keyof typeof MARKETING_FLAG_SETTINGS, 'center'>;
@@ -10,6 +11,61 @@ export type MarketingModule = Exclude<keyof typeof MARKETING_FLAG_SETTINGS, 'cen
 export interface MarketingFlags {
   center: boolean;
   membership: boolean;
+  campaigns: boolean;
+}
+
+/** `live` exists in the schema but has no provider; the backend refuses it. */
+export const SEND_MODES = ['dry_run', 'mock', 'live'] as const;
+export type SendMode = (typeof SEND_MODES)[number];
+
+export interface CampaignSettings {
+  sendMode: SendMode;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+  frequencyCapDays: number;
+}
+
+export const CAMPAIGN_PLACEHOLDERS = [
+  'name',
+  'first_name',
+  'tier',
+  'points',
+  'store_name',
+] as const;
+export type CampaignPlaceholder = (typeof CAMPAIGN_PLACEHOLDERS)[number];
+
+export const CAMPAIGN_MESSAGE_MAX = 480;
+
+export const SKIP_REASONS = ['no_phone', 'no_consent', 'frequency_cap', 'inactive'] as const;
+export type SkipReason = (typeof SKIP_REASONS)[number];
+
+/** Replaces `{placeholder}` tokens; unknown tokens stay as typed so staff can see them. */
+export function renderCampaignMessage(
+  template: string,
+  values: Partial<Record<CampaignPlaceholder, string | number | null | undefined>>,
+): string {
+  return template.replace(/\{([a-z_]+)\}/g, (token, key: string) =>
+    (CAMPAIGN_PLACEHOLDERS as readonly string[]).includes(key)
+      ? String(values[key as CampaignPlaceholder] ?? '')
+      : token,
+  );
+}
+
+/** SMS parts for a body: GSM-7 text fits 160 (153 per part), anything else such as Thai fits 70 (67). */
+export function smsSegments(text: string): {
+  encoding: 'gsm7' | 'ucs2';
+  length: number;
+  parts: number;
+} {
+  const gsm7 = /^[A-Za-z0-9 @$\n\r_!"#%&'()*+,\-./:;<=>?]*$/.test(text);
+  const length = [...text].length;
+  if (length === 0) return { encoding: gsm7 ? 'gsm7' : 'ucs2', length, parts: 0 };
+  const [single, multi] = gsm7 ? [160, 153] : [70, 67];
+  return {
+    encoding: gsm7 ? 'gsm7' : 'ucs2',
+    length,
+    parts: length <= single ? 1 : Math.ceil(length / multi),
+  };
 }
 
 export const CONSENT_PURPOSES = [

@@ -8,17 +8,10 @@ import {
   type ConsentState,
   type ConsentStatus,
 } from '../../../shared/marketing';
+import { MarketingError } from './errors';
 import { writeMarketingAudit } from './flags';
 
-export class MarketingError extends Error {
-  constructor(
-    message: string,
-    public readonly code: string,
-    public readonly status = 400,
-  ) {
-    super(message);
-  }
-}
+export { MarketingError };
 
 export function assertCustomerExists(db: Database.Database, customerId: string): void {
   if (!db.prepare('SELECT 1 FROM customers WHERE id = ?').get(customerId))

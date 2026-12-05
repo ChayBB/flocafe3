@@ -3,10 +3,21 @@ import { getDatabase, now } from '../db';
 import { requirePermission } from '../services/authorization';
 import { getPointsConfig, listTiers } from '../lib/loyalty-points';
 import {
+  readCampaignSettings,
   readMarketingFlags,
   requireMarketingModule,
+  updateCampaignSettings,
   updateMarketingFlags,
 } from '../services/marketing/flags';
+import {
+  campaignRecipients,
+  deleteCampaign,
+  getCampaign,
+  listCampaigns,
+  previewCampaign,
+  saveCampaign,
+  sendCampaign,
+} from '../services/marketing/campaigns';
 import { consentHistory, MarketingError, recordConsent } from '../services/marketing/consent';
 import {
   adjustPoints,
@@ -64,7 +75,7 @@ router.put('/flags', requirePermission('marketing.settings.manage'), (req, res) 
     () => {
       const body = req.body ?? {};
       const patch: Record<string, boolean> = {};
-      for (const key of ['center', 'membership'])
+      for (const key of ['center', 'membership', 'campaigns'])
         if (typeof body[key] === 'boolean') patch[key] = body[key];
       return updateMarketingFlags(getDatabase(), patch, actorId(req), now());
     },
@@ -263,6 +274,131 @@ router.get('/segments/:id/preview', membership, requirePermission('marketing.vie
     },
     'Failed to preview segment',
   ),
+);
+
+const campaigns = requireMarketingModule('campaigns', getDatabase);
+
+router.get('/campaign-settings', campaigns, requirePermission('marketing.view'), (_req, res) =>
+  handle(res, () => readCampaignSettings(getDatabase()), 'Failed to load campaign settings'),
+);
+
+router.put(
+  '/campaign-settings',
+  campaigns,
+  requirePermission('marketing.settings.manage'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () => updateCampaignSettings(getDatabase(), req.body ?? {}, actorId(req), now()),
+      'Failed to save campaign settings',
+    ),
+);
+
+router.get('/campaigns', campaigns, requirePermission('marketing.view'), (_req, res) =>
+  handle(res, () => listCampaigns(getDatabase()), 'Failed to load campaigns'),
+);
+
+router.get('/campaigns/:id', campaigns, requirePermission('marketing.view'), (req, res) =>
+  handle(res, () => getCampaign(getDatabase(), String(req.params.id)), 'Failed to load campaign'),
+);
+
+router.get(
+  '/campaigns/:id/recipients',
+  campaigns,
+  requirePermission('marketing.view'),
+  (req, res) =>
+    handle(
+      res,
+      () => campaignRecipients(getDatabase(), String(req.params.id)),
+      'Failed to load recipients',
+    ),
+);
+
+router.post('/campaigns', campaigns, requirePermission('marketing.campaigns.manage'), (req, res) =>
+  handle(
+    res,
+    () =>
+      saveCampaign(getDatabase(), {
+        name: req.body?.name,
+        segmentId: req.body?.segment_id,
+        message: req.body?.message,
+        actorUserId: actorId(req),
+        at: now(),
+      }),
+    'Failed to save campaign',
+  ),
+);
+
+router.put(
+  '/campaigns/:id',
+  campaigns,
+  requirePermission('marketing.campaigns.manage'),
+  (req, res) =>
+    handle(
+      res,
+      () =>
+        saveCampaign(getDatabase(), {
+          id: String(req.params.id),
+          name: req.body?.name,
+          segmentId: req.body?.segment_id,
+          message: req.body?.message,
+          actorUserId: actorId(req),
+          at: now(),
+        }),
+      'Failed to save campaign',
+    ),
+);
+
+router.delete(
+  '/campaigns/:id',
+  campaigns,
+  requirePermission('marketing.campaigns.manage'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () => {
+        deleteCampaign(getDatabase(), String(req.params.id), actorId(req), now());
+        return { ok: true };
+      },
+      'Failed to delete campaign',
+    ),
+);
+
+router.post(
+  '/campaigns/:id/preview',
+  campaigns,
+  requirePermission('marketing.campaigns.manage'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () => previewCampaign(getDatabase(), String(req.params.id), now(), new Date()),
+      'Failed to preview campaign',
+    ),
+);
+
+router.post(
+  '/campaigns/:id/send',
+  campaigns,
+  requirePermission('marketing.campaigns.send'),
+  async (req: Request, res: Response) => {
+    try {
+      res.json(
+        await sendCampaign(getDatabase(), {
+          id: String(req.params.id),
+          confirm: req.body?.confirm,
+          actorUserId: actorId(req),
+          at: now(),
+          nowDate: new Date(),
+        }),
+      );
+    } catch (error: unknown) {
+      if (error instanceof MarketingError)
+        return res.status(error.status).json({ error: error.message, code: error.code });
+      res.locals.postHogError = error;
+      console.error('[API] Failed to send campaign:', error);
+      res.status(500).json({ error: 'Failed to send campaign' });
+    }
+  },
 );
 
 export { router as marketingRoutes };

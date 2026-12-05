@@ -1,5 +1,6 @@
 import api from '@/lib/api';
 import type {
+  CampaignSettings,
   ConsentPurpose,
   ConsentState,
   MarketingFlags,
@@ -49,6 +50,43 @@ export interface SegmentPreview {
     total_spent: number;
     last_visit: string | null;
   }[];
+}
+
+export interface Campaign {
+  id: string;
+  name: string;
+  segment_id: string | null;
+  message: string;
+  status: 'draft' | 'sending' | 'sent' | 'cancelled';
+  send_mode: string | null;
+  provider: string | null;
+  recipient_count: number;
+  sent_count: number;
+  skipped_count: number;
+  failed_count: number;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface CampaignPreview {
+  matched: number;
+  eligible: number;
+  skipped: Record<string, number>;
+  samples: { name: string; phone: string | null; body: string | null }[];
+  sms: { encoding: 'gsm7' | 'ucs2'; length: number; parts: number };
+  sendMode: string;
+  quietHours: boolean;
+}
+
+export interface CampaignRecipient {
+  id: number;
+  customer_id: string;
+  name: string | null;
+  phone: string | null;
+  body: string | null;
+  status: 'dry_run' | 'sent' | 'skipped' | 'failed';
+  skip_reason: string | null;
+  error: string | null;
 }
 
 export function marketingErrorCode(error: unknown): string | null {
@@ -101,4 +139,26 @@ export const marketingApi = {
       : api.post<Segment>('/marketing/segments', segment)
     ).then((r) => r.data),
   deleteSegment: (id: string) => api.delete(`/marketing/segments/${id}`).then((r) => r.data),
+  campaignSettings: () =>
+    api.get<CampaignSettings>('/marketing/campaign-settings').then((r) => r.data),
+  saveCampaignSettings: (patch: Partial<CampaignSettings>) =>
+    api.put<CampaignSettings>('/marketing/campaign-settings', patch).then((r) => r.data),
+  campaigns: () => api.get<Campaign[]>('/marketing/campaigns').then((r) => r.data),
+  saveCampaign: (campaign: {
+    id?: string;
+    name: string;
+    segment_id: string | null;
+    message: string;
+  }) =>
+    (campaign.id
+      ? api.put<Campaign>(`/marketing/campaigns/${campaign.id}`, campaign)
+      : api.post<Campaign>('/marketing/campaigns', campaign)
+    ).then((r) => r.data),
+  deleteCampaign: (id: string) => api.delete(`/marketing/campaigns/${id}`).then((r) => r.data),
+  previewCampaign: (id: string) =>
+    api.post<CampaignPreview>(`/marketing/campaigns/${id}/preview`).then((r) => r.data),
+  sendCampaign: (id: string) =>
+    api.post<Campaign>(`/marketing/campaigns/${id}/send`, { confirm: true }).then((r) => r.data),
+  recipients: (id: string) =>
+    api.get<CampaignRecipient[]>(`/marketing/campaigns/${id}/recipients`).then((r) => r.data),
 };

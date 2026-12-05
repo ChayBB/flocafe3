@@ -114,6 +114,8 @@ An owner can flip any configurable cell for a role, or for one user, from the in
 | Customers    | Record customer marketing consent                          |   ✓   |    ✓    |    ✓    |   —    |  —   |
 | Customers    | Switch marketing on or off, change loyalty mode, adjust points |   ✓   |    —    |    —    |   —    |  —   |
 | Customers    | Export or remove a member's personal data                  |   ✓   |    —    |    —    |   —    |  —   |
+| Customers    | Create and preview SMS campaign drafts                     |   ✓   |    ✓    |    —    |   —    |  —   |
+| Customers    | Send SMS campaigns                                         |   ✓   |    —    |    —    |   —    |  —   |
 | Menu         | Manage products, categories, and addons                    |   ✓   |    ✓    |    —    |   —    |  —   |
 | Menu         | Import and export menu data                                |   ✓   |    ✓    |    —    |   —    |  —   |
 | Menu         | Manage supplies and recipes                                |   ✓   |    ✓    |    —    |   —    |  —   |

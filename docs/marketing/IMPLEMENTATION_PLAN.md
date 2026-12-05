@@ -28,8 +28,10 @@ approved. Baseline: [Existing system](EXISTING_SYSTEM_AUDIT.md). Gaps:
 | --- | --- | --- |
 | `marketing_center_enabled` | `0` | The Marketing navigation entry and every `/api/marketing` route (exists) |
 | `marketing_membership_enabled` | `0` | Phase 1 member features (exists) |
-| `marketing_send_mode` | `dry_run` | Seeded; `dry_run`, `mock`, or `live` once Phase 2 reads it. `live` needs owner confirmation and a configured provider |
-| `marketing_campaigns_enabled` | `0` | Phase 2 campaigns |
+| `marketing_send_mode` | `dry_run` | Campaign send mode: `dry_run` or `mock` (exists). `live` is refused until a provider is approved |
+| `marketing_campaigns_enabled` | `0` | Phase 2 campaigns (exists) |
+| `marketing_quiet_hours_start`, `marketing_quiet_hours_end` | `21:00`, `09:00` | Campaign quiet hours in the store timezone (exists) |
+| `marketing_frequency_cap_days` | `7` | Days between campaign messages to one customer (exists) |
 | `marketing_facebook_enabled` | `0` | Phase 3 |
 | `marketing_automation_enabled` | `0` | Phase 5 sweep |
 
@@ -48,18 +50,16 @@ Not in this phase: member identity on QR orders, promotion create and edit scree
 
 ## Phase 2: Campaign engine with SMS adapter
 
-Scope: campaign drafts, audience from a saved segment, consent and quiet-hour filtering, frequency
-cap, preview of the recipient count, dry run, and a `SmsProvider` interface with a mock provider.
-A real provider adapter is added only with owner approval and credentials supplied by the owner.
+Built behind `marketing_campaigns_enabled` (with the Phase 1 flags): SMS campaign drafts aimed at a
+saved segment, placeholders, an SMS part counter, preview with skip reasons, consent, quiet-hour,
+and frequency-cap filtering, `dry_run` and `mock` sending through the `SmsProvider` interface, and
+per-recipient results. Migration v166 adds `marketing_campaigns` and
+`marketing_campaign_recipients`. Covered by `npm run test:marketing-campaigns` and
+`npm run test:migration-v166-marketing-campaigns`.
 
-Migrations: `marketing_campaigns`, `marketing_campaign_recipients`.
-
-Risks: accidental real sends (send mode defaults to `dry_run`; `live` needs owner confirmation and
-is refused when `NODE_ENV=test`), provider cost, opt-out handling for SMS replies (a desktop POS
-cannot receive provider webhooks while offline; opt-out falls back to staff-recorded withdrawal).
-
-Verification: adapter contract tests against the mock, recipient-filter tests, a test proving no
-network call is made in `dry_run` and `mock`.
+Not in this phase: a real SMS provider. It is added only with owner approval and credentials
+supplied by the owner. SMS reply opt-out needs provider webhooks, which a desktop POS cannot receive
+while offline; withdrawal is recorded by staff.
 
 ## Phase 3: Facebook through the Graph API
 
