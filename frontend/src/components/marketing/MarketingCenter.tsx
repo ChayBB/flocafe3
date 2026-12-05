@@ -26,6 +26,7 @@ import { SegmentsPanel } from './SegmentsPanel';
 import { CampaignsPanel } from './CampaignsPanel';
 import { SocialPanel } from './SocialPanel';
 import { CalendarPanel } from './CalendarPanel';
+import { AutomationPanel } from './AutomationPanel';
 import { marketingApi } from './marketing-api';
 
 interface CustomerRow {
@@ -61,9 +62,11 @@ export function MarketingCenter() {
   const facebookOn = !!flags?.center && !!flags?.facebook;
   const calendarOn = !!flags?.center && !!flags?.calendar;
   const campaignsOn = enabled && !!flags?.campaigns;
+  const automationOn = campaignsOn && !!flags?.automation;
   const availableTabs = [
     ...(enabled ? ['members', 'tiers', 'segments'] : []),
     ...(campaignsOn ? ['campaigns'] : []),
+    ...(automationOn ? ['automation'] : []),
     ...(facebookOn ? ['facebook'] : []),
     ...(calendarOn ? ['calendar'] : []),
     'settings',
@@ -96,6 +99,7 @@ export function MarketingCenter() {
         campaigns: saved.campaigns,
         facebook: saved.facebook,
         calendar: saved.calendar,
+        automation: saved.automation,
       });
       toast.success(t('saved'));
     } catch {
@@ -144,6 +148,16 @@ export function MarketingCenter() {
           disabled={!canSettings}
           onChange={(value) => saveFlags({ campaigns: value })}
           testId="flag-campaigns"
+        />
+      )}
+      {enabled && flags?.campaigns && (
+        <FlagRow
+          label={t('flagAutomation')}
+          hint={t('flagAutomationHint')}
+          value={!!flags?.automation}
+          disabled={!canSettings}
+          onChange={(value) => saveFlags({ automation: value })}
+          testId="flag-automation"
         />
       )}
       {flags?.center && (
@@ -215,6 +229,7 @@ export function MarketingCenter() {
               </>
             )}
             {campaignsOn && <TabsTrigger value="campaigns">{t('tabCampaigns')}</TabsTrigger>}
+            {automationOn && <TabsTrigger value="automation">{t('tabAutomation')}</TabsTrigger>}
             {facebookOn && <TabsTrigger value="facebook">{t('tabFacebook')}</TabsTrigger>}
             {calendarOn && <TabsTrigger value="calendar">{t('tabCalendar')}</TabsTrigger>}
             <TabsTrigger value="settings">{t('tabSettings')}</TabsTrigger>
@@ -297,6 +312,12 @@ export function MarketingCenter() {
           {facebookOn && (
             <TabsContent value="facebook">
               <SocialPanel />
+            </TabsContent>
+          )}
+
+          {automationOn && (
+            <TabsContent value="automation">
+              <AutomationPanel />
             </TabsContent>
           )}
 

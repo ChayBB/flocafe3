@@ -6,6 +6,7 @@ export const MARKETING_FLAG_SETTINGS = {
   campaigns: 'marketing_campaigns_enabled',
   facebook: 'marketing_facebook_enabled',
   calendar: 'marketing_calendar_enabled',
+  automation: 'marketing_automation_enabled',
 } as const;
 
 export type MarketingModule = Exclude<keyof typeof MARKETING_FLAG_SETTINGS, 'center'>;
@@ -16,6 +17,7 @@ export interface MarketingFlags {
   campaigns: boolean;
   facebook: boolean;
   calendar: boolean;
+  automation: boolean;
 }
 
 /** `live` exists in the schema but has no provider; the backend refuses it. */
@@ -288,3 +290,36 @@ export interface CalendarMissingDate {
   nameEn: string;
   year: number;
 }
+
+export const AUTOMATION_TRIGGERS = [
+  'birthday',
+  'winback',
+  'tier_promoted',
+  'points_expiry',
+  'festival',
+] as const;
+export type AutomationTrigger = (typeof AUTOMATION_TRIGGERS)[number];
+
+/** Default `days` per trigger: before the birthday, since the last visit, before expiry, before the festival. */
+export const AUTOMATION_DEFAULT_DAYS: Record<AutomationTrigger, number> = {
+  birthday: 0,
+  winback: 30,
+  tier_promoted: 0,
+  points_expiry: 14,
+  festival: 3,
+};
+
+export interface AutomationRule {
+  id: string;
+  name: string;
+  trigger: AutomationTrigger;
+  days: number;
+  calendar_event_id: string | null;
+  segment_id: string | null;
+  message: string;
+  enabled: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type AutomationRunStatus = 'pending' | 'dry_run' | 'sent' | 'skipped' | 'failed';

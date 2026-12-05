@@ -28,6 +28,15 @@ import {
   setLunarDate,
   storeToday,
 } from '../services/marketing/calendar';
+import {
+  deleteRule,
+  listRules,
+  listRuns,
+  previewRule,
+  runAutomations,
+  saveRule,
+  setRuleEnabled,
+} from '../services/marketing/automation';
 import { consentHistory, MarketingError, recordConsent } from '../services/marketing/consent';
 import {
   deletePost,
@@ -619,6 +628,122 @@ router.put(
         }),
       'Failed to save the festival date',
     ),
+);
+
+const automation = requireMarketingModule('automation', getDatabase);
+
+router.get('/automation-rules', automation, requirePermission('marketing.view'), (_req, res) =>
+  handle(res, () => listRules(getDatabase()), 'Failed to load automations'),
+);
+
+router.post(
+  '/automation-rules',
+  automation,
+  requirePermission('marketing.campaigns.manage'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () => saveRule(getDatabase(), { body: req.body ?? {}, actorUserId: actorId(req), at: now() }),
+      'Failed to save automation',
+    ),
+);
+
+router.put(
+  '/automation-rules/:id',
+  automation,
+  requirePermission('marketing.campaigns.manage'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () =>
+        saveRule(getDatabase(), {
+          id: String(req.params.id),
+          body: req.body ?? {},
+          actorUserId: actorId(req),
+          at: now(),
+        }),
+      'Failed to save automation',
+    ),
+);
+
+router.delete(
+  '/automation-rules/:id',
+  automation,
+  requirePermission('marketing.campaigns.manage'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () => {
+        deleteRule(getDatabase(), String(req.params.id), actorId(req), now());
+        return { ok: true };
+      },
+      'Failed to delete automation',
+    ),
+);
+
+router.post(
+  '/automation-rules/:id/enable',
+  automation,
+  requirePermission('marketing.campaigns.send'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () =>
+        setRuleEnabled(getDatabase(), {
+          id: String(req.params.id),
+          enabled: req.body?.enabled,
+          actorUserId: actorId(req),
+          at: now(),
+        }),
+      'Failed to switch automation',
+    ),
+);
+
+router.get(
+  '/automation-rules/:id/preview',
+  automation,
+  requirePermission('marketing.campaigns.manage'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () => previewRule(getDatabase(), String(req.params.id), now(), new Date()),
+      'Failed to preview automation',
+    ),
+);
+
+router.get(
+  '/automation-rules/:id/runs',
+  automation,
+  requirePermission('marketing.view'),
+  (req: Request, res: Response) =>
+    handle(res, () => listRuns(getDatabase(), String(req.params.id)), 'Failed to load runs'),
+);
+
+router.post(
+  '/automation/run',
+  automation,
+  requirePermission('marketing.campaigns.send'),
+  async (req: Request, res: Response) => {
+    if (req.body?.confirm !== true)
+      return res
+        .status(400)
+        .json({ error: 'Confirm the run first', code: 'confirmation_required' });
+    try {
+      res.json(
+        await runAutomations(getDatabase(), {
+          at: now(),
+          nowDate: new Date(),
+          actorUserId: actorId(req),
+        }),
+      );
+    } catch (error: unknown) {
+      if (error instanceof MarketingError)
+        return res.status(error.status).json({ error: error.message, code: error.code });
+      res.locals.postHogError = error;
+      console.error('[API] Failed to run automations:', error);
+      res.status(500).json({ error: 'Failed to run automations' });
+    }
+  },
 );
 
 export { router as marketingRoutes };

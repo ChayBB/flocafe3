@@ -1,5 +1,8 @@
 import api from '@/lib/api';
 import type {
+  AutomationRule,
+  AutomationRunStatus,
+  AutomationTrigger,
   CalendarEvent,
   CalendarMissingDate,
   CalendarOccurrence,
@@ -54,6 +57,39 @@ export interface SegmentPreview {
     total_spent: number;
     last_visit: string | null;
   }[];
+}
+
+export interface AutomationPreview {
+  matched: number;
+  alreadyHandled: number;
+  eligible: number;
+  skipped: Record<string, number>;
+  samples: { name: string; phone: string | null; body: string | null }[];
+  sendMode: string;
+  quietHours: boolean;
+}
+
+export interface AutomationRun {
+  id: number;
+  customer_id: string;
+  name: string | null;
+  period_key: string;
+  phone: string | null;
+  body: string | null;
+  status: AutomationRunStatus;
+  skip_reason: string | null;
+  send_mode: string | null;
+  error: string | null;
+  created_at: string;
+}
+
+export interface AutomationRunSummary {
+  status: 'done' | 'quiet_hours' | 'live_unavailable';
+  rules: number;
+  dryRun: number;
+  sent: number;
+  skipped: number;
+  failed: number;
 }
 
 export interface CalendarRange {
@@ -230,6 +266,35 @@ export const marketingApi = {
     ).then((r) => r.data),
   deleteCalendarEvent: (id: string) =>
     api.delete(`/marketing/calendar/events/${id}`).then((r) => r.data),
+  automationRules: () =>
+    api.get<AutomationRule[]>('/marketing/automation-rules').then((r) => r.data),
+  saveAutomationRule: (rule: {
+    id?: string;
+    name: string;
+    trigger: AutomationTrigger;
+    days: number;
+    calendar_event_id: string | null;
+    segment_id: string | null;
+    message: string;
+  }) =>
+    (rule.id
+      ? api.put<AutomationRule>(`/marketing/automation-rules/${rule.id}`, rule)
+      : api.post<AutomationRule>('/marketing/automation-rules', rule)
+    ).then((r) => r.data),
+  deleteAutomationRule: (id: string) =>
+    api.delete(`/marketing/automation-rules/${id}`).then((r) => r.data),
+  enableAutomationRule: (id: string, enabled: boolean) =>
+    api
+      .post<AutomationRule>(`/marketing/automation-rules/${id}/enable`, { enabled })
+      .then((r) => r.data),
+  previewAutomationRule: (id: string) =>
+    api.get<AutomationPreview>(`/marketing/automation-rules/${id}/preview`).then((r) => r.data),
+  automationRuns: (id: string) =>
+    api.get<AutomationRun[]>(`/marketing/automation-rules/${id}/runs`).then((r) => r.data),
+  runAutomations: () =>
+    api
+      .post<AutomationRunSummary>('/marketing/automation/run', { confirm: true })
+      .then((r) => r.data),
   setLunarDate: (festivalKey: string, year: number, date: string | null) =>
     api
       .put<CalendarEvent[]>('/marketing/calendar/lunar-dates', {

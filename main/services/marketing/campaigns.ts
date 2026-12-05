@@ -40,7 +40,7 @@ interface PlannedRecipient {
   skip: SkipReason | null;
 }
 
-function daysBefore(at: string, days: number): string {
+export function daysBefore(at: string, days: number): string {
   const date = new Date(`${at.replace(' ', 'T')}Z`);
   date.setUTCDate(date.getUTCDate() - days);
   return date.toISOString().replace('T', ' ').replace(/\..*$/, '');
@@ -135,7 +135,7 @@ export function deleteCampaign(
   });
 }
 
-function latestSmsConsent(db: Database.Database, customerId: string): string | null {
+export function latestSmsConsent(db: Database.Database, customerId: string): string | null {
   return (
     (
       db
@@ -148,16 +148,11 @@ function latestSmsConsent(db: Database.Database, customerId: string): string | n
   );
 }
 
-/** Applies consent, phone, and frequency-cap rules to the segment and renders each message. */
-function planRecipients(
-  db: Database.Database,
-  campaign: CampaignRow,
-  at: string,
-): PlannedRecipient[] {
-  if (!campaign.segment_id) throw new MarketingError('Choose a segment first', 'segment_required');
-  if (!campaign.message) throw new MarketingError('Write a message first', 'message_required');
-  const segment = getSegment(db, campaign.segment_id);
-  const settings = readCampaignSettings(db);
+/** Store name and tier names for rendering placeholders. */
+export function messageContext(db: Database.Database): {
+  storeName: string;
+  tierNames: Map<string, string>;
+} {
   const storeName =
     (
       db.prepare("SELECT value FROM settings WHERE key = 'business_name'").get() as
@@ -169,18 +164,50 @@ function planRecipients(
       db.prepare('SELECT code, name FROM member_tiers').all() as { code: string; name: string }[]
     ).map((tier) => [tier.code, tier.name]),
   );
+  return { storeName, tierNames };
+}
+
+/**
+ * Whether a marketing SMS reached the customer since `since`, from another campaign or any
+ * automation, so the frequency cap spans both.
+ */
+export function recentlyMessaged(
+  db: Database.Database,
+  customerId: string,
+  since: string,
+  excludeCampaignId: string | null,
+): boolean {
+  return !!db
+    .prepare(
+      `SELECT 1 FROM marketing_campaign_recipients
+       WHERE customer_id = ? AND status = 'sent' AND created_at >= ? AND campaign_id != ?
+       UNION ALL
+       SELECT 1 FROM marketing_automation_runs
+       WHERE customer_id = ? AND status = 'sent' AND created_at >= ?
+       LIMIT 1`,
+    )
+    .get(customerId, since, excludeCampaignId ?? '', customerId, since);
+}
+
+/** Applies consent, phone, and frequency-cap rules to the segment and renders each message. */
+function planRecipients(
+  db: Database.Database,
+  campaign: CampaignRow,
+  at: string,
+): PlannedRecipient[] {
+  if (!campaign.segment_id) throw new MarketingError('Choose a segment first', 'segment_required');
+  if (!campaign.message) throw new MarketingError('Write a message first', 'message_required');
+  const segment = getSegment(db, campaign.segment_id);
+  const settings = readCampaignSettings(db);
+  const { storeName, tierNames } = messageContext(db);
   const capCutoff =
     settings.frequencyCapDays > 0 ? daysBefore(at, settings.frequencyCapDays) : null;
-  const recentlySent = db.prepare(
-    `SELECT 1 FROM marketing_campaign_recipients
-     WHERE customer_id = ? AND status = 'sent' AND created_at >= ? AND campaign_id != ? LIMIT 1`,
-  );
   return segmentMembers(db, segment.rules, at).map((member) => {
     const base = { customerId: member.id, name: member.name, phone: member.phone };
     if (!member.phone) return { ...base, body: null, skip: 'no_phone' as const };
     if (latestSmsConsent(db, member.id) !== 'granted')
       return { ...base, body: null, skip: 'no_consent' as const };
-    if (capCutoff && recentlySent.get(member.id, capCutoff, campaign.id))
+    if (capCutoff && recentlyMessaged(db, member.id, capCutoff, campaign.id))
       return { ...base, body: null, skip: 'frequency_cap' as const };
     const body = renderCampaignMessage(campaign.message, {
       name: member.name,
@@ -193,7 +220,7 @@ function planRecipients(
   });
 }
 
-function inQuietHours(db: Database.Database, nowDate: Date): boolean {
+export function inQuietHours(db: Database.Database, nowDate: Date): boolean {
   const settings = readCampaignSettings(db);
   const hhmm = new Intl.DateTimeFormat('en-GB', {
     timeZone: storeTimezone(db),

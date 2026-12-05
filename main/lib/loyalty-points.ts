@@ -316,11 +316,11 @@ interface LedgerRow {
   expires_at: string | null;
 }
 
-/**
- * Writes `expire` rows for earned points past their expiry that were not spent.
- * Spending draws on the oldest earned points first; manual credits never expire.
- */
-export function expireDuePoints(db: Database.Database, customerId: string, at: string): number {
+/** Earned lots with the points still unspent; spending draws on the oldest lots first. */
+function unspentEarnLots(
+  db: Database.Database,
+  customerId: string,
+): (LedgerRow & { remaining: number })[] {
   const rows = db
     .prepare(
       'SELECT id, bill_id, kind, points, expires_at FROM points_ledger WHERE customer_id = ? ORDER BY created_at, id',
@@ -343,21 +343,49 @@ export function expireDuePoints(db: Database.Database, customerId: string, at: s
     }
   }
   spent = Math.max(0, spent);
+  for (const lot of lots) {
+    const take = Math.min(Math.max(0, lot.remaining), spent);
+    lot.remaining -= take;
+    spent -= take;
+  }
+  return lots;
+}
+
+/**
+ * Writes `expire` rows for earned points past their expiry that were not spent.
+ * Spending draws on the oldest earned points first; manual credits never expire.
+ */
+export function expireDuePoints(db: Database.Database, customerId: string, at: string): number {
   let expired = 0;
   const insert = db.prepare(
     `INSERT INTO points_ledger (customer_id, bill_id, kind, points, reason, created_at)
      VALUES (?, ?, 'expire', ?, 'Points expired', ?)`,
   );
-  for (const lot of lots) {
-    const take = Math.min(Math.max(0, lot.remaining), spent);
-    lot.remaining -= take;
-    spent -= take;
+  for (const lot of unspentEarnLots(db, customerId)) {
     if (lot.remaining > 0 && lot.expires_at && lot.expires_at <= at) {
       insert.run(customerId, lot.bill_id, -lot.remaining, at);
       expired += lot.remaining;
     }
   }
   return expired;
+}
+
+/** Unspent earned points that expire after `from` and on or before `until`, with the first expiry. */
+export function pointsExpiringBetween(
+  db: Database.Database,
+  customerId: string,
+  from: string,
+  until: string,
+): { points: number; firstExpiry: string | null } {
+  let points = 0;
+  let firstExpiry: string | null = null;
+  for (const lot of unspentEarnLots(db, customerId)) {
+    if (lot.remaining <= 0 || !lot.expires_at || lot.expires_at <= from || lot.expires_at > until)
+      continue;
+    points += lot.remaining;
+    if (!firstExpiry || lot.expires_at < firstExpiry) firstExpiry = lot.expires_at;
+  }
+  return { points, firstExpiry };
 }
 
 export function pointsBalance(db: Database.Database, customerId: string): number {

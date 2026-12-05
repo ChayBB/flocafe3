@@ -795,14 +795,15 @@ Router: `main/routes/marketing.ts`. Full path: `/api/marketing`. Every route exc
 `404` with code `marketing_disabled` unless `marketing_center_enabled` is `1`. Member, tier, and
 segment routes also need `marketing_membership_enabled`; campaign routes need membership and
 `marketing_campaigns_enabled`; `/social-posts` routes need `marketing_facebook_enabled`;
-`/calendar` routes need `marketing_calendar_enabled`;
+`/calendar` routes need `marketing_calendar_enabled`; automation routes need membership,
+`marketing_campaigns_enabled`, and `marketing_automation_enabled`;
 `/campaign-settings` opens when campaigns or Facebook posts are open. Every flag defaults to `0`. Validation failures return
 `{ error, code }`. Every write appends to the append-only `marketing_audit_log`.
 
 | Method | Path | Authorization | Parameters | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/flags` | `marketing.view` | none | `{ center, membership, campaigns, facebook, calendar, loyaltyMode }`. Answers while marketing is off. |
-| `PUT` | `/flags` | `marketing.settings.manage` | body: `center`, `membership`, `campaigns`, `facebook`, `calendar` (booleans, each optional) | Saved flags. |
+| `GET` | `/flags` | `marketing.view` | none | `{ center, membership, campaigns, facebook, calendar, automation, loyaltyMode }`. Answers while marketing is off. |
+| `PUT` | `/flags` | `marketing.settings.manage` | body: `center`, `membership`, `campaigns`, `facebook`, `calendar`, `automation` (booleans, each optional) | Saved flags. |
 | `GET` | `/members/:id` | `marketing.view` | path: `id` | `{ customer, stats, loyaltyMode, pointsBalance, walletBalance, consents }`; `stats` counts paid bills. `consents` lists every purpose with its latest status or `null`. |
 | `GET` | `/members/:id/timeline` | `marketing.view` | query: `?before`, `?limit` (1 to 100, default 50) | Events newest first from `bills`, `points_ledger`, `loyalty_ledger`, `member_tier_audit`, `customer_consents`, and `whatsapp_messages`: `{ kind, ref, at, label, amount, detail }`. |
 | `POST` | `/members/:id/points-adjust` | `marketing.settings.manage` | body: `points` (non-zero integer, at most 100000 either way), `reason` | `{ balance }`. Writes an `adjust` row. `409` `points_disabled` outside points mode, `409` `points_insufficient` below zero. |
@@ -843,6 +844,14 @@ segment routes also need `marketing_membership_enabled`; campaign routes need me
 | `PUT` | `/calendar/events/:id` | `marketing.manage` | body: as `POST` | Saved event. A bundled festival changes only names, `duration_days`, and `active`. |
 | `DELETE` | `/calendar/events/:id` | `marketing.manage` | path: `id` | `{ ok }`. `409` `event_locked` for bundled festivals. |
 | `PUT` | `/calendar/lunar-dates` | `marketing.manage` | body: `festival_key`, `year` (2000 to 2100), `date` (`YYYY-MM-DD` inside `year`, or `null` to clear) | That festival's entered dates. Replaces any date already entered for the year. `date_invalid`. |
+| `GET` | `/automation-rules` | `marketing.view` | none | Automation rules, oldest first. |
+| `POST` | `/automation-rules` | `marketing.campaigns.manage` | body: `name` (up to 80), `trigger` (`birthday`, `winback`, `tier_promoted`, `points_expiry`, `festival`), `days` (0 to 365), `calendar_event_id` (festival only), `segment_id` (optional), `message` (up to 480) | Saved rule, switched off. `trigger_invalid`, `days_invalid`, `festival_invalid`. |
+| `PUT` | `/automation-rules/:id` | `marketing.campaigns.manage` | body: as `POST`; `trigger` cannot change | Saved rule. A switched-on rule needs a message. |
+| `DELETE` | `/automation-rules/:id` | `marketing.campaigns.manage` | path: `id` | `{ ok }`. `409` `automation_has_runs` once the rule has run. |
+| `POST` | `/automation-rules/:id/enable` | `marketing.campaigns.send` | body: `enabled` (boolean) | The rule. Switching on needs a message (`message_required`). |
+| `GET` | `/automation-rules/:id/preview` | `marketing.campaigns.manage` | path: `id` | `{ matched, alreadyHandled, eligible, skipped, samples, sendMode, quietHours }` for today, without writing. |
+| `GET` | `/automation-rules/:id/runs` | `marketing.view` | path: `id` | The last 200 runs: `period_key`, `status` (`pending`, `dry_run`, `sent`, `skipped`, `failed`), `skip_reason`, rendered `body`. |
+| `POST` | `/automation/run` | `marketing.campaigns.send` | body: `confirm: true` | `{ status, rules, dryRun, sent, skipped, failed }`; `status` is `done`, `quiet_hours`, or `live_unavailable`. |
 
 Segment `rules` are all optional and combine with AND over active customers: `tiers` (effective
 tier codes), `lastVisitWithinDays`, `lastVisitOlderThanDays` (has visited, not within the window),
@@ -864,6 +873,13 @@ The festival calendar ships fixed-date Thai festivals and Children's Day (second
 January). Lunar festivals (Chinese New Year, Makha Bucha, Visakha Bucha, Asahna Bucha, Buddhist
 Lent, Loy Krathong) ship without dates: the owner enters each year's date, and a year without one
 is reported in `missing` rather than guessed.
+
+Automations send SMS through the campaign send mode with the same consent, phone, quiet-hour, and
+frequency-cap rules; the cap counts campaign and automation sends together. A sweep runs every
+15 minutes while the automation flags are on. Each run is unique per rule, customer, and period
+(birthday year, last-visit date, tier audit row, first expiry date, or festival start), so a
+second sweep or a restart never sends twice. WhatsApp automation is a separate module and keeps
+its own rules.
 
 ### Staff and users
 

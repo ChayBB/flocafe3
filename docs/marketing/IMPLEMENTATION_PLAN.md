@@ -91,14 +91,17 @@ automation read the calendar from Phase 5.
 
 ## Phase 5: Automation engine
 
-Scope: triggers for birthday, win-back, tier change, points expiry, and festival dates; one sweep on
-a timer; each run keyed by rule, customer, and period so a restart never sends twice. Every action
-goes through the Phase 2 send path and its consent, quiet-hour, and cap checks.
+Built behind `marketing_automation_enabled` (with the center, membership, and campaign flags): SMS
+rules for birthday, win-back, tier promotion, points expiry, and festival dates from the Phase 4
+calendar, an optional segment filter, preview, a run-now action, and a 15-minute sweep. Each run is
+keyed by rule, customer, and period, so a restart never sends twice. Sends use the Phase 2 send
+mode, consent, quiet-hour, and frequency-cap rules, and the cap counts campaign and automation
+sends together. Migration v169 adds `marketing_automation_rules` and `marketing_automation_runs`.
+Covered by `npm run test:marketing-automation` and
+`npm run test:migration-v169-marketing-automation`.
 
-Migrations: `marketing_automation_rules`, `marketing_automation_runs`.
-
-Risks: overlap with the WhatsApp automation sweep. Mitigation: one owner per trigger; WhatsApp rules
-keep running unchanged until moved explicitly.
+Not in this phase: moving WhatsApp automation rules. WhatsApp automation keeps its own sweep and
+rules; marketing automation sends SMS only, so the two never own the same channel.
 
 ## Phase 6: Analytics
 

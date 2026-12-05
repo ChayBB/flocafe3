@@ -11419,6 +11419,51 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
         );
     },
   },
+  {
+    version: 169,
+    name: 'add_marketing_automation',
+    up: () => {
+      insertSettingIfMissing('marketing_automation_enabled', '0');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS marketing_automation_rules (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          trigger TEXT NOT NULL
+            CHECK (trigger IN ('birthday', 'winback', 'tier_promoted', 'points_expiry', 'festival')),
+          days INTEGER NOT NULL DEFAULT 0 CHECK (days BETWEEN 0 AND 365),
+          calendar_event_id TEXT,
+          segment_id TEXT REFERENCES marketing_segments(id) ON DELETE SET NULL,
+          message TEXT NOT NULL DEFAULT '',
+          enabled INTEGER NOT NULL DEFAULT 0,
+          created_by TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS marketing_automation_runs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          rule_id TEXT NOT NULL REFERENCES marketing_automation_rules(id) ON DELETE CASCADE,
+          customer_id TEXT NOT NULL,
+          period_key TEXT NOT NULL,
+          phone TEXT,
+          body TEXT,
+          status TEXT NOT NULL
+            CHECK (status IN ('pending', 'dry_run', 'sent', 'skipped', 'failed')),
+          skip_reason TEXT,
+          send_mode TEXT,
+          provider TEXT,
+          provider_message_id TEXT,
+          error TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          UNIQUE (rule_id, customer_id, period_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_marketing_automation_runs_customer
+          ON marketing_automation_runs(customer_id, status, created_at);
+        CREATE INDEX IF NOT EXISTS idx_marketing_automation_runs_rule
+          ON marketing_automation_runs(rule_id, created_at);
+      `);
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [

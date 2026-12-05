@@ -26,14 +26,20 @@ export function readMarketingFlags(db: Database.Database): MarketingFlags {
     campaigns: isOn(readSetting(db, MARKETING_FLAG_SETTINGS.campaigns)),
     facebook: isOn(readSetting(db, MARKETING_FLAG_SETTINGS.facebook)),
     calendar: isOn(readSetting(db, MARKETING_FLAG_SETTINGS.calendar)),
+    automation: isOn(readSetting(db, MARKETING_FLAG_SETTINGS.automation)),
   };
 }
 
-/** Campaigns build on membership segments and consent, so they need membership switched on too. */
+/**
+ * Campaigns build on membership segments and consent, so they need membership switched on too.
+ * Automation sends through the campaign path, so it needs campaigns as well.
+ */
 export function marketingModuleEnabled(db: Database.Database, module: MarketingModule): boolean {
   const flags = readMarketingFlags(db);
   if (!flags.center || !flags[module]) return false;
-  return module === 'campaigns' ? flags.membership : true;
+  if (module === 'campaigns') return flags.membership;
+  if (module === 'automation') return flags.membership && flags.campaigns;
+  return true;
 }
 
 const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
