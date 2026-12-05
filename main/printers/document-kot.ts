@@ -7,6 +7,7 @@ import type { PrintConceptId } from '../../shared/print/concepts';
 import type { PrinterCutMode } from './profiles';
 import type { ThermalPrinterCapabilities } from '../../shared/print/thermal-capabilities';
 import type { RasterSemanticLineGroup } from '../../shared/print/raster';
+import type { KotTicketKind } from '../../shared/print/document';
 import { ticketItemLine } from '../../shared/item-line';
 import {
   buildEscPos,
@@ -43,11 +44,18 @@ import {
 
 /** Normalize raw order/items/station rows into an authoritative KOT snapshot. */
 export function buildKotPrintData(order: any, items: any[], stationName: string): KotPrintData {
+  const ticketKind: KotTicketKind | null =
+    order?.kot_ticket_kind === 'cancel' || order?.kot_ticket_kind === 'takeaway'
+      ? order.kot_ticket_kind
+      : null;
   const ticketItems = Array.isArray(items)
-    ? items.filter((item: any) => isKotItemPending(item?.status))
+    ? ticketKind
+      ? items
+      : items.filter((item: any) => isKotItemPending(item?.status))
     : [];
   return {
     stationName: String(stationName ?? ''),
+    ...(ticketKind ? { ticketKind } : {}),
     ...(typeof order?.show_large_order_number === 'boolean'
       ? { showLargeOrderNumber: order.show_large_order_number }
       : {}),
@@ -266,6 +274,30 @@ function kotHeaderLines(
   );
   // Without a table the order number is the only way the kitchen can match the ticket.
   const title = table && header.table ? table : orderNumber;
+  if (header.ticketBanner) {
+    const notice = thermalSafeText(
+      labelOf(header.ticketBanner),
+      header.ticketBanner.conceptId
+        ? printLabel('en', header.ticketBanner.conceptId as PrintConceptId)
+        : 'NOTICE',
+      options.language,
+      options.arabicShaping,
+      options.capabilities,
+    );
+    lines.push(
+      '{CENTER}{DOUBLE_HEIGHT}{BOLD}' +
+        truncateShapedLine(
+          `*** ${notice} ***`,
+          cols,
+          options.arabicShaping,
+          options.language,
+          options.capabilities,
+        ) +
+        '{/BOLD}{/DOUBLE_HEIGHT}{/CENTER}',
+    );
+    sourceLines?.push(`*** ${labelOf(header.ticketBanner)} ***`);
+    sourceControlLines?.push(lines.at(-1) ?? '');
+  }
   lines.push(
     '{CENTER}{DOUBLE_HEIGHT}{BOLD}' +
       truncateShapedLine(

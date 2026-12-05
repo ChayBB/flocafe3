@@ -1210,6 +1210,50 @@ async function runTests() {
           tickets.some((t) => t.includes('Iced Tea') && !t.includes('Pad Thai')),
         `both layout prints one ticket per item and one combined ticket (got ${tickets.length})`,
       );
+      await request(app)
+        .put(`/api/printers/${kitchenPrinterId}`)
+        .send({ kot_print_layout: 'combined' });
+      const itemId = (name: string) =>
+        (
+          db
+            .prepare('SELECT id FROM order_items WHERE order_id = ? AND product_name = ?')
+            .get(kitchenOrderId, name) as { id: number }
+        ).id;
+      const { printKitchenChangeKot } = require('../main/routes/printers');
+      db.prepare("UPDATE order_items SET status = 'cancelled' WHERE id = ?").run(
+        itemId('Pad Thai'),
+      );
+      tickets.length = 0;
+      const cancelTicket = await printKitchenChangeKot(
+        kitchenOrderId,
+        [itemId('Pad Thai')],
+        'cancel',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert(
+        cancelTicket.printed === 1 &&
+          tickets.length === 1 &&
+          tickets[0].includes('ITEMS CANCELLED') &&
+          tickets[0].includes('Pad Thai') &&
+          !tickets[0].includes('Iced Tea'),
+        `a cancelled item prints a cancellation ticket with only that item (got ${tickets.length})`,
+      );
+      db.prepare("UPDATE order_items SET status = 'preparing' WHERE id = ?").run(
+        itemId('Iced Tea'),
+      );
+      tickets.length = 0;
+      await printKitchenChangeKot(kitchenOrderId, [itemId('Iced Tea')], 'takeaway');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert(
+        tickets.length === 1 &&
+          tickets[0].includes('CHANGED TO TAKEAWAY') &&
+          tickets[0].includes('Iced Tea') &&
+          !tickets[0].includes('Pad Thai'),
+        `an item changed to takeaway prints a takeaway ticket (got ${tickets.length})`,
+      );
+      db.prepare("UPDATE order_items SET status = 'pending' WHERE order_id = ?").run(
+        kitchenOrderId,
+      );
       const { printerBeepBytes } = require('../main/printers/formatting-helpers');
       assert(
         printerBeepBytes({ beep_before_print: 'buzzer', beep_count: 2 })?.toString('hex') ===

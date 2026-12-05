@@ -1,3 +1,4 @@
+import type { KotTicketKind } from '../../shared/print/document';
 import { translateOrderMenuItems } from '../services/menu-translations';
 import { formatPhoneLocal } from '../lib/phone';
 import {
@@ -2044,6 +2045,86 @@ export async function printOrderKot(
     console.error('[API] Internal error:', error);
     return { status: 500, body: { error: 'Internal server error' }, error };
   }
+}
+
+/**
+ * Prints a change ticket (cancelled, or changed to takeaway) at each kitchen printer that already
+ * holds a ticket for these items. A cancelled item whose ticket never printed leaves the unprinted
+ * list instead.
+ */
+export async function printKitchenChangeKot(
+  orderId: number | string,
+  itemIds: readonly (number | string)[],
+  kind: KotTicketKind,
+  signal?: AbortSignal,
+): Promise<{ printed: number; failed: number }> {
+  const outcome = { printed: 0, failed: 0 };
+  if (itemIds.length === 0 || !isKotPrintingEnabled()) return outcome;
+  const db = getDatabase();
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId) as
+    | Record<string, unknown>
+    | undefined;
+  if (!order || (order.release_status && order.release_status !== 'released')) return outcome;
+  const wanted = new Set(itemIds.map(String));
+  const items = getEffectiveOrderItems(db, String(orderId)).filter(
+    (item: { id?: unknown; requires_kitchen?: unknown }) =>
+      wanted.has(String(item?.id)) && isKitchenItem(item),
+  );
+  if (items.length === 0) return outcome;
+  if (order.table_id) {
+    const table = db.prepare('SELECT number FROM tables WHERE id = ?').get(order.table_id) as
+      | { number: string }
+      | undefined;
+    if (table) order.table = { name: table.number };
+  }
+  order.kot_ticket_kind = kind;
+  order.show_large_order_number =
+    tenantSettingValue(db, 'bill_show_large_order_number') !== 'false';
+  const fallbackPrinter = db
+    .prepare(
+      `SELECT * FROM printers WHERE connection_type != 'webusb' ORDER BY is_default DESC, name LIMIT 1`,
+    )
+    .get();
+  const kotLanguage = resolveTenantKotLanguage(db);
+
+  const numericOrderId = Number(order.id);
+  for (const group of routeItemsToStations(db, items)) {
+    if (group.kdsOnly || group.items.length === 0) continue;
+    const pending = findUnprintedKot(numericOrderId, group.stationName);
+    const neverPrinted = new Set(pending?.item_ids ?? []);
+    const ids = group.items.map((item) => Number(item?.id)).filter(Number.isFinite);
+    if (kind === 'cancel' && neverPrinted.size > 0) {
+      clearUnprintedKot(numericOrderId, group.stationName, ids);
+    }
+    const ticket = group.items.filter((item) => !neverPrinted.has(Number(item?.id)));
+    const printer = group.printer || fallbackPrinter;
+    if (ticket.length === 0 || !printer) continue;
+    const result = await printKOTDetailed(
+      order,
+      ticket,
+      group.stationName,
+      false,
+      printer,
+      signal,
+      undefined,
+      kotLanguage,
+    );
+    if (result.ok) {
+      outcome.printed++;
+      const key = ticket
+        .map((item) => Number(item?.id))
+        .sort((a, b) => a - b)
+        .join(',');
+      announceKotOnPrinter(printer, `kot-${kind}:${order.id}:${group.stationName}:${key}`);
+    } else {
+      outcome.failed++;
+      console.warn(
+        `[Print KOT] ${kind} ticket for order ${order.id} at ${group.stationName} failed:`,
+        result.detail,
+      );
+    }
+  }
+  return outcome;
 }
 
 router.get(

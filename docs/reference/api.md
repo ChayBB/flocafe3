@@ -494,7 +494,8 @@ does not wrap the handler again.
 
 `PATCH .../cancel` is a policy switch, not a plain status write:
 
-- `409` (`ITEM_PREPARING`) for an item in `preparing`, for every role even with a valid manager PIN.
+- `409` (`ITEM_STATUS_CHANGED`) when a void was approved for a `ready` item that the kitchen moved
+  back to `preparing` while the PIN was checked.
 - `403` without `orders.item.void` (shipped to `ROLE_ACCESS.sales`) when the item is already in
   `ready`, and `403` without it again for an item that is already `voided`,
   `void_adjustment` or `refunded`. Every other status, including `pending`, `served` and an item
@@ -512,15 +513,18 @@ does not wrap the handler again.
   `cancelled` and restores the recorded inventory deduction and recipe components.
 - Cancelling the last active item cancels the order and frees its table.
 - `orders.item.cancel` ships to `owner`, `manager` and `server`, so service staff can take back an
-  item the kitchen has not started. Cancelling a `pending` item also sets `service_change` to
-  `cancelled` and `service_change_at`. The KDS shows the notice in Preparing for 30 seconds from
+  item without a PIN while it is `pending` or `preparing`. Cancelling a `pending` or `preparing`
+  item also sets `service_change` to `cancelled` and `service_change_at`, and prints a
+  cancellation ticket at each kitchen printer that already printed its ticket (see
+  [Kitchen change tickets](../architecture/printing.md#kitchen-change-tickets)). The KDS shows the notice in Preparing for 30 seconds from
   cancellation, then in Served for the rest of the 15-minute visibility period, subject to the
   display's enabled stages. It retains the cancelled status. Restoring the item clears the flag.
 - `override_pin` attempts are rate limited per canonical client IP, not per item, to slow brute force (counting only failed attempts; 429 after 5 failed attempts within 15 minutes; serialized to prevent concurrent brute-force races).
 
 `PATCH /:orderId/items/:itemId/takeaway` (`orders.create`, item cancel limiter) packs an item that
 is `pending`, `preparing` or `ready` to go: it sets `service_change` to `takeaway` and records an
-`item_changed_to_takeaway` audit entry, and the KDS shows the item flagged. It returns
+`item_changed_to_takeaway` audit entry, the KDS shows the item flagged, and the kitchen printer
+that printed its ticket gets a takeaway change ticket. It returns
 `{ order: { ...order, items } }`; `409` for an item already served or cancelled, `400` for a
 completed or cancelled order.
 

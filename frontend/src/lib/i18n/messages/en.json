@@ -1648,6 +1648,8 @@
     "kot": {
       "title": "Kitchen Order Ticket",
       "banner": "KITCHEN ORDER TICKET",
+      "cancelBanner": "ITEMS CANCELLED",
+      "takeawayBanner": "CHANGED TO TAKEAWAY",
       "station": "Station",
       "type": "Type",
       "noPendingItems": "No pending items",

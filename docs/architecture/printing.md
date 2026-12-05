@@ -87,6 +87,17 @@ The contact block also records
 `addressSource`, so a printed slip records whether the address came from the order or from the
 customer's standing record.
 
+### Kitchen change tickets
+
+`printKitchenChangeKot` in `main/routes/printers.ts` prints a kitchen ticket for items that changed
+after their ticket printed. It sets `ticketKind` on `KotPrintData`: `cancel` (banner
+`print.kot.cancelBanner`) when service staff cancel a `pending` or `preparing` item, and `takeaway`
+(banner `print.kot.takeawayBanner`) when an item changes to takeaway. The banner prints above the
+ticket title, and the ticket lists only the changed items, routed to the same stations as the
+original ticket. A station whose original ticket is still unprinted gets no change ticket; a
+cancelled item leaves that station's unprinted entry. A change ticket that fails to print is logged
+and is not added to the unprinted list.
+
 ### Item names on bills, order slips, and kitchen tickets
 
 Receipts and kitchen tickets (both render paths) and the browser order slip name an item through

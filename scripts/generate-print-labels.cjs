@@ -102,6 +102,8 @@ const PRINT_NAMESPACE_KEYS = [
   'print.pointsRedeemed',
   'print.kot.title',
   'print.kot.banner',
+  'print.kot.cancelBanner',
+  'print.kot.takeawayBanner',
   'print.kot.station',
   'print.kot.type',
   'print.kot.noPendingItems',
