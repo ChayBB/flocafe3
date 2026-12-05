@@ -19,6 +19,8 @@ interface MarketingOption {
   hint: SettingsKey;
   href: string | null;
   group?: PromoGroup;
+  /** A section further down this Marketing settings page. */
+  section?: string;
 }
 
 // Automatic promotions apply without a code; codes need the customer to show one or redeem points.
@@ -48,7 +50,8 @@ const OPTIONS: MarketingOption[] = [
     id: 'points',
     title: 'marketingPoints',
     hint: 'marketingPointsHint',
-    href: '/settings?tab=loyalty',
+    href: null,
+    section: 'loyalty-program',
   },
   {
     id: 'coupons',
@@ -71,7 +74,8 @@ const OPTIONS: MarketingOption[] = [
     id: 'rules',
     title: 'marketingRules',
     hint: 'marketingRulesHint',
-    href: '/settings?tab=discounts',
+    href: null,
+    section: 'discount-limits',
   },
 ];
 
@@ -111,7 +115,7 @@ export function MarketingMembersCard() {
                 <span className="block font-medium text-foreground">{t(option.title)}</span>
                 <span className="block text-sm text-muted-foreground">{t(option.hint)}</span>
               </span>
-              {option.href || option.group ? (
+              {option.href || option.group || option.section ? (
                 <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
               ) : (
                 <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
@@ -129,10 +133,16 @@ export function MarketingMembersCard() {
                 >
                   {body}
                 </Link>
-              ) : option.group ? (
+              ) : option.group || option.section ? (
                 <button
                   type="button"
-                  onClick={() => setGroup(option.group ?? null)}
+                  onClick={() =>
+                    option.section
+                      ? document
+                          .querySelector(`[data-setting-section="${option.section}"]`)
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      : setGroup(option.group ?? null)
+                  }
                   className="flex w-full items-center gap-3 px-6 py-4 text-start transition-colors hover:bg-muted/60"
                 >
                   {body}

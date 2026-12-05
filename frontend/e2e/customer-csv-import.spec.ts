@@ -9,7 +9,7 @@ test('imports a Google Contacts CSV from Settings Customers', async ({ page }) =
   await page.getByRole('button', { name: 'Sign In' }).click();
   await page.waitForURL('**/pos/**');
   await page.goto('/settings');
-  await page.getByRole('button', { name: 'Customers', exact: true }).click();
+  await page.getByRole('button', { name: 'Marketing & Members', exact: true }).click();
   const email = `import-${randomUUID()}@example.com`;
   const form = page.locator('[data-setting-section="customer-csv-import"]');
   const file = {
