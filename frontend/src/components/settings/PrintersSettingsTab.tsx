@@ -1167,7 +1167,22 @@ export function PrintersSettingsTab({
               {printerForm.prints_kot && (
                 <KotTicketSettings
                   printerId={editingPrinterId}
+                  printerName={printerForm.name}
                   editable={canManagePrinters}
+                  otherPrinters={hwPrinters
+                    .filter(
+                      (p) =>
+                        p.id !== editingPrinterId &&
+                        p.prints_kot !== false &&
+                        p.connection_type !== 'webusb',
+                    )
+                    .map((p) => ({ id: p.id, name: p.name }))}
+                  layoutUnsupported={
+                    printerForm.connection_type === 'webusb' ||
+                    (printingForm.printMethod === 'browser' &&
+                      typeof window !== 'undefined' &&
+                      !window.electronAPI)
+                  }
                   buzzer={
                     <BuzzerPatternSettings
                       value={{

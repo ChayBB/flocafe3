@@ -115,6 +115,15 @@ targets of at least 36 dots. `previewKotLayout` in `main/printers/thermal.ts` ru
 over the samples in `shared/print/kot-layout-samples.ts` and returns the raster requests, which the
 settings preview paints with `paintRasterRequest`.
 
+Before rendering, `prepareKotLayoutItems` applies the layout's item options: rows with the same
+name, variant, add-ons, notes, weight, and status merge, and category sorting uses each product's
+category and `sort_order` (looked up by `kotLayoutRenderOptions` in `thermal.ts`), returning a
+heading per row. The same function adds the banners: `kotAddOnRound` clusters the order's
+`order_items.created_at` values (a gap over 5 seconds starts a new round) to number the ticket's
+round, and `isKotReprint` checks `main/services/printed-kots.ts`, an in-memory record that
+`printOrderKot` and `autoPrintReleasedOrderKot` fill with the item ids of each ticket that printed. Bill
+`print_logs` do not record kitchen tickets, so neither banner reads them.
+
 ### Item names on bills, order slips, and kitchen tickets
 
 Receipts and kitchen tickets (both render paths) and the browser order slip name an item through

@@ -298,11 +298,23 @@ as before.
 quantities, notes and options, and details (in screen pixels at 96 per inch, converted to the
 printer's resolution), plus spacing, separators, footer lines, the quantity position and format,
 the note style, and which header details print. Item names, quantities, notes, options, and order
-notes always print. The preview estimates the paper length and warns when text is too large for the
-head. **Save ticket** stores the layout for that printer only (`printer_kot_layout`, keyed by
-printer id); **Reset to built-in** followed by **Save ticket** removes it, and **Test print** prints
-the sample order with the unsaved values without creating an order. A layout applies to ESC/POS
-kitchen tickets over USB and the network; the browser and WebUSB paths keep the built-in ticket.
+notes always print. **Ticket layout > Items** can merge identical lines (same options and notes)
+into one with the summed quantity, and sort items by menu category with optional category
+headings; uncategorized items print last under "Other". **Information shown** also controls two
+banners: "Add-on order #N" on tickets for items sent after the first round of the order (items
+created within 5 seconds of each other count as one round), and "Reprint" when every item on the
+ticket already printed on that station since the app started (tracked in memory for 12 hours).
+Change tickets for cancelled or takeaway items never show these banners.
+
+The preview estimates the paper length and warns when text is too large for the head; **Compare
+paper** estimates the length of the current sample with the built-in ticket and presets A, B, and
+C. **Save ticket** stores the layout for that printer only (`printer_kot_layout`, keyed by printer
+id); **Reset to built-in** followed by **Save ticket** removes it, and **Test print** prints the
+sample order with the unsaved values without creating an order. Under **Template**, a layout can be
+copied from another KOT printer, exported to a JSON file, or imported from one; these change the
+form only until **Save ticket**. A layout applies to ESC/POS
+kitchen tickets over USB and the network; the browser and WebUSB paths keep the built-in ticket,
+and the panel says so for a WebUSB printer or a browser terminal set to Browser Print.
 On a printer without raster support, sizes round to normal or double height and boxed or
 white-on-black notes print bold.
 

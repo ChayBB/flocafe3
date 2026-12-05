@@ -123,6 +123,7 @@ import {
   listUnprintedKots,
   recordUnprintedKot,
 } from '../services/unprinted-kots';
+import { recordPrintedKot } from '../services/printed-kots';
 import { clockNow } from '../lib/clock';
 
 const router = Router();
@@ -1932,8 +1933,10 @@ export async function printOrderKot(
         printer: ticketPrinter,
       };
       const ids = ticketItems.map((item) => Number(item?.id)).filter(Number.isFinite);
-      if (result.ok) outcome.printedIds.push(...ids);
-      else {
+      if (result.ok) {
+        outcome.printedIds.push(...ids);
+        recordPrintedKot(Number(order.id), station, ids);
+      } else {
         outcome.failure ??= result;
         outcome.failedIds.push(...ids);
       }
@@ -2671,10 +2674,9 @@ export async function autoPrintReleasedOrderKot(
       );
       if (result.ok) {
         anyPrinted = true;
-        const printedKey = group.items
-          .map((item: { id?: unknown }) => Number(item?.id))
-          .sort((a: number, b: number) => a - b)
-          .join(',');
+        const printedIds = group.items.map((item: { id?: unknown }) => Number(item?.id));
+        recordPrintedKot(Number(orderId), group.stationName, printedIds);
+        const printedKey = [...printedIds].sort((a: number, b: number) => a - b).join(',');
         announceKotOnPrinter(
           group.printer || printer,
           `kot:${orderId}:${group.stationName}:${printedKey}`,

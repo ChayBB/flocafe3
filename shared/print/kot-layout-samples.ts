@@ -6,6 +6,8 @@ export const KOT_LAYOUT_SAMPLES = [
   'longName',
   'notes',
   'modifiers',
+  'addOn',
+  'reprint',
   'cancel',
   'takeaway',
 ] as const;
@@ -22,6 +24,8 @@ interface SampleItem {
   status: string;
   special_instructions?: string;
   addons?: { name: string; quantity?: number }[];
+  kot_category_name?: string;
+  kot_category_order?: number;
 }
 
 const NAMES = {
@@ -38,6 +42,9 @@ const NAMES = {
     egg: 'ไข่ดาว',
     extraShrimp: 'กุ้งเพิ่ม',
     orderNote: 'ลูกค้าแพ้ถั่ว',
+    mains: 'อาหารจานหลัก',
+    soups: 'ต้มและแกง',
+    drinks: 'เครื่องดื่ม',
   },
   en: {
     table: '12',
@@ -52,6 +59,9 @@ const NAMES = {
     egg: 'Fried egg',
     extraShrimp: 'Extra prawns',
     orderNote: 'Guest is allergic to peanuts',
+    mains: 'Mains',
+    soups: 'Soups',
+    drinks: 'Drinks',
   },
 };
 
@@ -76,10 +86,30 @@ export function kotLayoutSample(
     ...extra,
   });
   switch (sample) {
-    case 'multi':
+    case 'multi': {
+      const main = { kot_category_name: n.mains, kot_category_order: 1 };
+      const soup = { kot_category_name: n.soups, kot_category_order: 2 };
+      const drink = { kot_category_name: n.drinks, kot_category_order: 3 };
       return {
         order,
-        items: [item(n.padThai, 2), item(n.tomYum), item(n.rice, 3), item(n.tea, 2)],
+        items: [
+          item(n.tea, 2, drink),
+          item(n.padThai, 1, main),
+          item(n.tomYum, 1, soup),
+          item(n.padThai, 1, main),
+          item(n.rice, 3, main),
+        ],
+      };
+    }
+    case 'addOn':
+      return {
+        order: { ...order, kot_preview_round: 2 },
+        items: [item(n.tea, 2), item(n.rice)],
+      };
+    case 'reprint':
+      return {
+        order: { ...order, kot_preview_reprint: true },
+        items: [item(n.padThai, 2), item(n.tomYum)],
       };
     case 'longName':
       return { order, items: [item(n.long), item(n.rice, 2)] };

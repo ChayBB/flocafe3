@@ -1,7 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, Printer, RotateCcw, Save, Undo2 } from 'lucide-react';
+import {
+  ChevronDown,
+  Copy,
+  Download,
+  Printer,
+  RotateCcw,
+  Ruler,
+  Save,
+  Undo2,
+  Upload,
+} from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
@@ -13,8 +23,11 @@ import {
   KOT_LAYOUT_PRESETS,
   KOT_NOTE_INDENT_RANGE,
   KOT_SPACING_RANGE,
+  kotLayoutExport,
   kotLayoutPreset,
   kotLayoutWarnings,
+  parseKotLayoutImport,
+  type KotItemOptions,
   type KotLayoutConfig,
   type KotLayoutWarning,
   type KotTypography,
@@ -54,6 +67,8 @@ const TOGGLEABLE: readonly (keyof KotVisibility)[] = [
   'orderNumber',
   'orderType',
   'customer',
+  'round',
+  'reprint',
 ];
 
 const sameLayout = (a: KotLayoutConfig | null, b: KotLayoutConfig | null) =>
@@ -142,15 +157,29 @@ function paintPreview(canvas: HTMLCanvasElement, preview: PreviewResponse): numb
   return height;
 }
 
+/** Paper a preview would use, in millimetres, painted off screen. */
+function previewLengthMm(preview: PreviewResponse): number {
+  const height = paintPreview(document.createElement('canvas'), preview);
+  return Math.round(height / preview.head.dotsPerMm);
+}
+
 export function KotTicketSettings({
   printerId,
+  printerName,
   editable,
+  otherPrinters,
+  layoutUnsupported,
   ticketMode,
   buzzer,
   paper,
 }: {
   printerId: string | null;
+  printerName: string;
   editable: boolean;
+  /** Other saved KOT printers whose layout can be copied. */
+  otherPrinters: readonly { id: string; name: string }[];
+  /** Kitchen tickets for this printer go through the browser or WebUSB, which keep the built-in ticket. */
+  layoutUnsupported: boolean;
   /** The existing combined / one-per-item ticket choice. */
   ticketMode: ReactNode;
   /** The existing buzzer settings. */
@@ -167,8 +196,15 @@ export function KotTicketSettings({
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [paperMm, setPaperMm] = useState<number | null>(null);
-  const [busy, setBusy] = useState<'save' | 'test' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'test' | 'compare' | null>(null);
+  const [comparison, setComparison] = useState<{
+    key: string;
+    rows: { preset: string; mm: number }[];
+  } | null>(null);
+  const [copySource, setCopySource] = useState('');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const importRef = useRef<HTMLInputElement | null>(null);
+  const comparisonKey = `${sample}:${JSON.stringify(draft)}`;
   const dirty = loaded && !sameLayout(saved, draft);
   const disabled = !editable || !printerId;
 
@@ -295,6 +331,67 @@ export function KotTicketSettings({
       setBusy(null);
     }
   };
+
+  const exportLayout = () => {
+    if (!draft) return;
+    const blob = new Blob([JSON.stringify(kotLayoutExport(draft), null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `kot-layout-${(printerName || 'printer').replace(/[^\p{L}\p{N}_-]+/gu, '-')}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const importLayout = async (file: File | undefined) => {
+    if (!file) return;
+    const result = parseKotLayoutImport(await file.text());
+    if (typeof result === 'string') {
+      toast.error(t('kotLayoutImportFailed'));
+      return;
+    }
+    setDraft(result);
+    toast.success(t('kotLayoutImported'));
+  };
+
+  const copyFromPrinter = async () => {
+    if (!copySource) return;
+    try {
+      const { data } = await api.get<{ layout: KotLayoutConfig | null }>(
+        `/printer-kot-layout/${copySource}`,
+      );
+      setDraft(data.layout);
+      toast.success(t('kotLayoutCopied'));
+    } catch {
+      toast.error(t('kotLayoutCopyFailed'));
+    }
+  };
+
+  const comparePresets = async () => {
+    if (!printerId) return;
+    setBusy('compare');
+    const key = comparisonKey;
+    try {
+      const rows: { preset: string; mm: number }[] = [];
+      for (const preset of [null, ...KOT_LAYOUT_PRESETS] as const) {
+        const { data } = await api.post<PreviewResponse>(
+          `/printer-kot-layout/${printerId}/preview`,
+          { layout: preset ? applyKotLayoutPreset(draft, preset) : null, sample },
+        );
+        rows.push({ preset: preset ?? 'legacy', mm: previewLengthMm(data) });
+      }
+      setComparison({ key, rows });
+    } catch {
+      toast.error(t('kotLayoutPreviewFailed'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const setItems = (change: Partial<KotItemOptions>) =>
+    update((layout) => ({ ...layout, items: { ...layout.items, ...change } }));
 
   const presetValue = draft ? draft.preset : 'legacy';
   const ty = draft?.typography;
@@ -435,6 +532,15 @@ export function KotTicketSettings({
           </span>
         )}
       </header>
+      {layoutUnsupported && (
+        <p
+          role="note"
+          data-testid="kot-layout-unsupported"
+          className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+        >
+          {t('kotLayoutUnsupportedPath')}
+        </p>
+      )}
 
       <div className="grid gap-6 pb-4 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
         <div className="min-w-0">
@@ -468,6 +574,70 @@ export function KotTicketSettings({
                   </span>
                 </label>
               ))}
+              <div className="space-y-2 pt-2" data-testid="kot-layout-template">
+                <p className="text-xs font-semibold text-muted-foreground">
+                  {t('kotLayoutTemplate')}
+                </p>
+                {otherPrinters.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label={t('kotLayoutCopyFrom')}
+                      value={copySource}
+                      disabled={disabled}
+                      onChange={(event) => setCopySource(event.target.value)}
+                      className="min-w-0 flex-1 rounded-lg border border-border bg-card px-2 py-1.5 text-xs text-foreground"
+                    >
+                      <option value="">{t('kotLayoutCopyFrom')}</option>
+                      {otherPrinters.map((printer) => (
+                        <option key={printer.id} value={printer.id}>
+                          {printer.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => void copyFromPrinter()}
+                      disabled={disabled || !copySource}
+                      className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                    >
+                      <Copy size={14} />
+                      {t('kotLayoutCopy')}
+                    </button>
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={exportLayout}
+                    disabled={!draft}
+                    className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                  >
+                    <Download size={14} />
+                    {t('kotLayoutExport')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => importRef.current?.click()}
+                    disabled={disabled}
+                    className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                  >
+                    <Upload size={14} />
+                    {t('kotLayoutImport')}
+                  </button>
+                  <input
+                    ref={importRef}
+                    type="file"
+                    accept="application/json,.json"
+                    className="hidden"
+                    data-testid="kot-layout-import-file"
+                    onChange={(event) => {
+                      void importLayout(event.target.files?.[0]);
+                      event.target.value = '';
+                    }}
+                  />
+                </div>
+                <p className="text-[11px] text-muted-foreground">{t('kotLayoutTemplateNote')}</p>
+              </div>
             </div>,
           )}
 
@@ -730,7 +900,33 @@ export function KotTicketSettings({
                       {label}
                     </label>
                   ))}
-                  <p className="text-[11px] text-muted-foreground">{t('kotLayoutGroupingLater')}</p>
+                  <p className="pt-1 text-xs font-semibold text-muted-foreground">
+                    {t('kotLayoutItems')}
+                  </p>
+                  {(
+                    [
+                      ['merge', t('kotLayoutItemsMerge'), false],
+                      ['sortByCategory', t('kotLayoutItemsSort'), false],
+                      ['categoryHeaders', t('kotLayoutItemsHeaders'), !draft.items.sortByCategory],
+                    ] as const
+                  ).map(([key, label, locked]) => (
+                    <label
+                      key={key}
+                      className={`flex items-center gap-2 text-sm ${
+                        locked ? 'text-muted-foreground' : 'text-foreground'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={draft.items[key]}
+                        disabled={disabled || locked}
+                        onChange={(event) => setItems({ [key]: event.target.checked })}
+                        className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                  <p className="text-[11px] text-muted-foreground">{t('kotLayoutItemsNote')}</p>
                 </>
               ) : (
                 needsLayout
@@ -832,6 +1028,18 @@ export function KotTicketSettings({
               </p>
             )}
             {previewFailed && <p className="text-destructive">{t('kotLayoutPreviewFailed')}</p>}
+            {comparison?.key === comparisonKey && (
+              <ul className="space-y-0.5" data-testid="kot-layout-comparison">
+                {comparison.rows.map((row) => (
+                  <li key={row.preset}>
+                    {t('kotLayoutCompareRow', {
+                      preset: t(`kotLayoutPreset_${row.preset}` as 'kotLayoutPreset_legacy'),
+                      length: row.mm,
+                    })}
+                  </li>
+                ))}
+              </ul>
+            )}
             {warnings.map((warning) => (
               <p key={warning.code} role="alert" className="text-amber-700 dark:text-amber-300">
                 {warningText(warning)}
@@ -839,6 +1047,15 @@ export function KotTicketSettings({
             ))}
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void comparePresets()}
+              disabled={!printerId || busy !== null}
+              className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+            >
+              <Ruler size={14} />
+              {t('kotLayoutCompare')}
+            </button>
             <button
               type="button"
               onClick={() => void testPrint()}

@@ -51,6 +51,18 @@ export interface KotVisibility {
   orderNumber: boolean;
   orderType: boolean;
   customer: boolean;
+  /** An "add-on order #N" banner on tickets for items ordered after the first round. */
+  round: boolean;
+  /** A "reprint" banner when the same items already printed on this station. */
+  reprint: boolean;
+}
+
+export interface KotItemOptions {
+  /** Combine lines with the same item, options, and notes into one line. */
+  merge: boolean;
+  sortByCategory: boolean;
+  /** Category headings between groups, when sorted by category. */
+  categoryHeaders: boolean;
 }
 
 export interface KotLayoutConfig {
@@ -60,6 +72,7 @@ export interface KotLayoutConfig {
   layout: KotLayoutSpacing;
   footer: KotFooter;
   visibility: KotVisibility;
+  items: KotItemOptions;
 }
 
 export type PrinterKotLayoutMap = Record<string, KotLayoutConfig & Record<string, unknown>>;
@@ -85,6 +98,14 @@ const DEFAULT_VISIBILITY: KotVisibility = {
   orderNumber: true,
   orderType: false,
   customer: true,
+  round: true,
+  reprint: true,
+};
+
+const DEFAULT_ITEMS: KotItemOptions = {
+  merge: false,
+  sortByCategory: false,
+  categoryHeaders: true,
 };
 
 const DEFAULT_FOOTER: KotFooter = {
@@ -163,11 +184,13 @@ export function kotLayoutPreset(preset: Exclude<KotLayoutPreset, 'custom'>): Kot
     },
     footer: { ...DEFAULT_FOOTER },
     visibility: { ...DEFAULT_VISIBILITY },
+    items: { ...DEFAULT_ITEMS },
   };
 }
 
 /**
- * Applies a preset's typography and spacing to a layout, keeping its footer and visible details.
+ * Applies a preset's typography and spacing to a layout, keeping its footer, visible details, and
+ * item options.
  * Paper, cutter, and buzzer settings live elsewhere and are never touched.
  */
 export function applyKotLayoutPreset(
@@ -181,6 +204,7 @@ export function applyKotLayoutPreset(
     layout: { ...next.layout, separator: current.layout.separator },
     footer: { ...current.footer },
     visibility: { ...current.visibility },
+    items: { ...current.items },
   };
 }
 
@@ -233,6 +257,7 @@ export function normalizeKotLayout(raw: unknown): KotLayoutConfig & Record<strin
   const layout = isRecord(input.layout) ? input.layout : {};
   const footer = isRecord(input.footer) ? input.footer : {};
   const visibility = isRecord(input.visibility) ? input.visibility : {};
+  const items = isRecord(input.items) ? input.items : {};
   const keep = (source: Record<string, unknown>, normalized: object) => ({
     ...source,
     ...normalized,
@@ -318,7 +343,14 @@ export function normalizeKotLayout(raw: unknown): KotLayoutConfig & Record<strin
       orderNumber: bool(visibility.orderNumber, DEFAULT_VISIBILITY.orderNumber),
       orderType: bool(visibility.orderType, DEFAULT_VISIBILITY.orderType),
       customer: bool(visibility.customer, DEFAULT_VISIBILITY.customer),
+      round: bool(visibility.round, DEFAULT_VISIBILITY.round),
+      reprint: bool(visibility.reprint, DEFAULT_VISIBILITY.reprint),
     }) as unknown as KotVisibility,
+    items: keep(items, {
+      merge: bool(items.merge, DEFAULT_ITEMS.merge),
+      sortByCategory: bool(items.sortByCategory, DEFAULT_ITEMS.sortByCategory),
+      categoryHeaders: bool(items.categoryHeaders, DEFAULT_ITEMS.categoryHeaders),
+    }) as unknown as KotItemOptions,
   };
   config.preset = detectKotLayoutPreset(config);
   return config;
@@ -331,6 +363,58 @@ export function kotLayoutError(raw: unknown): string | null {
     return `schemaVersion must be ${KOT_LAYOUT_SCHEMA_VERSION}`;
   }
   return null;
+}
+
+export const KOT_LAYOUT_EXPORT_FORMAT = 'flocafe-kot-layout';
+
+/** A layout as a file another printer or shop can import. */
+export function kotLayoutExport(layout: KotLayoutConfig): Record<string, unknown> {
+  return { format: KOT_LAYOUT_EXPORT_FORMAT, schemaVersion: KOT_LAYOUT_SCHEMA_VERSION, layout };
+}
+
+/** Reads an exported file (or a bare layout object); returns the layout or why it was refused. */
+export function parseKotLayoutImport(raw: unknown): KotLayoutConfig | string {
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return 'not-json';
+    }
+  }
+  if (!isRecord(parsed)) return 'not-a-layout';
+  const wrapped = parsed.format === KOT_LAYOUT_EXPORT_FORMAT;
+  const layout = wrapped ? parsed.layout : parsed;
+  if (!isRecord(layout) || !isRecord(layout.typography)) return 'not-a-layout';
+  if (kotLayoutError(layout)) return 'unsupported-version';
+  return normalizeKotLayout(layout);
+}
+
+/**
+ * Which ordering round a ticket belongs to, from the creation times of all the order's items:
+ * items created within a few seconds of each other were sent together. Returns 0 for the first
+ * round, 1 for the first add-on, and so on.
+ */
+export function kotAddOnRound(
+  itemCreatedAts: readonly string[],
+  ticketCreatedAt: string,
+  gapMs = 5000,
+): number {
+  const toMs = (value: string) =>
+    Date.parse(value.includes('T') ? value : `${value.replace(' ', 'T')}Z`);
+  const ticketMs = toMs(ticketCreatedAt);
+  if (!Number.isFinite(ticketMs)) return 0;
+  const times = [...new Set(itemCreatedAts.map(toMs).filter(Number.isFinite))].sort(
+    (a, b) => a - b,
+  );
+  let round = 0;
+  let previous: number | null = null;
+  for (const time of times) {
+    if (time > ticketMs) break;
+    if (previous !== null && time - previous > gapMs) round += 1;
+    previous = time;
+  }
+  return round;
 }
 
 /** Parses the stored per-printer map; a malformed value means no printer has a layout. */

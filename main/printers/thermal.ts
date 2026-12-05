@@ -77,7 +77,11 @@ import {
   renderBillDocumentToCompactLines,
   renderCompactReceiptViaDocument,
 } from './document-compact';
-import { renderKotDocumentToLines, renderKotViaDocument } from './document-kot';
+import {
+  renderKotDocumentToLines,
+  renderKotViaDocument,
+  type KotItemCategory,
+} from './document-kot';
 import {
   renderDeliverySlipViaDocument,
   type DeliverySlipItemRow,
@@ -189,10 +193,12 @@ import {
 } from '../../shared/print/paper-calibration';
 import { kotLayoutSample, type KotLayoutSample } from '../../shared/print/kot-layout-samples';
 import {
+  kotAddOnRound,
   parsePrinterKotLayoutMap,
   PRINTER_KOT_LAYOUT_SETTING,
   type KotLayoutConfig,
 } from '../../shared/print/kot-layout';
+import { isKotReprint } from '../services/printed-kots';
 import {
   buildCalibrationBarsBand,
   buildCalibrationRulerBand,
@@ -1508,7 +1514,7 @@ export async function printKOT(
         ? order.show_large_order_number
         : getSettingValue('bill_show_large_order_number') !== 'false';
     const kotOrder = { ...order, show_large_order_number: showLargeOrderNumber };
-    const kotLayout = kotLayoutRenderOptions(printer, order);
+    const kotLayout = kotLayoutRenderOptions(printer, order, items ?? [], stationName);
     let data: Buffer;
     if (rasterCapabilityEnabled(capabilities)) {
       const documentResult = renderKotViaDocument(kotOrder, items, ticketStationName, {
@@ -2596,9 +2602,71 @@ export function readPrinterKotLayout(printer: any): KotLayoutConfig | null {
   }
 }
 
-type KotLayoutRenderOptions = { layout?: KotLayoutConfig; staffName?: string; printedAt?: Date };
+type KotLayoutRenderOptions = {
+  layout?: KotLayoutConfig;
+  staffName?: string;
+  printedAt?: Date;
+  addOnRound?: number;
+  reprint?: boolean;
+  categories?: Record<string, KotItemCategory>;
+};
 
-function kotLayoutRenderOptions(printer: any, order: any): KotLayoutRenderOptions {
+/** Which round of the order these items were sent in; 0 for the first round. */
+function kotItemsAddOnRound(order: any, items: any[]): number {
+  if (typeof order?.kot_preview_round === 'number') return order.kot_preview_round;
+  const orderId = Number(order?.id);
+  const ticketTimes = items
+    .map((item) => String(item?.created_at ?? ''))
+    .filter(Boolean)
+    .sort();
+  if (!Number.isSafeInteger(orderId) || ticketTimes.length === 0) return 0;
+  try {
+    const rows = getDatabase()
+      .prepare('SELECT DISTINCT created_at FROM order_items WHERE order_id = ?')
+      .all(orderId) as Array<{ created_at?: string | null }>;
+    return kotAddOnRound(
+      rows.map((row) => String(row.created_at ?? '')).filter(Boolean),
+      ticketTimes[0],
+    );
+  } catch {
+    return 0;
+  }
+}
+
+function kotItemCategories(items: any[]): Record<string, KotItemCategory> {
+  const ids = [
+    ...new Set(
+      items
+        .map((item) => item?.product_id)
+        .filter(Boolean)
+        .map(String),
+    ),
+  ];
+  if (ids.length === 0) return {};
+  try {
+    const rows = getDatabase()
+      .prepare(
+        `SELECT p.id AS product_id, c.name AS name, COALESCE(c.sort_order, 0) AS sort_order
+         FROM products p JOIN categories c ON c.id = p.category_id
+         WHERE p.id IN (${ids.map(() => '?').join(',')})`,
+      )
+      .all(...ids) as Array<{ product_id: string; name: string | null; sort_order: number }>;
+    const categories: Record<string, KotItemCategory> = {};
+    for (const row of rows) {
+      if (row.name) categories[String(row.product_id)] = { name: row.name, order: row.sort_order };
+    }
+    return categories;
+  } catch {
+    return {};
+  }
+}
+
+function kotLayoutRenderOptions(
+  printer: any,
+  order: any,
+  items: any[] = [],
+  stationName = '',
+): KotLayoutRenderOptions {
   // A test print or preview may carry an unsaved layout, or null for the built-in ticket.
   const layout =
     printer && 'kot_layout_override' in printer
@@ -2616,7 +2684,25 @@ function kotLayoutRenderOptions(printer: any, order: any): KotLayoutRenderOption
       staffName = undefined;
     }
   }
-  return { layout, printedAt: new Date(), ...(staffName ? { staffName } : {}) };
+  const changeTicket = Boolean(order?.kot_ticket_kind);
+  const addOnRound =
+    layout.visibility.round && !changeTicket ? kotItemsAddOnRound(order, items) : 0;
+  const itemIds = items.map((item) => Number(item?.id)).filter(Number.isSafeInteger);
+  const reprint =
+    layout.visibility.reprint && !changeTicket
+      ? typeof order?.kot_preview_reprint === 'boolean'
+        ? order.kot_preview_reprint
+        : isKotReprint(Number(order?.id), stationName, itemIds)
+      : false;
+  const categories = layout.items.sortByCategory ? kotItemCategories(items) : {};
+  return {
+    layout,
+    printedAt: new Date(),
+    ...(staffName ? { staffName } : {}),
+    ...(addOnRound > 0 ? { addOnRound } : {}),
+    ...(reprint ? { reprint } : {}),
+    ...(Object.keys(categories).length > 0 ? { categories } : {}),
+  };
 }
 
 /** The printer's saved paper calibration, or null when it has none (or no database is open). */
@@ -5063,7 +5149,12 @@ export async function previewKotLayout(
   const createdAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
   const { order, items } = kotLayoutSample(sample, language, createdAt);
   const raster = rasterCapabilityEnabled(capabilities);
-  const options = kotLayoutRenderOptions({ ...printer, kot_layout_override: layout }, order);
+  const options = kotLayoutRenderOptions(
+    { ...printer, kot_layout_override: layout },
+    order,
+    items,
+    String(printer?.name ?? ''),
+  );
   const result = renderKotViaDocument(order, items, String(printer?.name ?? ''), {
     columns,
     language,

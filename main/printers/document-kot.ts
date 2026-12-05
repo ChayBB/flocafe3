@@ -15,6 +15,7 @@ import {
   kotPxToDots,
   type KotAlignment,
   type KotElementSize,
+  type KotItemOptions,
   type KotLayoutConfig,
 } from '../../shared/print/kot-layout';
 import { ticketItemLine } from '../../shared/item-line';
@@ -51,17 +52,29 @@ import {
 
 // Normalization (caller-side, main-process layer).
 
+/** An order item row as loaded from the database or a sample. */
+type KotSourceRow = Record<string, unknown>;
+
+function kotTicketKindOf(order: { kot_ticket_kind?: unknown } | null | undefined) {
+  const kind = order?.kot_ticket_kind;
+  return kind === 'cancel' || kind === 'takeaway' ? (kind as KotTicketKind) : null;
+}
+
+/** The rows a ticket prints: every given item on a change ticket, otherwise the pending ones. */
+export function buildKotTicketItems<T extends KotSourceRow>(
+  order: { kot_ticket_kind?: unknown } | null | undefined,
+  items: readonly T[],
+): T[] {
+  if (!Array.isArray(items)) return [];
+  return kotTicketKindOf(order)
+    ? [...items]
+    : items.filter((item) => isKotItemPending(item?.status));
+}
+
 /** Normalize raw order/items/station rows into an authoritative KOT snapshot. */
 export function buildKotPrintData(order: any, items: any[], stationName: string): KotPrintData {
-  const ticketKind: KotTicketKind | null =
-    order?.kot_ticket_kind === 'cancel' || order?.kot_ticket_kind === 'takeaway'
-      ? order.kot_ticket_kind
-      : null;
-  const ticketItems = Array.isArray(items)
-    ? ticketKind
-      ? items
-      : items.filter((item: any) => isKotItemPending(item?.status))
-    : [];
+  const ticketKind = kotTicketKindOf(order);
+  const ticketItems = buildKotTicketItems(order, items);
   return {
     stationName: String(stationName ?? ''),
     ...(ticketKind ? { ticketKind } : {}),
@@ -160,6 +173,12 @@ export interface KotDocumentRenderOptions {
   readonly layout?: KotLayoutConfig | null;
   readonly staffName?: string;
   readonly printedAt?: Date;
+  /** 1 or more for items ordered after the first round; shown as "add-on order #N". */
+  readonly addOnRound?: number;
+  /** The same items already printed on this station. */
+  readonly reprint?: boolean;
+  /** A heading per item row, when the layout sorts by category; null keeps the previous group. */
+  readonly categoryHeadings?: readonly (string | null)[];
 }
 
 /** Typed accessor for one block kind within a KOT document. */
@@ -688,6 +707,18 @@ function renderKotDocumentWithLayout(
 
   if (header) {
     const row = newLayoutRow();
+    if (options.reprint && config.visibility.reprint) {
+      const notice = safe(
+        printLabel(options.language, 'print.kot.reprintBanner'),
+        printLabel('en', 'print.kot.reprintBanner'),
+      );
+      pushLayoutText(
+        row,
+        `*** ${notice} ***`,
+        { ...tableText, alignment: 'center', bold: true, styles: ['inverse'] },
+        options,
+      );
+    }
     if (header.ticketBanner) {
       const notice = safe(
         labelOf(header.ticketBanner),
@@ -719,6 +750,23 @@ function renderKotDocumentWithLayout(
     // The kitchen must always be able to match the ticket, so the order number replaces a hidden table.
     titleText = table ?? orderNumber;
     pushLayoutText(row, titleText, tableText, options);
+    if (options.addOnRound && options.addOnRound > 0 && config.visibility.round) {
+      const label = safe(
+        printLabel(options.language, 'print.kot.addOnBanner'),
+        printLabel('en', 'print.kot.addOnBanner'),
+      );
+      pushLayoutText(
+        row,
+        `${label} #${options.addOnRound}`,
+        {
+          size: size(t.item.fontSize),
+          bold: true,
+          alignment: tableText.alignment,
+          styles: ['boxed'],
+        },
+        options,
+      );
+    }
     const details: string[] = [];
     if (table && config.visibility.orderNumber) details.push(orderNumber);
     if (config.visibility.station && header.stationName.text) {
@@ -771,6 +819,18 @@ function renderKotDocumentWithLayout(
         lines.push(separator);
         pushFeed(lines, config.layout.itemSpacing, dotsPerMm);
       }
+    }
+    const heading = options.categoryHeadings?.[rowIndex];
+    if (heading) {
+      const headingRow = newLayoutRow();
+      pushLayoutText(
+        headingRow,
+        `[ ${safe(heading, heading)} ]`,
+        { size: size(t.note.fontSize), bold: true, styles: ['inverse'] },
+        options,
+      );
+      commitLayoutRow(lines, headingRow, `kot-items-heading-${rowIndex}`, options, lineGap);
+      pushFeed(lines, config.layout.itemSpacing, dotsPerMm);
     }
     const row = newLayoutRow();
     const quantity = formatKotQuantity(item.quantity, t.quantity.format);
@@ -889,6 +949,80 @@ export interface KotDocumentRenderResult {
   readonly rasterGroups: readonly RasterSemanticLineGroup[];
 }
 
+export interface KotItemCategory {
+  readonly name: string;
+  readonly order: number;
+}
+
+function printedItemKey(item: KotSourceRow): string {
+  const addons = parseKotAddons(item?.addons).map((addon) => [addon.name, addon.quantity ?? 1]);
+  return JSON.stringify([
+    String(item?.product_name ?? ''),
+    JSON.stringify(parseVariantSelection(item?.variant_selection) ?? null),
+    addons,
+    String(item?.special_instructions ?? '').trim(),
+    item?.weight ?? null,
+    item?.weight_pending ? 1 : 0,
+    String(item?.status ?? ''),
+  ]);
+}
+
+/**
+ * Applies a layout's item options to the ticket rows: identical lines merge into one with the summed
+ * quantity, and rows sort by category (stable within a category, uncategorized last).
+ */
+export function prepareKotLayoutItems<T extends KotSourceRow>(
+  items: readonly T[],
+  options: KotItemOptions,
+  language: string,
+  categories: Readonly<Record<string, KotItemCategory>> = {},
+): { items: T[]; headings: (string | null)[] } {
+  let rows = Array.isArray(items) ? [...items] : [];
+  if (options.merge) {
+    const merged = new Map<string, T>();
+    for (const item of rows) {
+      const key = printedItemKey(item);
+      const existing = merged.get(key);
+      if (existing) {
+        (existing as KotSourceRow).quantity =
+          (Number(existing.quantity) || 0) + (Number(item?.quantity) || 0);
+      } else {
+        merged.set(key, { ...item });
+      }
+    }
+    rows = [...merged.values()];
+  }
+  if (!options.sortByCategory) return { items: rows, headings: rows.map(() => null) };
+  const categoryOf = (item: T): KotItemCategory | null => {
+    if (typeof item?.kot_category_name === 'string' && item.kot_category_name) {
+      return { name: item.kot_category_name, order: Number(item.kot_category_order) || 0 };
+    }
+    return categories[String(item?.product_id ?? '')] ?? null;
+  };
+  const keyed = rows.map((item, index) => ({ item, index, category: categoryOf(item) }));
+  keyed.sort((a, b) => {
+    if (!a.category || !b.category) {
+      return (a.category ? 0 : 1) - (b.category ? 0 : 1) || a.index - b.index;
+    }
+    return (
+      a.category.order - b.category.order ||
+      a.category.name.localeCompare(b.category.name) ||
+      a.index - b.index
+    );
+  });
+  const other = printLabel(language, 'print.kot.otherItems');
+  const anyCategory = keyed.some((entry) => entry.category);
+  let previous: string | undefined;
+  const headings = keyed.map((entry) => {
+    if (!options.categoryHeaders || !anyCategory) return null;
+    const name = entry.category?.name ?? other;
+    if (name === previous) return null;
+    previous = name;
+    return name;
+  });
+  return { items: keyed.map((entry) => entry.item), headings };
+}
+
 /** Full document-driven KOT pipeline: data -> document -> lines -> bytes. */
 export function renderKotViaDocument(
   order: any,
@@ -907,9 +1041,20 @@ export function renderKotViaDocument(
     layout?: KotLayoutConfig | null;
     staffName?: string;
     printedAt?: Date;
+    addOnRound?: number;
+    reprint?: boolean;
+    categories?: Readonly<Record<string, KotItemCategory>>;
   },
 ): KotDocumentRenderResult {
-  const printData = buildKotPrintData(order, items, stationName);
+  const prepared = opts.layout
+    ? prepareKotLayoutItems(
+        buildKotTicketItems(order, items),
+        opts.layout.items,
+        opts.language,
+        opts.categories,
+      )
+    : null;
+  const printData = buildKotPrintData(order, prepared?.items ?? items, stationName);
   const printContext = buildKotPrintContext({
     columns: opts.columns,
     language: opts.language,
@@ -931,6 +1076,9 @@ export function renderKotViaDocument(
     ...(opts.layout ? { layout: opts.layout } : {}),
     ...(opts.staffName ? { staffName: opts.staffName } : {}),
     ...(opts.printedAt ? { printedAt: opts.printedAt } : {}),
+    ...(opts.addOnRound ? { addOnRound: opts.addOnRound } : {}),
+    ...(opts.reprint ? { reprint: true } : {}),
+    ...(prepared ? { categoryHeadings: prepared.headings } : {}),
   });
   const data = buildEscPos(
     lines,
