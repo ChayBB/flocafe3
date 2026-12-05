@@ -1264,9 +1264,89 @@ async function runTests() {
           tickets[1].includes('Pad Thai'),
         'two beeps go out as their own job before the ticket',
       );
+      const tone = '\x1bB\x01\x1e';
+      const toneJobs = () =>
+        tickets.filter((ticket) => ticket.includes(tone) && !ticket.includes('Pad Thai')).length;
+      const badPattern = await request(app)
+        .put(`/api/printers/${kitchenPrinterId}`)
+        .send({ beep_pattern: 'kot_pattern_99' });
+      assert(badPattern.status === 400, `an unknown rhythm is rejected (got ${badPattern.status})`);
+      const rhythm = await request(app)
+        .put(`/api/printers/${kitchenPrinterId}`)
+        .send({ beep_before_print: 'buzzer', beep_pattern: 'kot_pattern_06' });
+      assert(
+        rhythm.status === 200 &&
+          rhythm.body.printer?.beep_pattern === 'kot_pattern_06' &&
+          rhythm.body.printer?.beep_count === 2,
+        `a printer saves its rhythm and keeps its beep count (got ${rhythm.status} ${rhythm.body.printer?.beep_pattern})`,
+      );
+      const listed = await request(app).get('/api/printers');
+      assert(
+        listed.body.printers?.find((p: any) => p.id === kitchenPrinterId)?.beep_pattern ===
+          'kot_pattern_06',
+        'the printer list loads the saved rhythm',
+      );
+      assert((await printKitchen('combined')) === 200, 'a rhythm printer prints its ticket');
+      assert(
+        tickets.length >= 1 && tickets[0].includes('Pad Thai') && !tickets[0].includes(escP),
+        'a rhythm printer sends the ticket first, with no beep before it',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 3200));
+      assert(
+        toneJobs() === 5 && tickets.length === 6,
+        `pattern 6 sounds five tones after the ticket (got ${toneJobs()} tones, ${tickets.length} jobs)`,
+      );
+      assert((await printKitchen('combined')) === 200, 'the same items print again');
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      assert(
+        toneJobs() === 0,
+        `printing the same items again does not sound the rhythm twice (got ${toneJobs()})`,
+      );
+      tickets.length = 0;
+      const retried = await request(app)
+        .post('/api/printers/print-kot')
+        .send({ orderId: kitchenOrderId, retryStation: 'Kitchen' });
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      assert(
+        retried.status === 200 && toneJobs() === 0,
+        `a reprint of a failed ticket stays silent (got ${retried.status}, ${toneJobs()} tones)`,
+      );
+      tickets.length = 0;
+      const tested = await request(app)
+        .post(`/api/printers/${kitchenPrinterId}/test-buzzer`)
+        .send({ beep_before_print: 'buzzer', beep_count: 2, beep_pattern: 'kot_pattern_07' });
+      assert(
+        tested.status === 200 &&
+          tested.body.support === 'pattern' &&
+          tested.body.duration_ms === 3150,
+        `the buzzer test plays an unsaved rhythm (got ${tested.status} ${JSON.stringify(tested.body)})`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const stopped = await request(app).post(`/api/printers/${kitchenPrinterId}/test-buzzer/stop`);
+      await new Promise((resolve) => setTimeout(resolve, 3200));
+      assert(
+        stopped.body.stopped === true &&
+          toneJobs() === 1 &&
+          !tickets.some((t) => t.includes('Pad')),
+        `stopping the buzzer test ends the rhythm without paper (got ${toneJobs()} tones)`,
+      );
+      const testedLegacy = await request(app)
+        .post(`/api/printers/${kitchenPrinterId}/test-buzzer`)
+        .send({ beep_before_print: 'buzzer', beep_count: 2, beep_pattern: null });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert(
+        testedLegacy.status === 200 &&
+          testedLegacy.body.support === 'pattern' &&
+          tickets.some((ticket) => ticket.includes(`${tone}${tone}`)),
+        'the buzzer test sounds the classic two beeps in one job',
+      );
+      const silentTest = await request(app)
+        .post(`/api/printers/${kitchenPrinterId}/test-buzzer`)
+        .send({ beep_before_print: 'off' });
+      assert(silentTest.status === 409, 'a printer with no buzzer output refuses the buzzer test');
       await request(app)
         .put(`/api/printers/${kitchenPrinterId}`)
-        .send({ beep_before_print: 'off', beep_count: 1 });
+        .send({ beep_before_print: 'off', beep_count: 1, beep_pattern: null });
       db.prepare(
         `INSERT INTO kitchen_stations (id, name, all_categories, kds_only, is_active) VALUES ('stn-kds-only', 'KDS Line', 1, 1, 1)`,
       ).run();

@@ -169,6 +169,13 @@ import {
   parseAddons,
 } from './formatting-helpers';
 import {
+  createBuzzerPlayer,
+  printerBuzzerSupport,
+  printerUsesBuzzerPattern,
+  type BuzzerPlayOutcome,
+  type BuzzerSupport,
+} from './buzzer';
+import {
   applyPaperFeeds,
   maxColumnsForDots,
   parsePrinterPaperCalibrationMap,
@@ -2657,10 +2664,46 @@ async function dispatchPrint(
 
 /** Beeps as its own job and waits it out, so the print data never arrives mid-pulse. */
 export async function soundPrinterBeep(printer: any, signal?: AbortSignal): Promise<void> {
+  if (printerUsesBuzzerPattern(printer)) return;
   const beep = printerBeepBytes(printer);
   if (!beep || printer?.connection_type === 'webusb' || signal?.aborted) return;
   const result = await sendToPrinter(printer, beep, signal);
   if (result.ok) await new Promise((resolve) => setTimeout(resolve, printerBeepSettleMs(printer)));
+}
+
+const kitchenBuzzer = createBuzzerPlayer({
+  send: (printer, data, signal) => sendToPrinter(printer, data, signal),
+});
+
+/** Plays the printer's rhythm once per printed kitchen ticket event, after the ticket is out. */
+export function announceKotOnPrinter(printer: any, eventId: string): BuzzerPlayOutcome {
+  if (!printerUsesBuzzerPattern(printer)) return 'unsupported';
+  return kitchenBuzzer.play(printer, printer.beep_pattern, eventId);
+}
+
+/** Sounds a rhythm without paper so staff can hear it; legacy printers sound their burst. */
+export async function testPrinterBuzzer(
+  printer: any,
+  patternId: string | null,
+): Promise<{ ok: boolean; support: BuzzerSupport; detail?: string }> {
+  const support = printerBuzzerSupport(printer);
+  if (support === 'none') return { ok: false, support, detail: 'No buzzer output is configured' };
+  if (support === 'pattern' && patternId) {
+    kitchenBuzzer.stop(printer);
+    await kitchenBuzzer.idle(printer);
+    const outcome = kitchenBuzzer.play(printer, patternId);
+    return outcome === 'unsupported'
+      ? { ok: false, support, detail: 'Unknown buzzer pattern' }
+      : { ok: true, support };
+  }
+  const beep = printerBeepBytes(printer);
+  if (!beep) return { ok: false, support, detail: 'No buzzer output is configured' };
+  const result = await sendToPrinter(printer, beep);
+  return { ok: result.ok, support, detail: result.ok ? undefined : result.detail };
+}
+
+export function stopPrinterBuzzer(printer: any): boolean {
+  return kitchenBuzzer.stop(printer);
 }
 
 async function sendToPrinter(

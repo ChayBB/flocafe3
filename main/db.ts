@@ -11034,6 +11034,16 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       }
     },
   },
+  {
+    version: 164,
+    name: 'add_printer_beep_pattern',
+    up: () => {
+      // NULL keeps the 1- or 2-beep setting; a rhythm id from shared/buzzer-patterns replaces it.
+      if (!getColumns(db, 'printers').includes('beep_pattern')) {
+        db.exec('ALTER TABLE printers ADD COLUMN beep_pattern TEXT');
+      }
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [
