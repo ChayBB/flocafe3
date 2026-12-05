@@ -52,6 +52,25 @@ withInterfaces(
   },
 );
 
+withInterfaces(
+  {
+    Ethernet: [v4('192.168.1.105')],
+    'Wi-Fi': [v4('192.168.123.20')],
+  } as Ifaces,
+  () => {
+    assert.equal(getLocalIP(), '192.168.123.20', 'the Wi-Fi adapter wins over Ethernet');
+    assert.deepEqual(getAllLocalIPs(), ['192.168.123.20', '192.168.1.105']);
+  },
+);
+
+withInterfaces({ Ethernet: [v4('192.168.1.5')], 'Wi-Fi': [v4('172.20.10.5')] } as Ifaces, () => {
+  assert.equal(getLocalIP(), '172.20.10.5', 'Wi-Fi wins on a less common private range too');
+});
+
+withInterfaces({ ethernet0: [v4('10.0.0.8')] } as Ifaces, () => {
+  assert.equal(getLocalIP(), '10.0.0.8', 'a wired adapter is used when there is no Wi-Fi');
+});
+
 withInterfaces({ docker0: [v4('172.17.0.1')] } as Ifaces, () => {
   assert.equal(
     getLocalIP(),
