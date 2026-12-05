@@ -368,6 +368,20 @@ export const PERMISSION_DEFINITIONS = [
     risk: 'sensitive',
   },
   {
+    id: 'marketing.social.manage',
+    area: 'customers',
+    defaultRoles: OWNER_MANAGER,
+    configurable: true,
+    risk: 'sensitive',
+  },
+  {
+    id: 'marketing.social.publish',
+    area: 'customers',
+    defaultRoles: OWNER,
+    configurable: true,
+    risk: 'sensitive',
+  },
+  {
     id: 'marketing.member.export',
     area: 'customers',
     defaultRoles: OWNER,

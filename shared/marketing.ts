@@ -4,6 +4,7 @@ export const MARKETING_FLAG_SETTINGS = {
   center: 'marketing_center_enabled',
   membership: 'marketing_membership_enabled',
   campaigns: 'marketing_campaigns_enabled',
+  facebook: 'marketing_facebook_enabled',
 } as const;
 
 export type MarketingModule = Exclude<keyof typeof MARKETING_FLAG_SETTINGS, 'center'>;
@@ -12,6 +13,7 @@ export interface MarketingFlags {
   center: boolean;
   membership: boolean;
   campaigns: boolean;
+  facebook: boolean;
 }
 
 /** `live` exists in the schema but has no provider; the backend refuses it. */
@@ -229,3 +231,13 @@ export function validateTiers(raw: unknown): { tiers: TierInput[]; errors: strin
   }
   return { tiers: errors.length > 0 ? [] : sorted, errors };
 }
+
+export const SOCIAL_POST_MAX = 2000;
+export const SOCIAL_POST_STATUSES = [
+  'draft',
+  'scheduled',
+  'publishing',
+  'published',
+  'failed',
+] as const;
+export type SocialPostStatus = (typeof SOCIAL_POST_STATUSES)[number];

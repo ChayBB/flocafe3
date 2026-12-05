@@ -93,15 +93,17 @@ was rejected, so a future reader does not re-open a settled question.
 
 ## Marketing and Membership Center
 
-The membership module is built and switched off by default. The plan page describes later phases
-pending approval; move it to an issue or spec once those phases are built.
+The membership, SMS campaign, and Facebook post modules are built and switched off by default.
+The plan and progress pages describe later phases pending approval; move them to an issue or spec
+once those phases are built.
 
 | Page | Subject |
 | --- | --- |
 | [EXISTING_SYSTEM_AUDIT.md](marketing/EXISTING_SYSTEM_AUDIT.md) | What customers, loyalty, promotions, smart menu, QR, and messaging code already provides. |
 | [GAP_ANALYSIS.md](marketing/GAP_ANALYSIS.md) | Requested capabilities against the existing modules: reuse, extend, or new. |
 | [IMPLEMENTATION_PLAN.md](marketing/IMPLEMENTATION_PLAN.md) | Phases, flags, migrations, risks, and verification. |
-| [ARCHITECTURE.md](marketing/ARCHITECTURE.md) | Membership module boundaries, files, permissions, tables, and data-protection behaviour. |
+| [ARCHITECTURE.md](marketing/ARCHITECTURE.md) | Marketing module boundaries, files, permissions, tables, and data-protection behaviour. |
+| [PROGRESS.md](marketing/PROGRESS.md) | Built phases, test evidence, known issues, and next actions. |
 
 ## Operator guides
 

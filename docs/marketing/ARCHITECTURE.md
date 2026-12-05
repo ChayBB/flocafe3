@@ -4,8 +4,8 @@
 
 The Marketing and Membership Center adds member management on top of the existing customer,
 loyalty, and promotion modules described in [Existing system](EXISTING_SYSTEM_AUDIT.md). The
-membership and SMS campaign modules are built. Facebook, the festival calendar, automation, and
-analytics are proposals in [the plan](IMPLEMENTATION_PLAN.md).
+membership, SMS campaign, and Facebook post modules are built. The festival calendar, automation,
+and analytics are proposals in [the plan](IMPLEMENTATION_PLAN.md).
 
 ## Boundaries
 
@@ -14,15 +14,17 @@ analytics are proposals in [the plan](IMPLEMENTATION_PLAN.md).
 - **Loyalty and promotions stay where they are.** Points, tiers, and promotion evaluation remain in
   `main/lib/loyalty-points.ts`, `main/lib/promotion-engine.ts`, and `main/services/promotions.ts`.
   Settlement keeps calling them. Marketing adds management routes and screens on top.
-- **Switched off by default.** `marketing_center_enabled` and `marketing_membership_enabled` seed as
-  `0`. While either is off, every `/api/marketing` route except `/flags` answers `404` with code
-  `marketing_disabled`, and the sidebar hides the Marketing entry. Campaign routes also need
-  `marketing_campaigns_enabled`, which seeds as `0`.
+- **Switched off by default.** Every marketing flag seeds as `0`. While
+  `marketing_center_enabled` is off, every `/api/marketing` route except `/flags` answers `404`
+  with code `marketing_disabled`, and the sidebar hides the Marketing entry. Member, tier, and
+  segment routes also need `marketing_membership_enabled`; campaign routes need membership and
+  `marketing_campaigns_enabled`; Facebook post routes need only `marketing_facebook_enabled`.
 - **Backend decides.** Consent, tier validation, segment rules, and permissions are evaluated in
   Express. See
   [Backend-authoritative security and tax](../decisions/0002-backend-authoritative-security-and-tax.md).
-- **No real sends.** Campaigns run in `dry_run` (record only) or `mock` (in-process mock
-  provider). No live SMS provider exists; `live` is refused when saved and again at send time.
+- **No real sends.** Campaigns and Facebook posts run in `dry_run` (record only) or `mock`
+  (in-process mock provider). No live SMS provider or Graph API publisher exists, no Page token is
+  stored, and no outbound host is added. `live` is refused when saved and again at send time.
 - **Network features are optional.** The membership and campaign modules make no network call.
   Later channels must fail closed when offline. See [Offline-first core](../decisions/0001-offline-first-core.md).
 
@@ -44,14 +46,17 @@ flowchart LR
     SG[segments]
     CA[campaigns]
     SP[SmsProvider: mock]
+    SO[social posts + due-post sweep]
+    FP[SocialProvider: mock]
     AL[marketing_audit_log]
   end
   R --> F
-  R --> CS & M & SG & CA
+  R --> CS & M & SG & CA & SO
   M --> C & PL & B & WA
   SG --> C & B & CS
   CA --> SG & CS & SP
-  CS & M & SG & CA --> AL
+  SO --> FP
+  CS & M & SG & CA & SO --> AL
 ```
 
 | Path | Holds |
@@ -64,7 +69,9 @@ flowchart LR
 | `main/services/marketing/segments.ts` | Segment CRUD and the parameterized segment query |
 | `main/services/marketing/campaigns.ts` | Campaign drafts, recipient planning, preview, send |
 | `main/services/marketing/providers/sms.ts` | `SmsProvider` interface and the in-memory mock provider |
-| `frontend/src/components/marketing/` | `MarketingCenter`, `MemberPanel`, `TiersEditor`, `SegmentsPanel`, `CampaignsPanel` |
+| `main/services/marketing/social.ts` | Facebook post drafts, schedule, publish, retry, and the due-post sweep started by `main/server.ts` |
+| `main/services/marketing/providers/facebook.ts` | `SocialProvider` interface and the in-memory mock publisher |
+| `frontend/src/components/marketing/` | `MarketingCenter`, `MemberPanel`, `TiersEditor`, `SegmentsPanel`, `CampaignsPanel`, `SocialPanel` |
 | `frontend/src/app/(dashboard)/marketing/page.tsx` | The `/marketing` screen |
 
 The endpoint contract is in [API reference](../reference/api.md#marketing).
@@ -80,8 +87,10 @@ The endpoint contract is in [API reference](../reference/api.md#marketing).
 | `marketing.member.export` | owner | Export a member's data, anonymize a member |
 | `marketing.campaigns.manage` | owner, manager | Create, edit, delete, and preview campaign drafts |
 | `marketing.campaigns.send` | owner | Send a campaign |
+| `marketing.social.manage` | owner, manager | Create, edit, and delete Facebook post drafts |
+| `marketing.social.publish` | owner | Publish, retry, schedule, and unschedule Facebook posts |
 
-All seven are configurable per role and per user like every other permission. See
+All nine are configurable per role and per user like every other permission. See
 [Roles and permissions](../reference/roles-and-permissions.md).
 
 ## Data
@@ -93,7 +102,7 @@ existing row.
 | --- | --- |
 | `customer_consents` | One row per consent event: `purpose` (`marketing_sms`, `marketing_whatsapp`, `marketing_social_audience`, `profiling`), `status` (`granted`, `withdrawn`), `source` (`pos`, `qr`, `import`, `staff`), `notice_version`, actor, time. Triggers abort `UPDATE` and `DELETE`. The latest row per purpose is the current state. |
 | `marketing_segments` | `id`, `name`, `rules_json`, creator, timestamps. |
-| `marketing_audit_log` | Actor, `action`, target, `details_json`, time. Triggers abort `UPDATE` and `DELETE`. Actions: `flag.update`, `consent.record`, `points.adjust`, `tiers.replace`, `loyalty_mode.change`, `segment.save`, `segment.delete`, `member.export`, `member.anonymize`, `campaign_settings.update`, `campaign.save`, `campaign.delete`, `campaign.send`. |
+| `marketing_audit_log` | Actor, `action`, target, `details_json`, time. Triggers abort `UPDATE` and `DELETE`. Actions: `flag.update`, `consent.record`, `points.adjust`, `tiers.replace`, `loyalty_mode.change`, `segment.save`, `segment.delete`, `member.export`, `member.anonymize`, `campaign_settings.update`, `campaign.save`, `campaign.delete`, `campaign.send`, `social.save`, `social.delete`, `social.schedule`, `social.unschedule`, `social.publish`, `social.fail`. |
 
 Settings: `marketing_center_enabled = 0`, `marketing_membership_enabled = 0`,
 `marketing_send_mode = dry_run`.
@@ -108,6 +117,13 @@ row.
 
 Settings: `marketing_campaigns_enabled = 0`, `marketing_quiet_hours_start = 21:00`,
 `marketing_quiet_hours_end = 09:00`, `marketing_frequency_cap_days = 7`.
+
+Migration v167, `add_marketing_social_posts`, adds one table and one setting
+(`marketing_facebook_enabled = 0`). It changes no existing row.
+
+| Table | Contract |
+| --- | --- |
+| `marketing_social_posts` | `id`, `channel` (`facebook`), `message` (up to 2000 characters), optional `link`, `status` (`draft`, `scheduled`, `publishing`, `published`, `failed`), `scheduled_at` (UTC), `send_mode`, `provider`, `external_id`, `error`, `attempts`, creator, publisher, timestamps. |
 
 ## Behaviour that protects data
 
@@ -127,3 +143,8 @@ Settings: `marketing_campaigns_enabled = 0`, `marketing_quiet_hours_start = 21:0
   `granted`, or a `sent` message from another campaign within the frequency cap each record a
   skipped row. Quiet hours use the store timezone and refuse the send before anything is written.
   A campaign leaves `draft` once, so it cannot be sent twice.
+- **Facebook posts** are claimed by moving to `publishing` inside a transaction, so a manual
+  publish and the sweep cannot publish the same post twice. The sweep runs every minute only while
+  the center and Facebook flags are on, publishes up to 20 due posts, marks a post stuck in
+  `publishing` for 10 minutes as `failed` (`interrupted`), and fails due posts visibly in `live`
+  mode. A failed post keeps its error and can be edited or retried.

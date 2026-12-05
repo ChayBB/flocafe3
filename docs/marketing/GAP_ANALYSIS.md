@@ -49,9 +49,10 @@ see [Architecture](ARCHITECTURE.md).
 
 | Capability | Gap | Action |
 | --- | --- | --- |
-| Page post through Graph API | Absent | New client using the official Graph API only |
-| Token storage | Pattern exists | Reuse `writeProtectedSetting` |
-| Outbound host allowlist | No Graph host | Extend the allowlist for `graph.facebook.com` only |
+| Post drafts, schedule, publish, retry | Built: dry run and mock publisher only | None |
+| Page post through Graph API | Absent | Official Graph API client, after owner approval |
+| Token storage | Pattern exists | Reuse `writeProtectedSetting` with the Graph client |
+| Outbound host allowlist | No Graph host | Extend the allowlist for `graph.facebook.com` only, with the Graph client |
 
 ## Festival calendar, automation, analytics
 

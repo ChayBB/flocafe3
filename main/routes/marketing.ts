@@ -1,8 +1,9 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { getDatabase, now } from '../db';
 import { requirePermission } from '../services/authorization';
 import { getPointsConfig, listTiers } from '../lib/loyalty-points';
 import {
+  marketingModuleEnabled,
   readCampaignSettings,
   readMarketingFlags,
   requireMarketingModule,
@@ -20,6 +21,15 @@ import {
 } from '../services/marketing/campaigns';
 import { consentHistory, MarketingError, recordConsent } from '../services/marketing/consent';
 import {
+  deletePost,
+  getPost,
+  listPosts,
+  publishPost,
+  savePost,
+  schedulePost,
+  unschedulePost,
+} from '../services/marketing/social';
+import {
   adjustPoints,
   anonymizeMember,
   exportMember,
@@ -35,7 +45,7 @@ import {
   previewRules,
   saveSegment,
 } from '../services/marketing/segments';
-import { validateSegmentRules } from '../../shared/marketing';
+import { MARKETING_FLAG_SETTINGS, validateSegmentRules } from '../../shared/marketing';
 
 const router = Router();
 
@@ -75,7 +85,7 @@ router.put('/flags', requirePermission('marketing.settings.manage'), (req, res) 
     () => {
       const body = req.body ?? {};
       const patch: Record<string, boolean> = {};
-      for (const key of ['center', 'membership', 'campaigns'])
+      for (const key of Object.keys(MARKETING_FLAG_SETTINGS))
         if (typeof body[key] === 'boolean') patch[key] = body[key];
       return updateMarketingFlags(getDatabase(), patch, actorId(req), now());
     },
@@ -278,13 +288,21 @@ router.get('/segments/:id/preview', membership, requirePermission('marketing.vie
 
 const campaigns = requireMarketingModule('campaigns', getDatabase);
 
-router.get('/campaign-settings', campaigns, requirePermission('marketing.view'), (_req, res) =>
+/** Send mode and quiet hours are shared by SMS campaigns and Facebook posts. */
+function sendingModule(_req: Request, res: Response, next: NextFunction) {
+  const db = getDatabase();
+  if (marketingModuleEnabled(db, 'campaigns') || marketingModuleEnabled(db, 'facebook'))
+    return next();
+  res.status(404).json({ error: 'Not found', code: 'marketing_disabled' });
+}
+
+router.get('/campaign-settings', sendingModule, requirePermission('marketing.view'), (_req, res) =>
   handle(res, () => readCampaignSettings(getDatabase()), 'Failed to load campaign settings'),
 );
 
 router.put(
   '/campaign-settings',
-  campaigns,
+  sendingModule,
   requirePermission('marketing.settings.manage'),
   (req: Request, res: Response) =>
     handle(
@@ -397,6 +415,119 @@ router.post(
       res.locals.postHogError = error;
       console.error('[API] Failed to send campaign:', error);
       res.status(500).json({ error: 'Failed to send campaign' });
+    }
+  },
+);
+
+const facebook = requireMarketingModule('facebook', getDatabase);
+
+router.get('/social-posts', facebook, requirePermission('marketing.view'), (_req, res) =>
+  handle(res, () => listPosts(getDatabase()), 'Failed to load posts'),
+);
+
+router.get('/social-posts/:id', facebook, requirePermission('marketing.view'), (req, res) =>
+  handle(res, () => getPost(getDatabase(), String(req.params.id)), 'Failed to load post'),
+);
+
+router.post('/social-posts', facebook, requirePermission('marketing.social.manage'), (req, res) =>
+  handle(
+    res,
+    () =>
+      savePost(getDatabase(), {
+        message: req.body?.message,
+        link: req.body?.link,
+        actorUserId: actorId(req),
+        at: now(),
+      }),
+    'Failed to save post',
+  ),
+);
+
+router.put(
+  '/social-posts/:id',
+  facebook,
+  requirePermission('marketing.social.manage'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () =>
+        savePost(getDatabase(), {
+          id: String(req.params.id),
+          message: req.body?.message,
+          link: req.body?.link,
+          actorUserId: actorId(req),
+          at: now(),
+        }),
+      'Failed to save post',
+    ),
+);
+
+router.delete(
+  '/social-posts/:id',
+  facebook,
+  requirePermission('marketing.social.manage'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () => {
+        deletePost(getDatabase(), String(req.params.id), actorId(req), now());
+        return { ok: true };
+      },
+      'Failed to delete post',
+    ),
+);
+
+router.post(
+  '/social-posts/:id/schedule',
+  facebook,
+  requirePermission('marketing.social.publish'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () =>
+        schedulePost(getDatabase(), {
+          id: String(req.params.id),
+          scheduledAt: req.body?.scheduled_at,
+          confirm: req.body?.confirm,
+          actorUserId: actorId(req),
+          at: now(),
+        }),
+      'Failed to schedule post',
+    ),
+);
+
+router.post(
+  '/social-posts/:id/unschedule',
+  facebook,
+  requirePermission('marketing.social.publish'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () => unschedulePost(getDatabase(), String(req.params.id), actorId(req), now()),
+      'Failed to unschedule post',
+    ),
+);
+
+router.post(
+  '/social-posts/:id/publish',
+  facebook,
+  requirePermission('marketing.social.publish'),
+  async (req: Request, res: Response) => {
+    try {
+      res.json(
+        await publishPost(getDatabase(), {
+          id: String(req.params.id),
+          confirm: req.body?.confirm,
+          actorUserId: actorId(req),
+          at: now(),
+        }),
+      );
+    } catch (error: unknown) {
+      if (error instanceof MarketingError)
+        return res.status(error.status).json({ error: error.message, code: error.code });
+      res.locals.postHogError = error;
+      console.error('[API] Failed to publish post:', error);
+      res.status(500).json({ error: 'Failed to publish post' });
     }
   },
 );

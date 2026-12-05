@@ -118,6 +118,8 @@ export const PERMISSION_LABEL_KEYS = {
   'marketing.settings.manage': 'marketingSettings',
   'marketing.campaigns.manage': 'marketingCampaigns',
   'marketing.campaigns.send': 'marketingCampaignSend',
+  'marketing.social.manage': 'marketingSocial',
+  'marketing.social.publish': 'marketingSocialPublish',
   'marketing.member.export': 'marketingMemberExport',
 
   'catalog.view': 'catalogManagement',

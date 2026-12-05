@@ -32,7 +32,7 @@ approved. Baseline: [Existing system](EXISTING_SYSTEM_AUDIT.md). Gaps:
 | `marketing_campaigns_enabled` | `0` | Phase 2 campaigns (exists) |
 | `marketing_quiet_hours_start`, `marketing_quiet_hours_end` | `21:00`, `09:00` | Campaign quiet hours in the store timezone (exists) |
 | `marketing_frequency_cap_days` | `7` | Days between campaign messages to one customer (exists) |
-| `marketing_facebook_enabled` | `0` | Phase 3 |
+| `marketing_facebook_enabled` | `0` | Phase 3 Facebook posts (exists) |
 | `marketing_automation_enabled` | `0` | Phase 5 sweep |
 
 A module flag has effect only when `marketing_center_enabled` is `1`.
@@ -63,17 +63,17 @@ while offline; withdrawal is recorded by staff.
 
 ## Phase 3: Facebook through the Graph API
 
-Scope: connect one Page with a Page access token, draft and schedule posts, publish through the
-official Graph API only. No scraping, browser automation, or unofficial endpoints.
+Built behind `marketing_facebook_enabled` (with `marketing_center_enabled`; membership is not
+needed): post drafts with an optional link, scheduling in the store timezone, publish now, retry
+after failure, a one-minute due-post sweep, and `dry_run` and `mock` publishing through the
+`SocialProvider` interface. Migration v167 adds `marketing_social_posts`. Covered by
+`npm run test:marketing-social` and `npm run test:migration-v167-marketing-social-posts`; the
+suite also checks that the Facebook module source contains no network call.
 
-Migrations: `marketing_social_posts`.
-
-Risks: token expiry and permission review on Meta's side; offline publish attempts. Posts queue and
-retry when online; failure is shown, never silent. Only `graph.facebook.com` is added to the
-outbound allowlist.
-
-Verification: client tests with a stubbed transport, a test proving `dry_run` never calls the
-transport.
+Not in this phase: the Graph API publisher, Page token storage, and the `graph.facebook.com`
+outbound allowlist entry. They are added only with owner approval and an owner-supplied Page
+token, through the official Graph API only. Risks for that step: token expiry, Meta permission
+review, and offline publish attempts, which fail visibly and can be retried.
 
 ## Phase 4: Thai festival calendar
 

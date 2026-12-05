@@ -5,6 +5,7 @@ import type {
   ConsentState,
   MarketingFlags,
   SegmentRules,
+  SocialPostStatus,
   TierInput,
   TimelineEvent,
 } from '@shared/marketing';
@@ -89,6 +90,21 @@ export interface CampaignRecipient {
   error: string | null;
 }
 
+export interface SocialPost {
+  id: string;
+  message: string;
+  link: string | null;
+  status: SocialPostStatus;
+  scheduled_at: string | null;
+  send_mode: string | null;
+  provider: string | null;
+  external_id: string | null;
+  error: string | null;
+  attempts: number;
+  created_at: string;
+  published_at: string | null;
+}
+
 export function marketingErrorCode(error: unknown): string | null {
   return (error as { response?: { data?: { code?: string } } })?.response?.data?.code ?? null;
 }
@@ -161,4 +177,24 @@ export const marketingApi = {
     api.post<Campaign>(`/marketing/campaigns/${id}/send`, { confirm: true }).then((r) => r.data),
   recipients: (id: string) =>
     api.get<CampaignRecipient[]>(`/marketing/campaigns/${id}/recipients`).then((r) => r.data),
+  socialPosts: () => api.get<SocialPost[]>('/marketing/social-posts').then((r) => r.data),
+  saveSocialPost: (post: { id?: string; message: string; link: string | null }) =>
+    (post.id
+      ? api.put<SocialPost>(`/marketing/social-posts/${post.id}`, post)
+      : api.post<SocialPost>('/marketing/social-posts', post)
+    ).then((r) => r.data),
+  deleteSocialPost: (id: string) => api.delete(`/marketing/social-posts/${id}`).then((r) => r.data),
+  scheduleSocialPost: (id: string, scheduledAt: string) =>
+    api
+      .post<SocialPost>(`/marketing/social-posts/${id}/schedule`, {
+        scheduled_at: scheduledAt,
+        confirm: true,
+      })
+      .then((r) => r.data),
+  unscheduleSocialPost: (id: string) =>
+    api.post<SocialPost>(`/marketing/social-posts/${id}/unschedule`).then((r) => r.data),
+  publishSocialPost: (id: string) =>
+    api
+      .post<SocialPost>(`/marketing/social-posts/${id}/publish`, { confirm: true })
+      .then((r) => r.data),
 };

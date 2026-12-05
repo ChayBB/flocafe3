@@ -24,6 +24,7 @@ export function readMarketingFlags(db: Database.Database): MarketingFlags {
     center: isOn(readSetting(db, MARKETING_FLAG_SETTINGS.center)),
     membership: isOn(readSetting(db, MARKETING_FLAG_SETTINGS.membership)),
     campaigns: isOn(readSetting(db, MARKETING_FLAG_SETTINGS.campaigns)),
+    facebook: isOn(readSetting(db, MARKETING_FLAG_SETTINGS.facebook)),
   };
 }
 

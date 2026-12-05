@@ -116,6 +116,8 @@ An owner can flip any configurable cell for a role, or for one user, from the in
 | Customers    | Export or remove a member's personal data                  |   ✓   |    —    |    —    |   —    |  —   |
 | Customers    | Create and preview SMS campaign drafts                     |   ✓   |    ✓    |    —    |   —    |  —   |
 | Customers    | Send SMS campaigns                                         |   ✓   |    —    |    —    |   —    |  —   |
+| Customers    | Draft Facebook posts                                       |   ✓   |    ✓    |    —    |   —    |  —   |
+| Customers    | Publish and schedule Facebook posts                        |   ✓   |    —    |    —    |   —    |  —   |
 | Menu         | Manage products, categories, and addons                    |   ✓   |    ✓    |    —    |   —    |  —   |
 | Menu         | Import and export menu data                                |   ✓   |    ✓    |    —    |   —    |  —   |
 | Menu         | Manage supplies and recipes                                |   ✓   |    ✓    |    —    |   —    |  —   |

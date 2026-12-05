@@ -24,6 +24,7 @@ import { MemberPanel } from './MemberPanel';
 import { TiersEditor } from './TiersEditor';
 import { SegmentsPanel } from './SegmentsPanel';
 import { CampaignsPanel } from './CampaignsPanel';
+import { SocialPanel } from './SocialPanel';
 import { marketingApi } from './marketing-api';
 
 interface CustomerRow {
@@ -56,6 +57,15 @@ export function MarketingCenter() {
   }, [t]);
 
   const enabled = !!flags?.center && !!flags?.membership;
+  const facebookOn = !!flags?.center && !!flags?.facebook;
+  const campaignsOn = enabled && !!flags?.campaigns;
+  const availableTabs = [
+    ...(enabled ? ['members', 'tiers', 'segments'] : []),
+    ...(campaignsOn ? ['campaigns'] : []),
+    ...(facebookOn ? ['facebook'] : []),
+    'settings',
+  ];
+  const currentTab = availableTabs.includes(tab) ? tab : availableTabs[0];
 
   const searchCustomers = useCallback(async (term: string) => {
     try {
@@ -77,7 +87,12 @@ export function MarketingCenter() {
   const saveFlags = async (patch: Partial<MarketingFlags>) => {
     try {
       const saved = await marketingApi.saveFlags(patch);
-      setFlags({ center: saved.center, membership: saved.membership, campaigns: saved.campaigns });
+      setFlags({
+        center: saved.center,
+        membership: saved.membership,
+        campaigns: saved.campaigns,
+        facebook: saved.facebook,
+      });
       toast.success(t('saved'));
     } catch {
       toast.error(t('saveFailed'));
@@ -127,7 +142,17 @@ export function MarketingCenter() {
           testId="flag-campaigns"
         />
       )}
-      {enabled && flags?.campaigns && <CampaignSettingsForm canEdit={canSettings} />}
+      {flags?.center && (
+        <FlagRow
+          label={t('flagFacebook')}
+          hint={t('flagFacebookHint')}
+          value={!!flags?.facebook}
+          disabled={!canSettings}
+          onChange={(value) => saveFlags({ facebook: value })}
+          testId="flag-facebook"
+        />
+      )}
+      {(campaignsOn || facebookOn) && <CampaignSettingsForm canEdit={canSettings} />}
       {enabled && canSettings && (
         <div className="border-t border-border pt-4">
           <p className="font-medium text-foreground">{t('loyaltyModeTitle')}</p>
@@ -158,7 +183,7 @@ export function MarketingCenter() {
         <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
       </div>
 
-      {!enabled ? (
+      {!enabled && !facebookOn ? (
         <div className="space-y-4">
           <p className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
             {canSettings ? t('disabledOwner') : t('disabled')}
@@ -166,12 +191,17 @@ export function MarketingCenter() {
           {settingsCard}
         </div>
       ) : (
-        <Tabs value={tab} onValueChange={setTab}>
+        <Tabs value={currentTab} onValueChange={setTab}>
           <TabsList>
-            <TabsTrigger value="members">{t('tabMembers')}</TabsTrigger>
-            <TabsTrigger value="tiers">{t('tabTiers')}</TabsTrigger>
-            <TabsTrigger value="segments">{t('tabSegments')}</TabsTrigger>
-            {flags.campaigns && <TabsTrigger value="campaigns">{t('tabCampaigns')}</TabsTrigger>}
+            {enabled && (
+              <>
+                <TabsTrigger value="members">{t('tabMembers')}</TabsTrigger>
+                <TabsTrigger value="tiers">{t('tabTiers')}</TabsTrigger>
+                <TabsTrigger value="segments">{t('tabSegments')}</TabsTrigger>
+              </>
+            )}
+            {campaignsOn && <TabsTrigger value="campaigns">{t('tabCampaigns')}</TabsTrigger>}
+            {facebookOn && <TabsTrigger value="facebook">{t('tabFacebook')}</TabsTrigger>}
             <TabsTrigger value="settings">{t('tabSettings')}</TabsTrigger>
           </TabsList>
 
@@ -243,9 +273,15 @@ export function MarketingCenter() {
             />
           </TabsContent>
 
-          {flags.campaigns && (
+          {campaignsOn && (
             <TabsContent value="campaigns">
               <CampaignsPanel />
+            </TabsContent>
+          )}
+
+          {facebookOn && (
+            <TabsContent value="facebook">
+              <SocialPanel />
             </TabsContent>
           )}
 

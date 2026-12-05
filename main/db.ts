@@ -11150,6 +11150,36 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       `);
     },
   },
+  {
+    version: 167,
+    name: 'add_marketing_social_posts',
+    up: () => {
+      insertSettingIfMissing('marketing_facebook_enabled', '0');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS marketing_social_posts (
+          id TEXT PRIMARY KEY,
+          channel TEXT NOT NULL DEFAULT 'facebook' CHECK (channel IN ('facebook')),
+          message TEXT NOT NULL DEFAULT '',
+          link TEXT,
+          status TEXT NOT NULL DEFAULT 'draft'
+            CHECK (status IN ('draft', 'scheduled', 'publishing', 'published', 'failed')),
+          scheduled_at TEXT,
+          send_mode TEXT CHECK (send_mode IS NULL OR send_mode IN ('dry_run', 'mock', 'live')),
+          provider TEXT,
+          external_id TEXT,
+          error TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          published_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          published_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_marketing_social_posts_due
+          ON marketing_social_posts(status, scheduled_at);
+      `);
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [

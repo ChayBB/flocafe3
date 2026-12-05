@@ -792,15 +792,16 @@ Router: `main/routes/customers.ts`. Full path: `/api/customers`.
 ### Marketing
 
 Router: `main/routes/marketing.ts`. Full path: `/api/marketing`. Every route except `/flags` answers
-`404` with code `marketing_disabled` unless both `marketing_center_enabled` and
-`marketing_membership_enabled` are `1`; both default to `0`. Campaign routes also need
-`marketing_campaigns_enabled` set to `1` (default `0`). Validation failures return
+`404` with code `marketing_disabled` unless `marketing_center_enabled` is `1`. Member, tier, and
+segment routes also need `marketing_membership_enabled`; campaign routes need membership and
+`marketing_campaigns_enabled`; `/social-posts` routes need `marketing_facebook_enabled`;
+`/campaign-settings` opens when campaigns or Facebook posts are open. Every flag defaults to `0`. Validation failures return
 `{ error, code }`. Every write appends to the append-only `marketing_audit_log`.
 
 | Method | Path | Authorization | Parameters | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/flags` | `marketing.view` | none | `{ center, membership, campaigns, loyaltyMode }`. Answers while marketing is off. |
-| `PUT` | `/flags` | `marketing.settings.manage` | body: `center`, `membership`, `campaigns` (booleans, each optional) | Saved flags. |
+| `GET` | `/flags` | `marketing.view` | none | `{ center, membership, campaigns, facebook, loyaltyMode }`. Answers while marketing is off. |
+| `PUT` | `/flags` | `marketing.settings.manage` | body: `center`, `membership`, `campaigns`, `facebook` (booleans, each optional) | Saved flags. |
 | `GET` | `/members/:id` | `marketing.view` | path: `id` | `{ customer, stats, loyaltyMode, pointsBalance, walletBalance, consents }`; `stats` counts paid bills. `consents` lists every purpose with its latest status or `null`. |
 | `GET` | `/members/:id/timeline` | `marketing.view` | query: `?before`, `?limit` (1 to 100, default 50) | Events newest first from `bills`, `points_ledger`, `loyalty_ledger`, `member_tier_audit`, `customer_consents`, and `whatsapp_messages`: `{ kind, ref, at, label, amount, detail }`. |
 | `POST` | `/members/:id/points-adjust` | `marketing.settings.manage` | body: `points` (non-zero integer, at most 100000 either way), `reason` | `{ balance }`. Writes an `adjust` row. `409` `points_disabled` outside points mode, `409` `points_insufficient` below zero. |
@@ -827,6 +828,14 @@ Router: `main/routes/marketing.ts`. Full path: `/api/marketing`. Every route exc
 | `DELETE` | `/campaigns/:id` | `marketing.campaigns.manage` | path: `id` | `{ ok }`. Drafts only. |
 | `POST` | `/campaigns/:id/preview` | `marketing.campaigns.manage` | path: `id` | `{ matched, eligible, skipped, samples, sms, sendMode, quietHours }`. |
 | `POST` | `/campaigns/:id/send` | `marketing.campaigns.send` | body: `confirm: true` | The finished campaign with counts. `409` `quiet_hours` inside quiet hours, `live_unavailable` for live mode, `campaign_not_draft` when already sent. |
+| `GET` | `/social-posts` | `marketing.view` | none | Facebook posts, newest first. |
+| `GET` | `/social-posts/:id` | `marketing.view` | path: `id` | The post. |
+| `POST` | `/social-posts` | `marketing.social.manage` | body: `message` (up to 2000), `link` (optional `http` or `https` URL) | Saved draft. `link_invalid`, `message_too_long`. |
+| `PUT` | `/social-posts/:id` | `marketing.social.manage` | body: `message`, `link` | Saved draft; a failed post returns to `draft`. `409` `post_locked` once scheduled, publishing, or published. |
+| `DELETE` | `/social-posts/:id` | `marketing.social.manage` | path: `id` | `{ ok }`. Not for published posts. |
+| `POST` | `/social-posts/:id/schedule` | `marketing.social.publish` | body: `scheduled_at` (ISO instant, future, within 90 days), `confirm: true` | Scheduled post. `schedule_invalid`. |
+| `POST` | `/social-posts/:id/unschedule` | `marketing.social.publish` | path: `id` | Post back in `draft`. |
+| `POST` | `/social-posts/:id/publish` | `marketing.social.publish` | body: `confirm: true` | The post as `published` or `failed` with `error`. `409` `live_unavailable` for live mode, `post_locked` when already published. |
 
 Segment `rules` are all optional and combine with AND over active customers: `tiers` (effective
 tier codes), `lastVisitWithinDays`, `lastVisitOlderThanDays` (has visited, not within the window),
@@ -838,6 +847,11 @@ A campaign targets one saved segment over SMS. Members without a phone, without 
 skipped. Messages render `{name}`, `{first_name}`, `{tier}`, `{points}`, and `{store_name}`.
 `dry_run` records recipients without calling a provider; `mock` hands each message to the
 in-process mock in `main/services/marketing/providers/sms.ts`. No live SMS provider exists.
+
+Facebook posts use the same send mode. `dry_run` marks a post published without calling a
+publisher; `mock` hands it to the in-process mock in
+`main/services/marketing/providers/facebook.ts`. No Graph API publisher exists. A sweep publishes
+due scheduled posts every minute while the center and Facebook flags are on.
 
 ### Staff and users
 
