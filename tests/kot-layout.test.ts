@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import {
+  activeKotLayout,
   applyKotLayoutPreset,
   detectKotLayoutPreset,
   kotAddOnRound,
@@ -461,5 +462,15 @@ assert.equal(
   'it expires',
 );
 clearPrintedKotsForTest();
+
+// General mode keeps a saved layout but switches it off; advanced mode switches it on.
+assert.equal(normalizeKotLayout({}).active, true, 'a layout is active unless switched off');
+const switchedOff = normalizeKotLayout({ ...c, active: false });
+assert.equal(switchedOff.active, false, 'the switch survives saving');
+assert.equal(switchedOff.typography.item.fontSize, c.typography.item.fontSize, 'sizes are kept');
+assert.equal(activeKotLayout(switchedOff), null, 'general mode prints the built-in ticket');
+assert.equal(activeKotLayout(null), null);
+assert.equal(activeKotLayout(c), c, 'advanced mode prints the layout');
+assert.equal(applyKotLayoutPreset(switchedOff, 'A').active, false, 'a preset keeps the mode');
 
 console.log('KOT layout: all checks passed.');

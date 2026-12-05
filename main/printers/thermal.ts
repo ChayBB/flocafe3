@@ -193,6 +193,7 @@ import {
 } from '../../shared/print/paper-calibration';
 import { kotLayoutSample, type KotLayoutSample } from '../../shared/print/kot-layout-samples';
 import {
+  activeKotLayout,
   kotAddOnRound,
   parsePrinterKotLayoutMap,
   PRINTER_KOT_LAYOUT_SETTING,
@@ -2668,10 +2669,11 @@ function kotLayoutRenderOptions(
   stationName = '',
 ): KotLayoutRenderOptions {
   // A test print or preview may carry an unsaved layout, or null for the built-in ticket.
-  const layout =
+  const layout = activeKotLayout(
     printer && 'kot_layout_override' in printer
       ? (printer.kot_layout_override as KotLayoutConfig | null)
-      : readPrinterKotLayout(printer);
+      : readPrinterKotLayout(printer),
+  );
   if (!layout) return {};
   let staffName: string | undefined;
   if (layout.visibility.staff && order?.user_id) {

@@ -67,6 +67,8 @@ export interface KotItemOptions {
 
 export interface KotLayoutConfig {
   schemaVersion: typeof KOT_LAYOUT_SCHEMA_VERSION;
+  /** False keeps the layout saved while the printer uses the built-in ticket (general mode). */
+  active: boolean;
   preset: KotLayoutPreset;
   typography: KotTypography;
   layout: KotLayoutSpacing;
@@ -162,6 +164,7 @@ export function kotLayoutPreset(preset: Exclude<KotLayoutPreset, 'custom'>): Kot
   const sizes = PRESET_SIZES[preset];
   return {
     schemaVersion: KOT_LAYOUT_SCHEMA_VERSION,
+    active: true,
     preset,
     typography: {
       table: { fontSize: sizes.table, bold: true, alignment: 'center' },
@@ -201,6 +204,7 @@ export function applyKotLayoutPreset(
   if (!current) return next;
   return {
     ...next,
+    active: current.active,
     layout: { ...next.layout, separator: current.layout.separator },
     footer: { ...current.footer },
     visibility: { ...current.visibility },
@@ -265,6 +269,7 @@ export function normalizeKotLayout(raw: unknown): KotLayoutConfig & Record<strin
   const config = {
     ...input,
     schemaVersion: KOT_LAYOUT_SCHEMA_VERSION,
+    active: bool(input.active, true),
     preset: 'custom' as KotLayoutPreset,
     typography: keep(typography, {
       table: keep(table, {
@@ -354,6 +359,11 @@ export function normalizeKotLayout(raw: unknown): KotLayoutConfig & Record<strin
   };
   config.preset = detectKotLayoutPreset(config);
   return config;
+}
+
+/** The layout a printer prints with: none in general mode (no layout, or one switched off). */
+export function activeKotLayout<T extends KotLayoutConfig>(layout: T | null | undefined): T | null {
+  return layout && layout.active !== false ? layout : null;
 }
 
 /** Why a submitted layout cannot be saved, or null when it can. */

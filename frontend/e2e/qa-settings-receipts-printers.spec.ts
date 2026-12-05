@@ -50,7 +50,9 @@ async function login(page: Page): Promise<void> {
 }
 
 async function openKotSection(page: Page, id: string): Promise<void> {
-  const toggle = page.getByTestId(`kot-section-${id}`).getByRole('button').first();
+  const section = page.getByTestId(`kot-section-${id}`);
+  if ((await section.count()) === 0) return;
+  const toggle = section.getByRole('button').first();
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
 }
 

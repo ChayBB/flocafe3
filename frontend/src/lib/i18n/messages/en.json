@@ -3907,7 +3907,7 @@
     "kotLayoutSectionVisibility": "Information shown",
     "kotLayoutSectionBuzzer": "Buzzer",
     "kotLayoutSectionPaper": "Paper and margins",
-    "kotLayoutPreset_legacy": "Built-in ticket",
+    "kotLayoutPreset_legacy": "General (built-in)",
     "kotLayoutPresetHint_legacy": "Prints exactly as before. Font settings are off.",
     "kotLayoutPreset_A": "A - Compact",
     "kotLayoutPresetHint_A": "Smaller text, shorter paper.",
@@ -3988,7 +3988,7 @@
     "kotLayoutWarnQuantityLarge": "Quantity is large and leaves little room for the item name.",
     "kotLayoutWarnTextMode": "This printer prints text, so sizes are approximate (normal or double height).",
     "kotLayoutTestPrint": "Test print",
-    "kotLayoutReset": "Reset to built-in",
+    "kotLayoutReset": "Reset to standard",
     "kotLayoutUndo": "Undo changes",
     "kotLayoutSave": "Save ticket",
     "kotLayoutSaved": "Kitchen ticket saved",
@@ -4015,7 +4015,14 @@
     "kotLayoutSample_reprint": "Reprint",
     "kotLayoutCompare": "Compare paper",
     "kotLayoutCompareRow": "{preset}: about {length} mm",
-    "editingPrinterBadge": "Editing"
+    "editingPrinterBadge": "Editing",
+    "kotModeLabel": "Kitchen ticket mode",
+    "kotModeGeneral": "General",
+    "kotModeAdvanced": "Advanced",
+    "kotModeGeneralSubtitle": "The built-in kitchen ticket. Switch to Advanced to change font sizes and layout.",
+    "kotModeAdvancedOn": "This printer now uses the advanced kitchen ticket",
+    "kotModeGeneralOn": "This printer now uses the built-in kitchen ticket. The advanced layout is kept.",
+    "kotLayoutCopyNone": "That printer has no advanced layout"
   },
   "setup": {
     "alreadyCompleted": "Setup has already been completed on this install. Redirecting to login…",

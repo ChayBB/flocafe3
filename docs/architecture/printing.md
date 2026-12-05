@@ -102,7 +102,9 @@ and is not added to the unprinted list.
 
 `shared/print/kot-layout.ts` defines `KotLayoutConfig` (schema version 2): presets, typography,
 spacing, footer, and visibility, with `normalizeKotLayout` clamping values and keeping unknown
-fields. Layouts are stored per printer in the `printer_kot_layout` setting and served by
+fields. `active: false` (general mode) keeps a layout saved but unused: `activeKotLayout` returns
+none, so the printer prints the built-in ticket. Layouts are stored per printer in the
+`printer_kot_layout` setting and served by
 `main/routes/printer-kot-layout.ts`. With no layout, `renderKotDocumentToLines` produces the
 built-in ticket byte for byte. With one, it delegates to `renderKotDocumentWithLayout`, which emits
 every row as a raster group with `forceRaster` and `exactSize`: `kotElementSize` converts each

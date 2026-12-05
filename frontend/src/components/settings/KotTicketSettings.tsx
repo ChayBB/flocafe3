@@ -205,7 +205,8 @@ export function KotTicketSettings({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
   const comparisonKey = `${sample}:${JSON.stringify(draft)}`;
-  const dirty = loaded && !sameLayout(saved, draft);
+  const [mode, setMode] = useState<'general' | 'advanced'>('general');
+  const dirty = loaded && mode === 'advanced' && !sameLayout(saved, draft);
   const disabled = !editable || !printerId;
 
   useEffect(() => {
@@ -217,6 +218,7 @@ export function KotTicketSettings({
         if (cancelled) return;
         setSaved(data.layout);
         setDraft(data.layout);
+        setMode(data.layout?.active ? 'advanced' : 'general');
         setLoaded(true);
       })
       .catch(() => !cancelled && setLoaded(true));
@@ -226,7 +228,7 @@ export function KotTicketSettings({
   }, [printerId]);
 
   useEffect(() => {
-    if (!printerId || !loaded) return;
+    if (!printerId || !loaded || mode !== 'advanced' || !draft) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       api
@@ -245,7 +247,7 @@ export function KotTicketSettings({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [printerId, loaded, draft, sample]);
+  }, [printerId, loaded, mode, draft, sample]);
 
   useEffect(() => {
     if (!preview || !canvasRef.current) return;
@@ -291,26 +293,43 @@ export function KotTicketSettings({
     }));
 
   const choosePreset = (value: string) => {
-    if (value === 'legacy') return setDraft(null);
     if (value === 'custom') return setDraft((current) => current ?? kotLayoutPreset('B'));
     setDraft((current) => applyKotLayoutPreset(current, value as 'A' | 'B' | 'C'));
   };
 
+  const putLayout = async (layout: KotLayoutConfig) => {
+    const { data } = await api.put<{ layout: KotLayoutConfig }>(
+      `/printer-kot-layout/${printerId}`,
+      layout,
+    );
+    setSaved(data.layout);
+    setDraft(data.layout);
+    return data.layout;
+  };
+
+  /** Switching mode never deletes a saved layout; general mode only switches it off. */
+  const chooseMode = async (next: 'general' | 'advanced') => {
+    if (next === mode || !printerId) return;
+    try {
+      if (next === 'advanced') {
+        if (saved) await putLayout({ ...saved, active: true });
+        else setDraft(kotLayoutPreset('B'));
+      } else {
+        if (saved?.active) await putLayout({ ...saved, active: false });
+        else setDraft(saved);
+      }
+      setMode(next);
+      toast.success(next === 'advanced' ? t('kotModeAdvancedOn') : t('kotModeGeneralOn'));
+    } catch {
+      toast.error(t('kotLayoutSaveFailed'));
+    }
+  };
+
   const save = async () => {
-    if (!printerId) return;
+    if (!printerId || !draft) return;
     setBusy('save');
     try {
-      if (draft) {
-        const { data } = await api.put<{ layout: KotLayoutConfig }>(
-          `/printer-kot-layout/${printerId}`,
-          draft,
-        );
-        setSaved(data.layout);
-        setDraft(data.layout);
-      } else {
-        await api.delete(`/printer-kot-layout/${printerId}`);
-        setSaved(null);
-      }
+      await putLayout({ ...draft, active: true });
       toast.success(t('kotLayoutSaved'));
     } catch {
       toast.error(t('kotLayoutSaveFailed'));
@@ -352,7 +371,7 @@ export function KotTicketSettings({
       toast.error(t('kotLayoutImportFailed'));
       return;
     }
-    setDraft(result);
+    setDraft({ ...result, active: true });
     toast.success(t('kotLayoutImported'));
   };
 
@@ -362,7 +381,11 @@ export function KotTicketSettings({
       const { data } = await api.get<{ layout: KotLayoutConfig | null }>(
         `/printer-kot-layout/${copySource}`,
       );
-      setDraft(data.layout);
+      if (!data.layout) {
+        toast.error(t('kotLayoutCopyNone'));
+        return;
+      }
+      setDraft({ ...data.layout, active: true });
       toast.success(t('kotLayoutCopied'));
     } catch {
       toast.error(t('kotLayoutCopyFailed'));
@@ -393,7 +416,7 @@ export function KotTicketSettings({
   const setItems = (change: Partial<KotItemOptions>) =>
     update((layout) => ({ ...layout, items: { ...layout.items, ...change } }));
 
-  const presetValue = draft ? draft.preset : 'legacy';
+  const presetValue = draft?.preset ?? 'B';
   const ty = draft?.typography;
 
   const section = (id: SectionId, title: string, body: ReactNode, hint?: string) => (
@@ -523,8 +546,36 @@ export function KotTicketSettings({
             {t('kotLayoutTitle')}
           </h3>
           <p className="text-xs text-muted-foreground">
-            {printerId ? t('kotLayoutSubtitle') : t('kotLayoutSaveFirst')}
+            {!printerId
+              ? t('kotLayoutSaveFirst')
+              : mode === 'advanced'
+                ? t('kotLayoutSubtitle')
+                : t('kotModeGeneralSubtitle')}
           </p>
+        </div>
+        <div
+          role="radiogroup"
+          aria-label={t('kotModeLabel')}
+          data-testid="kot-mode"
+          className="ms-auto flex gap-0.5 rounded-lg bg-muted/60 p-0.5"
+        >
+          {(['general', 'advanced'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={mode === value}
+              disabled={!loaded || (value === 'advanced' && disabled)}
+              onClick={() => void chooseMode(value)}
+              className={`h-8 rounded-md px-3 text-sm font-medium disabled:opacity-50 ${
+                mode === value
+                  ? 'bg-card text-brand shadow-sm'
+                  : 'text-muted-foreground hover:bg-muted'
+              }`}
+            >
+              {value === 'general' ? t('kotModeGeneral') : t('kotModeAdvanced')}
+            </button>
+          ))}
         </div>
         {dirty && (
           <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
@@ -532,7 +583,14 @@ export function KotTicketSettings({
           </span>
         )}
       </header>
-      {layoutUnsupported && (
+      {mode === 'general' && (
+        <div className="space-y-4 pb-4" data-testid="kot-general">
+          {buzzer}
+          {ticketMode}
+          {paper}
+        </div>
+      )}
+      {mode === 'advanced' && layoutUnsupported && (
         <p
           role="note"
           data-testid="kot-layout-unsupported"
@@ -542,559 +600,574 @@ export function KotTicketSettings({
         </p>
       )}
 
-      <div className="grid gap-6 pb-4 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
-        <div className="min-w-0">
-          {section(
-            'presets',
-            t('kotLayoutSectionPresets'),
-            <div className="space-y-2" role="radiogroup" aria-label={t('kotLayoutSectionPresets')}>
-              {(['legacy', ...KOT_LAYOUT_PRESETS, 'custom'] as const).map((value) => (
-                <label
-                  key={value}
-                  className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2 ${
-                    presetValue === value ? 'border-brand bg-brand/5' : 'border-border'
-                  } ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}
-                >
-                  <input
-                    type="radio"
-                    name="kot-layout-preset"
-                    value={value}
-                    checked={presetValue === value}
-                    disabled={disabled}
-                    onChange={() => choosePreset(value)}
-                    className="mt-1 h-4 w-4 text-brand focus:ring-brand"
-                  />
-                  <span>
-                    <span className="block text-sm font-medium text-foreground">
-                      {t(`kotLayoutPreset_${value}` as 'kotLayoutPreset_legacy')}
-                    </span>
-                    <span className="block text-xs text-muted-foreground">
-                      {t(`kotLayoutPresetHint_${value}` as 'kotLayoutPresetHint_legacy')}
-                    </span>
-                  </span>
-                </label>
-              ))}
-              <div className="space-y-2 pt-2" data-testid="kot-layout-template">
-                <p className="text-xs font-semibold text-muted-foreground">
-                  {t('kotLayoutTemplate')}
-                </p>
-                {otherPrinters.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      aria-label={t('kotLayoutCopyFrom')}
-                      value={copySource}
+      {mode === 'advanced' && (
+        <div className="grid gap-6 pb-4 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
+          <div className="min-w-0">
+            {section(
+              'presets',
+              t('kotLayoutSectionPresets'),
+              <div
+                className="space-y-2"
+                role="radiogroup"
+                aria-label={t('kotLayoutSectionPresets')}
+              >
+                {([...KOT_LAYOUT_PRESETS, 'custom'] as const).map((value) => (
+                  <label
+                    key={value}
+                    className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2 ${
+                      presetValue === value ? 'border-brand bg-brand/5' : 'border-border'
+                    } ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}
+                  >
+                    <input
+                      type="radio"
+                      name="kot-layout-preset"
+                      value={value}
+                      checked={presetValue === value}
                       disabled={disabled}
-                      onChange={(event) => setCopySource(event.target.value)}
-                      className="min-w-0 flex-1 rounded-lg border border-border bg-card px-2 py-1.5 text-xs text-foreground"
-                    >
-                      <option value="">{t('kotLayoutCopyFrom')}</option>
-                      {otherPrinters.map((printer) => (
-                        <option key={printer.id} value={printer.id}>
-                          {printer.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={() => choosePreset(value)}
+                      className="mt-1 h-4 w-4 text-brand focus:ring-brand"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium text-foreground">
+                        {t(`kotLayoutPreset_${value}` as 'kotLayoutPreset_legacy')}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {t(`kotLayoutPresetHint_${value}` as 'kotLayoutPresetHint_legacy')}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+                <div className="space-y-2 pt-2" data-testid="kot-layout-template">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    {t('kotLayoutTemplate')}
+                  </p>
+                  {otherPrinters.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label={t('kotLayoutCopyFrom')}
+                        value={copySource}
+                        disabled={disabled}
+                        onChange={(event) => setCopySource(event.target.value)}
+                        className="min-w-0 flex-1 rounded-lg border border-border bg-card px-2 py-1.5 text-xs text-foreground"
+                      >
+                        <option value="">{t('kotLayoutCopyFrom')}</option>
+                        {otherPrinters.map((printer) => (
+                          <option key={printer.id} value={printer.id}>
+                            {printer.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => void copyFromPrinter()}
+                        disabled={disabled || !copySource}
+                        className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                      >
+                        <Copy size={14} />
+                        {t('kotLayoutCopy')}
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => void copyFromPrinter()}
-                      disabled={disabled || !copySource}
+                      onClick={exportLayout}
+                      disabled={!draft}
                       className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
                     >
-                      <Copy size={14} />
-                      {t('kotLayoutCopy')}
+                      <Download size={14} />
+                      {t('kotLayoutExport')}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => importRef.current?.click()}
+                      disabled={disabled}
+                      className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                    >
+                      <Upload size={14} />
+                      {t('kotLayoutImport')}
+                    </button>
+                    <input
+                      ref={importRef}
+                      type="file"
+                      accept="application/json,.json"
+                      className="hidden"
+                      data-testid="kot-layout-import-file"
+                      onChange={(event) => {
+                        void importLayout(event.target.files?.[0]);
+                        event.target.value = '';
+                      }}
+                    />
                   </div>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={exportLayout}
-                    disabled={!draft}
-                    className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
-                  >
-                    <Download size={14} />
-                    {t('kotLayoutExport')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => importRef.current?.click()}
-                    disabled={disabled}
-                    className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
-                  >
-                    <Upload size={14} />
-                    {t('kotLayoutImport')}
-                  </button>
-                  <input
-                    ref={importRef}
-                    type="file"
-                    accept="application/json,.json"
-                    className="hidden"
-                    data-testid="kot-layout-import-file"
-                    onChange={(event) => {
-                      void importLayout(event.target.files?.[0]);
-                      event.target.value = '';
-                    }}
-                  />
+                  <p className="text-[11px] text-muted-foreground">{t('kotLayoutTemplateNote')}</p>
                 </div>
-                <p className="text-[11px] text-muted-foreground">{t('kotLayoutTemplateNote')}</p>
-              </div>
-            </div>,
-          )}
+              </div>,
+            )}
 
-          {section(
-            'typography',
-            t('kotLayoutSectionTypography'),
-            ty ? (
-              <>
-                <p className="text-xs font-semibold text-muted-foreground">{t('kotLayoutTable')}</p>
-                {row(
-                  t('kotLayoutFontSize'),
-                  stepper(
-                    'kot-table-size',
-                    t('kotLayoutTable'),
-                    ty.table.fontSize,
-                    KOT_FONT_RANGES.table,
-                    (fontSize) => setTypography('table', { fontSize }),
-                  ),
-                )}
-                {row(
-                  t('kotLayoutWeight'),
-                  boldToggle(t('kotLayoutTable'), ty.table.bold, (bold) =>
-                    setTypography('table', { bold }),
-                  ),
-                )}
-                {row(
-                  t('kotLayoutAlignment'),
-                  choice(
-                    t('kotLayoutAlignment'),
-                    ty.table.alignment,
-                    [
-                      { value: 'left', label: t('kotLayoutAlignLeft') },
-                      { value: 'center', label: t('kotLayoutAlignCenter') },
-                      { value: 'right', label: t('kotLayoutAlignRight') },
-                    ] as const,
-                    (alignment) => setTypography('table', { alignment }),
-                    'kot-table-align',
-                  ),
-                )}
-
-                <p className="pt-2 text-xs font-semibold text-muted-foreground">
-                  {t('kotLayoutItem')}
-                </p>
-                {row(
-                  t('kotLayoutFontSize'),
-                  stepper(
-                    'kot-item-size',
-                    t('kotLayoutItem'),
-                    ty.item.fontSize,
-                    KOT_FONT_RANGES.item,
-                    (fontSize) => setTypography('item', { fontSize }),
-                  ),
-                  t('kotLayoutItemWrapNote'),
-                )}
-                {row(
-                  t('kotLayoutWeight'),
-                  boldToggle(t('kotLayoutItem'), ty.item.bold, (bold) =>
-                    setTypography('item', { bold }),
-                  ),
-                )}
-
-                <p className="pt-2 text-xs font-semibold text-muted-foreground">
-                  {t('kotLayoutQuantity')}
-                </p>
-                {row(
-                  t('kotLayoutFontSize'),
-                  stepper(
-                    'kot-quantity-size',
-                    t('kotLayoutQuantity'),
-                    ty.quantity.fontSize,
-                    KOT_FONT_RANGES.quantity,
-                    (fontSize) => setTypography('quantity', { fontSize }),
-                  ),
-                )}
-                {row(
-                  t('kotLayoutWeight'),
-                  boldToggle(t('kotLayoutQuantity'), ty.quantity.bold, (bold) =>
-                    setTypography('quantity', { bold }),
-                  ),
-                )}
-                {row(
-                  t('kotLayoutQuantityPosition'),
-                  choice(
-                    t('kotLayoutQuantityPosition'),
-                    ty.quantity.position,
-                    [
-                      { value: 'left', label: t('kotLayoutQuantityBefore') },
-                      { value: 'right', label: t('kotLayoutQuantityRight') },
-                    ] as const,
-                    (position) => setTypography('quantity', { position }),
-                    'kot-quantity-position',
-                  ),
-                )}
-                {row(
-                  t('kotLayoutQuantityFormat'),
-                  choice(
-                    t('kotLayoutQuantityFormat'),
-                    ty.quantity.format,
-                    [
-                      { value: 'prefix', label: '2x' },
-                      { value: 'suffix', label: 'x2' },
-                      { value: 'times', label: '2 ×' },
-                    ] as const,
-                    (format) => setTypography('quantity', { format }),
-                    'kot-quantity-format',
-                  ),
-                )}
-
-                <p className="pt-2 text-xs font-semibold text-muted-foreground">
-                  {t('kotLayoutNote')}
-                </p>
-                {row(
-                  t('kotLayoutFontSize'),
-                  stepper(
-                    'kot-note-size',
-                    t('kotLayoutNote'),
-                    ty.note.fontSize,
-                    KOT_FONT_RANGES.note,
-                    (fontSize) => setTypography('note', { fontSize }),
-                  ),
-                )}
-                {row(
-                  t('kotLayoutWeight'),
-                  boldToggle(t('kotLayoutNote'), ty.note.bold, (bold) =>
-                    setTypography('note', { bold }),
-                  ),
-                )}
-                {row(
-                  t('kotLayoutNoteStyle'),
-                  choice(
-                    t('kotLayoutNoteStyle'),
-                    ty.note.style,
-                    [
-                      { value: 'normal', label: t('kotLayoutNoteNormal') },
-                      { value: 'bold', label: t('kotLayoutWeightBold') },
-                      { value: 'border', label: t('kotLayoutNoteBorder') },
-                      { value: 'inverse', label: t('kotLayoutNoteInverse') },
-                    ] as const,
-                    (style) => setTypography('note', { style }),
-                    'kot-note-style',
-                  ),
-                  preview && !preview.raster ? t('kotLayoutNoteStyleTextMode') : undefined,
-                )}
-                {row(
-                  t('kotLayoutNoteIndent'),
-                  <NumericStepper
-                    id="kot-note-indent"
-                    label={t('kotLayoutNoteIndent')}
-                    value={ty.note.indent}
-                    min={KOT_NOTE_INDENT_RANGE.min}
-                    max={KOT_NOTE_INDENT_RANGE.max}
-                    step={1}
-                    unit={t('kotLayoutCharacters')}
-                    disabled={disabled}
-                    onChange={(indent) => setTypography('note', { indent })}
-                  />,
-                )}
-
-                <p className="pt-2 text-xs font-semibold text-muted-foreground">
-                  {t('kotLayoutMetadata')}
-                </p>
-                {row(
-                  t('kotLayoutFontSize'),
-                  stepper(
-                    'kot-metadata-size',
-                    t('kotLayoutMetadata'),
-                    ty.metadata.fontSize,
-                    KOT_FONT_RANGES.metadata,
-                    (fontSize) => setTypography('metadata', { fontSize }),
-                  ),
-                  t('kotLayoutMetadataNote'),
-                )}
-                {row(
-                  t('kotLayoutWeight'),
-                  boldToggle(t('kotLayoutMetadata'), ty.metadata.bold, (bold) =>
-                    setTypography('metadata', { bold }),
-                  ),
-                )}
-                <p className="text-[11px] text-muted-foreground">{t('kotLayoutFontNote')}</p>
-              </>
-            ) : (
-              needsLayout
-            ),
-          )}
-
-          {section(
-            'layout',
-            t('kotLayoutSectionLayout'),
-            <>
-              {ticketMode}
-              {draft ? (
+            {section(
+              'typography',
+              t('kotLayoutSectionTypography'),
+              ty ? (
                 <>
-                  {(
-                    [
-                      ['lineSpacing', t('kotLayoutLineSpacing')],
-                      ['itemSpacing', t('kotLayoutItemSpacing')],
-                      ['headerSpacing', t('kotLayoutHeaderSpacing')],
-                      ['footerSpacing', t('kotLayoutFooterSpacing')],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <div key={key}>
-                      {row(
-                        label,
-                        stepper(
-                          `kot-${key}`,
-                          label,
-                          draft.layout[key],
-                          KOT_SPACING_RANGE,
-                          (value) =>
-                            update((layout) => ({
-                              ...layout,
-                              layout: { ...layout.layout, [key]: value },
-                            })),
-                        ),
-                      )}
-                    </div>
-                  ))}
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    {t('kotLayoutTable')}
+                  </p>
                   {row(
-                    t('kotLayoutSeparator'),
-                    choice(
-                      t('kotLayoutSeparator'),
-                      draft.layout.separator,
-                      [
-                        { value: 'none', label: t('kotLayoutSeparatorNone') },
-                        { value: 'dashed', label: t('kotLayoutSeparatorDashed') },
-                        { value: 'solid', label: t('kotLayoutSeparatorSolid') },
-                      ] as const,
-                      (separator) =>
-                        update((layout) => ({
-                          ...layout,
-                          layout: { ...layout.layout, separator },
-                        })),
-                      'kot-separator',
+                    t('kotLayoutFontSize'),
+                    stepper(
+                      'kot-table-size',
+                      t('kotLayoutTable'),
+                      ty.table.fontSize,
+                      KOT_FONT_RANGES.table,
+                      (fontSize) => setTypography('table', { fontSize }),
                     ),
                   )}
-                  <p className="pt-1 text-xs font-semibold text-muted-foreground">
-                    {t('kotLayoutFooter')}
+                  {row(
+                    t('kotLayoutWeight'),
+                    boldToggle(t('kotLayoutTable'), ty.table.bold, (bold) =>
+                      setTypography('table', { bold }),
+                    ),
+                  )}
+                  {row(
+                    t('kotLayoutAlignment'),
+                    choice(
+                      t('kotLayoutAlignment'),
+                      ty.table.alignment,
+                      [
+                        { value: 'left', label: t('kotLayoutAlignLeft') },
+                        { value: 'center', label: t('kotLayoutAlignCenter') },
+                        { value: 'right', label: t('kotLayoutAlignRight') },
+                      ] as const,
+                      (alignment) => setTypography('table', { alignment }),
+                      'kot-table-align',
+                    ),
+                  )}
+
+                  <p className="pt-2 text-xs font-semibold text-muted-foreground">
+                    {t('kotLayoutItem')}
                   </p>
-                  {(
-                    [
-                      ['itemCount', t('kotLayoutFooterItemCount')],
-                      ['totalQuantity', t('kotLayoutFooterTotalQuantity')],
-                      ['repeatTable', t('kotLayoutFooterRepeatTable')],
-                      ['endLine', t('kotLayoutFooterEndLine')],
-                    ] as const
-                  ).map(([key, label]) => (
+                  {row(
+                    t('kotLayoutFontSize'),
+                    stepper(
+                      'kot-item-size',
+                      t('kotLayoutItem'),
+                      ty.item.fontSize,
+                      KOT_FONT_RANGES.item,
+                      (fontSize) => setTypography('item', { fontSize }),
+                    ),
+                    t('kotLayoutItemWrapNote'),
+                  )}
+                  {row(
+                    t('kotLayoutWeight'),
+                    boldToggle(t('kotLayoutItem'), ty.item.bold, (bold) =>
+                      setTypography('item', { bold }),
+                    ),
+                  )}
+
+                  <p className="pt-2 text-xs font-semibold text-muted-foreground">
+                    {t('kotLayoutQuantity')}
+                  </p>
+                  {row(
+                    t('kotLayoutFontSize'),
+                    stepper(
+                      'kot-quantity-size',
+                      t('kotLayoutQuantity'),
+                      ty.quantity.fontSize,
+                      KOT_FONT_RANGES.quantity,
+                      (fontSize) => setTypography('quantity', { fontSize }),
+                    ),
+                  )}
+                  {row(
+                    t('kotLayoutWeight'),
+                    boldToggle(t('kotLayoutQuantity'), ty.quantity.bold, (bold) =>
+                      setTypography('quantity', { bold }),
+                    ),
+                  )}
+                  {row(
+                    t('kotLayoutQuantityPosition'),
+                    choice(
+                      t('kotLayoutQuantityPosition'),
+                      ty.quantity.position,
+                      [
+                        { value: 'left', label: t('kotLayoutQuantityBefore') },
+                        { value: 'right', label: t('kotLayoutQuantityRight') },
+                      ] as const,
+                      (position) => setTypography('quantity', { position }),
+                      'kot-quantity-position',
+                    ),
+                  )}
+                  {row(
+                    t('kotLayoutQuantityFormat'),
+                    choice(
+                      t('kotLayoutQuantityFormat'),
+                      ty.quantity.format,
+                      [
+                        { value: 'prefix', label: '2x' },
+                        { value: 'suffix', label: 'x2' },
+                        { value: 'times', label: '2 ×' },
+                      ] as const,
+                      (format) => setTypography('quantity', { format }),
+                      'kot-quantity-format',
+                    ),
+                  )}
+
+                  <p className="pt-2 text-xs font-semibold text-muted-foreground">
+                    {t('kotLayoutNote')}
+                  </p>
+                  {row(
+                    t('kotLayoutFontSize'),
+                    stepper(
+                      'kot-note-size',
+                      t('kotLayoutNote'),
+                      ty.note.fontSize,
+                      KOT_FONT_RANGES.note,
+                      (fontSize) => setTypography('note', { fontSize }),
+                    ),
+                  )}
+                  {row(
+                    t('kotLayoutWeight'),
+                    boldToggle(t('kotLayoutNote'), ty.note.bold, (bold) =>
+                      setTypography('note', { bold }),
+                    ),
+                  )}
+                  {row(
+                    t('kotLayoutNoteStyle'),
+                    choice(
+                      t('kotLayoutNoteStyle'),
+                      ty.note.style,
+                      [
+                        { value: 'normal', label: t('kotLayoutNoteNormal') },
+                        { value: 'bold', label: t('kotLayoutWeightBold') },
+                        { value: 'border', label: t('kotLayoutNoteBorder') },
+                        { value: 'inverse', label: t('kotLayoutNoteInverse') },
+                      ] as const,
+                      (style) => setTypography('note', { style }),
+                      'kot-note-style',
+                    ),
+                    preview && !preview.raster ? t('kotLayoutNoteStyleTextMode') : undefined,
+                  )}
+                  {row(
+                    t('kotLayoutNoteIndent'),
+                    <NumericStepper
+                      id="kot-note-indent"
+                      label={t('kotLayoutNoteIndent')}
+                      value={ty.note.indent}
+                      min={KOT_NOTE_INDENT_RANGE.min}
+                      max={KOT_NOTE_INDENT_RANGE.max}
+                      step={1}
+                      unit={t('kotLayoutCharacters')}
+                      disabled={disabled}
+                      onChange={(indent) => setTypography('note', { indent })}
+                    />,
+                  )}
+
+                  <p className="pt-2 text-xs font-semibold text-muted-foreground">
+                    {t('kotLayoutMetadata')}
+                  </p>
+                  {row(
+                    t('kotLayoutFontSize'),
+                    stepper(
+                      'kot-metadata-size',
+                      t('kotLayoutMetadata'),
+                      ty.metadata.fontSize,
+                      KOT_FONT_RANGES.metadata,
+                      (fontSize) => setTypography('metadata', { fontSize }),
+                    ),
+                    t('kotLayoutMetadataNote'),
+                  )}
+                  {row(
+                    t('kotLayoutWeight'),
+                    boldToggle(t('kotLayoutMetadata'), ty.metadata.bold, (bold) =>
+                      setTypography('metadata', { bold }),
+                    ),
+                  )}
+                  <p className="text-[11px] text-muted-foreground">{t('kotLayoutFontNote')}</p>
+                </>
+              ) : (
+                needsLayout
+              ),
+            )}
+
+            {section(
+              'layout',
+              t('kotLayoutSectionLayout'),
+              <>
+                {ticketMode}
+                {draft ? (
+                  <>
+                    {(
+                      [
+                        ['lineSpacing', t('kotLayoutLineSpacing')],
+                        ['itemSpacing', t('kotLayoutItemSpacing')],
+                        ['headerSpacing', t('kotLayoutHeaderSpacing')],
+                        ['footerSpacing', t('kotLayoutFooterSpacing')],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <div key={key}>
+                        {row(
+                          label,
+                          stepper(
+                            `kot-${key}`,
+                            label,
+                            draft.layout[key],
+                            KOT_SPACING_RANGE,
+                            (value) =>
+                              update((layout) => ({
+                                ...layout,
+                                layout: { ...layout.layout, [key]: value },
+                              })),
+                          ),
+                        )}
+                      </div>
+                    ))}
+                    {row(
+                      t('kotLayoutSeparator'),
+                      choice(
+                        t('kotLayoutSeparator'),
+                        draft.layout.separator,
+                        [
+                          { value: 'none', label: t('kotLayoutSeparatorNone') },
+                          { value: 'dashed', label: t('kotLayoutSeparatorDashed') },
+                          { value: 'solid', label: t('kotLayoutSeparatorSolid') },
+                        ] as const,
+                        (separator) =>
+                          update((layout) => ({
+                            ...layout,
+                            layout: { ...layout.layout, separator },
+                          })),
+                        'kot-separator',
+                      ),
+                    )}
+                    <p className="pt-1 text-xs font-semibold text-muted-foreground">
+                      {t('kotLayoutFooter')}
+                    </p>
+                    {(
+                      [
+                        ['itemCount', t('kotLayoutFooterItemCount')],
+                        ['totalQuantity', t('kotLayoutFooterTotalQuantity')],
+                        ['repeatTable', t('kotLayoutFooterRepeatTable')],
+                        ['endLine', t('kotLayoutFooterEndLine')],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label key={key} className="flex items-center gap-2 text-sm text-foreground">
+                        <input
+                          type="checkbox"
+                          checked={draft.footer[key]}
+                          disabled={disabled}
+                          onChange={(event) =>
+                            update((layout) => ({
+                              ...layout,
+                              footer: { ...layout.footer, [key]: event.target.checked },
+                            }))
+                          }
+                          className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
+                        />
+                        {label}
+                      </label>
+                    ))}
+                    <p className="pt-1 text-xs font-semibold text-muted-foreground">
+                      {t('kotLayoutItems')}
+                    </p>
+                    {(
+                      [
+                        ['merge', t('kotLayoutItemsMerge'), false],
+                        ['sortByCategory', t('kotLayoutItemsSort'), false],
+                        [
+                          'categoryHeaders',
+                          t('kotLayoutItemsHeaders'),
+                          !draft.items.sortByCategory,
+                        ],
+                      ] as const
+                    ).map(([key, label, locked]) => (
+                      <label
+                        key={key}
+                        className={`flex items-center gap-2 text-sm ${
+                          locked ? 'text-muted-foreground' : 'text-foreground'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={draft.items[key]}
+                          disabled={disabled || locked}
+                          onChange={(event) => setItems({ [key]: event.target.checked })}
+                          className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
+                        />
+                        {label}
+                      </label>
+                    ))}
+                    <p className="text-[11px] text-muted-foreground">{t('kotLayoutItemsNote')}</p>
+                  </>
+                ) : (
+                  needsLayout
+                )}
+              </>,
+            )}
+
+            {section(
+              'visibility',
+              t('kotLayoutSectionVisibility'),
+              draft ? (
+                <>
+                  {TOGGLEABLE.map((key) => (
                     <label key={key} className="flex items-center gap-2 text-sm text-foreground">
                       <input
                         type="checkbox"
-                        checked={draft.footer[key]}
+                        checked={draft.visibility[key]}
                         disabled={disabled}
                         onChange={(event) =>
                           update((layout) => ({
                             ...layout,
-                            footer: { ...layout.footer, [key]: event.target.checked },
+                            visibility: { ...layout.visibility, [key]: event.target.checked },
                           }))
                         }
                         className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
                       />
-                      {label}
+                      {t(`kotLayoutShow_${key}` as 'kotLayoutShow_table')}
                     </label>
                   ))}
-                  <p className="pt-1 text-xs font-semibold text-muted-foreground">
-                    {t('kotLayoutItems')}
-                  </p>
-                  {(
-                    [
-                      ['merge', t('kotLayoutItemsMerge'), false],
-                      ['sortByCategory', t('kotLayoutItemsSort'), false],
-                      ['categoryHeaders', t('kotLayoutItemsHeaders'), !draft.items.sortByCategory],
-                    ] as const
-                  ).map(([key, label, locked]) => (
+                  {(['itemNotes', 'modifiers', 'orderNotes'] as const).map((key) => (
                     <label
                       key={key}
-                      className={`flex items-center gap-2 text-sm ${
-                        locked ? 'text-muted-foreground' : 'text-foreground'
-                      }`}
+                      className="flex items-center gap-2 text-sm text-muted-foreground"
                     >
                       <input
                         type="checkbox"
-                        checked={draft.items[key]}
-                        disabled={disabled || locked}
-                        onChange={(event) => setItems({ [key]: event.target.checked })}
-                        className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
+                        checked
+                        disabled
+                        className="h-4 w-4 rounded border-border"
                       />
-                      {label}
+                      {t(`kotLayoutShow_${key}` as 'kotLayoutShow_itemNotes')}
                     </label>
                   ))}
-                  <p className="text-[11px] text-muted-foreground">{t('kotLayoutItemsNote')}</p>
+                  <p className="text-[11px] text-muted-foreground">{t('kotLayoutLockedNote')}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {t('kotLayoutUnavailableNote')}
+                  </p>
                 </>
               ) : (
                 needsLayout
+              ),
+            )}
+
+            {section('buzzer', t('kotLayoutSectionBuzzer'), buzzer)}
+            {section('paper', t('kotLayoutSectionPaper'), paper)}
+          </div>
+
+          <aside
+            className="min-w-0 lg:sticky lg:top-4 lg:self-start"
+            data-testid="kot-layout-preview"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+              <span className="text-sm font-semibold text-foreground">{t('kotLayoutPreview')}</span>
+              <select
+                aria-label={t('kotLayoutSample')}
+                value={sample}
+                onChange={(event) => setSample(event.target.value as KotLayoutSample)}
+                className="rounded-lg border border-border bg-card px-2 py-1 text-xs text-foreground"
+                data-testid="kot-layout-sample"
+              >
+                {KOT_LAYOUT_SAMPLES.map((value) => (
+                  <option key={value} value={value}>
+                    {t(`kotLayoutSample_${value}` as 'kotLayoutSample_basic')}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="max-h-[70vh] overflow-auto rounded-lg bg-muted/50 p-3">
+              {printerId ? (
+                <canvas
+                  ref={canvasRef}
+                  className="mx-auto block w-full max-w-[320px] shadow-sm"
+                  role="img"
+                  aria-label={t('kotLayoutPreview')}
+                />
+              ) : (
+                <p className="py-10 text-center text-xs text-muted-foreground">
+                  {t('kotLayoutSaveFirst')}
+                </p>
               )}
-            </>,
-          )}
-
-          {section(
-            'visibility',
-            t('kotLayoutSectionVisibility'),
-            draft ? (
-              <>
-                {TOGGLEABLE.map((key) => (
-                  <label key={key} className="flex items-center gap-2 text-sm text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={draft.visibility[key]}
-                      disabled={disabled}
-                      onChange={(event) =>
-                        update((layout) => ({
-                          ...layout,
-                          visibility: { ...layout.visibility, [key]: event.target.checked },
-                        }))
-                      }
-                      className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
-                    />
-                    {t(`kotLayoutShow_${key}` as 'kotLayoutShow_table')}
-                  </label>
-                ))}
-                {(['itemNotes', 'modifiers', 'orderNotes'] as const).map((key) => (
-                  <label
-                    key={key}
-                    className="flex items-center gap-2 text-sm text-muted-foreground"
-                  >
-                    <input
-                      type="checkbox"
-                      checked
-                      disabled
-                      className="h-4 w-4 rounded border-border"
-                    />
-                    {t(`kotLayoutShow_${key}` as 'kotLayoutShow_itemNotes')}
-                  </label>
-                ))}
-                <p className="text-[11px] text-muted-foreground">{t('kotLayoutLockedNote')}</p>
-                <p className="text-[11px] text-muted-foreground">{t('kotLayoutUnavailableNote')}</p>
-              </>
-            ) : (
-              needsLayout
-            ),
-          )}
-
-          {section('buzzer', t('kotLayoutSectionBuzzer'), buzzer)}
-          {section('paper', t('kotLayoutSectionPaper'), paper)}
-        </div>
-
-        <aside
-          className="min-w-0 lg:sticky lg:top-4 lg:self-start"
-          data-testid="kot-layout-preview"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-            <span className="text-sm font-semibold text-foreground">{t('kotLayoutPreview')}</span>
-            <select
-              aria-label={t('kotLayoutSample')}
-              value={sample}
-              onChange={(event) => setSample(event.target.value as KotLayoutSample)}
-              className="rounded-lg border border-border bg-card px-2 py-1 text-xs text-foreground"
-              data-testid="kot-layout-sample"
-            >
-              {KOT_LAYOUT_SAMPLES.map((value) => (
-                <option key={value} value={value}>
-                  {t(`kotLayoutSample_${value}` as 'kotLayoutSample_basic')}
-                </option>
+            </div>
+            <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+              {preview && (
+                <p data-testid="kot-layout-paper">
+                  {t('kotLayoutPaperInfo', {
+                    width:
+                      Math.round((preview.head.contentDots / preview.head.dotsPerMm) * 10) / 10,
+                    dots: preview.head.contentDots,
+                    dpi: Math.round(preview.head.dotsPerMm * 25.4),
+                    length: paperMm ?? 0,
+                  })}
+                </p>
+              )}
+              {previewFailed && <p className="text-destructive">{t('kotLayoutPreviewFailed')}</p>}
+              {comparison?.key === comparisonKey && (
+                <ul className="space-y-0.5" data-testid="kot-layout-comparison">
+                  {comparison.rows.map((row) => (
+                    <li key={row.preset}>
+                      {t('kotLayoutCompareRow', {
+                        preset: t(`kotLayoutPreset_${row.preset}` as 'kotLayoutPreset_legacy'),
+                        length: row.mm,
+                      })}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {warnings.map((warning) => (
+                <p key={warning.code} role="alert" className="text-amber-700 dark:text-amber-300">
+                  {warningText(warning)}
+                </p>
               ))}
-            </select>
-          </div>
-          <div className="max-h-[70vh] overflow-auto rounded-lg bg-muted/50 p-3">
-            {printerId ? (
-              <canvas
-                ref={canvasRef}
-                className="mx-auto block w-full max-w-[320px] shadow-sm"
-                role="img"
-                aria-label={t('kotLayoutPreview')}
-              />
-            ) : (
-              <p className="py-10 text-center text-xs text-muted-foreground">
-                {t('kotLayoutSaveFirst')}
-              </p>
-            )}
-          </div>
-          <div className="mt-2 space-y-1 text-xs text-muted-foreground">
-            {preview && (
-              <p data-testid="kot-layout-paper">
-                {t('kotLayoutPaperInfo', {
-                  width: Math.round((preview.head.contentDots / preview.head.dotsPerMm) * 10) / 10,
-                  dots: preview.head.contentDots,
-                  dpi: Math.round(preview.head.dotsPerMm * 25.4),
-                  length: paperMm ?? 0,
-                })}
-              </p>
-            )}
-            {previewFailed && <p className="text-destructive">{t('kotLayoutPreviewFailed')}</p>}
-            {comparison?.key === comparisonKey && (
-              <ul className="space-y-0.5" data-testid="kot-layout-comparison">
-                {comparison.rows.map((row) => (
-                  <li key={row.preset}>
-                    {t('kotLayoutCompareRow', {
-                      preset: t(`kotLayoutPreset_${row.preset}` as 'kotLayoutPreset_legacy'),
-                      length: row.mm,
-                    })}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {warnings.map((warning) => (
-              <p key={warning.code} role="alert" className="text-amber-700 dark:text-amber-300">
-                {warningText(warning)}
-              </p>
-            ))}
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void comparePresets()}
-              disabled={!printerId || busy !== null}
-              className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
-            >
-              <Ruler size={14} />
-              {t('kotLayoutCompare')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void testPrint()}
-              disabled={disabled || busy !== null}
-              className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
-            >
-              <Printer size={14} />
-              {t('kotLayoutTestPrint')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDraft(null)}
-              disabled={disabled || draft === null}
-              className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
-            >
-              <RotateCcw size={14} />
-              {t('kotLayoutReset')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDraft(saved)}
-              disabled={disabled || !dirty}
-              className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
-            >
-              <Undo2 size={14} />
-              {t('kotLayoutUndo')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void save()}
-              disabled={disabled || !dirty || busy !== null}
-              className="flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
-            >
-              <Save size={14} />
-              {busy === 'save' ? t('saving') : t('kotLayoutSave')}
-            </button>
-          </div>
-        </aside>
-      </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void comparePresets()}
+                disabled={!printerId || busy !== null}
+                className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                <Ruler size={14} />
+                {t('kotLayoutCompare')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void testPrint()}
+                disabled={disabled || busy !== null}
+                className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                <Printer size={14} />
+                {t('kotLayoutTestPrint')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDraft(kotLayoutPreset('B'))}
+                disabled={disabled}
+                className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                <RotateCcw size={14} />
+                {t('kotLayoutReset')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDraft(saved ?? kotLayoutPreset('B'))}
+                disabled={disabled || !dirty}
+                className="flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                <Undo2 size={14} />
+                {t('kotLayoutUndo')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void save()}
+                disabled={disabled || !dirty || busy !== null}
+                className="flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+              >
+                <Save size={14} />
+                {busy === 'save' ? t('saving') : t('kotLayoutSave')}
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
     </section>
   );
 }

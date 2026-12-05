@@ -45,7 +45,9 @@ test.describe('@ci-tier2 KOT layout', () => {
       (
         (await (
           await page.request.get(`${BASE}/api/printer-kot-layout/${id}`, { headers })
-        ).json()) as { layout: { preset: string; items: { merge: boolean } } | null }
+        ).json()) as {
+          layout: { preset: string; active: boolean; items: { merge: boolean } } | null;
+        }
       ).layout;
     try {
       const invalid = await page.request.put(`${BASE}/api/printer-kot-layout/${id}`, {
@@ -64,14 +66,24 @@ test.describe('@ci-tier2 KOT layout', () => {
         .click();
       const panel = page.getByTestId('kot-ticket-settings');
       await expect(panel.getByRole('heading', { name: 'Kitchen ticket (KOT)' })).toBeVisible();
-      await expect(panel.getByRole('radio', { name: /^Built-in ticket/ })).toBeChecked();
+      const mode = panel.getByTestId('kot-mode');
+      await expect(mode.getByRole('radio', { name: 'General' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await expect(panel.getByTestId('kot-general')).toBeVisible();
+      await expect(panel.getByTestId('printer-kot-layout')).toBeVisible();
+      await expect(panel.getByTestId('kot-layout-preview')).toHaveCount(0);
+
+      await mode.getByRole('radio', { name: 'Advanced' }).click();
+      await expect(panel.getByRole('radio', { name: /^B - Standard/ })).toBeChecked();
+      await expect(panel.getByText('Not saved', { exact: true })).toBeVisible();
       const paper = panel.getByTestId('kot-layout-paper');
       await expect(paper).toContainText('dots', { timeout: 15_000 });
-      const builtInText = await paper.textContent();
+      const standardText = await paper.textContent();
 
       await panel.getByRole('radio', { name: /^C - Large/ }).check();
-      await expect(panel.getByText('Not saved', { exact: true })).toBeVisible();
-      await expect(paper).not.toHaveText(builtInText ?? '', { timeout: 15_000 });
+      await expect(paper).not.toHaveText(standardText ?? '', { timeout: 15_000 });
 
       await panel.getByTestId('kot-section-typography').getByRole('button').first().click();
       const itemSize = panel.locator('#kot-item-size');
@@ -79,8 +91,8 @@ test.describe('@ci-tier2 KOT layout', () => {
       await panel.getByRole('button', { name: 'Item name −' }).click();
       await expect(itemSize).toHaveValue(String(cSize - 1));
       await expect(panel.getByRole('radio', { name: /^Custom/ })).toBeChecked();
-      await panel.getByRole('button', { name: 'Undo changes' }).click();
-      await expect(panel.getByRole('radio', { name: /^Built-in ticket/ })).toBeChecked();
+      await panel.getByRole('button', { name: 'Reset to standard' }).click();
+      await expect(panel.getByRole('radio', { name: /^B - Standard/ })).toBeChecked();
 
       await panel.getByRole('radio', { name: /^C - Large/ }).check();
       await panel.getByRole('button', { name: 'Save ticket' }).click();
@@ -98,6 +110,7 @@ test.describe('@ci-tier2 KOT layout', () => {
       await panel.getByRole('button', { name: 'Compare paper' }).click();
       const comparison = panel.getByTestId('kot-layout-comparison');
       await expect(comparison.locator('li')).toHaveCount(4, { timeout: 15_000 });
+      await expect(comparison).toContainText('General (built-in): about');
       await expect(comparison).toContainText('C - Large: about');
 
       const download = page.waitForEvent('download');
@@ -135,10 +148,26 @@ test.describe('@ci-tier2 KOT layout', () => {
       await panel.getByTestId('kot-layout-sample').selectOption('cancel');
       await expect(paper).toContainText('dots');
 
-      await panel.getByRole('button', { name: 'Reset to built-in' }).click();
-      await expect(panel.getByRole('radio', { name: /^Built-in ticket/ })).toBeChecked();
-      await panel.getByRole('button', { name: 'Save ticket' }).click();
-      await expect.poll(savedLayout).toBeNull();
+      await mode.getByRole('radio', { name: 'General' }).click();
+      await expect(panel.getByTestId('kot-general')).toBeVisible();
+      await expect.poll(async () => (await savedLayout())?.active).toBe(false);
+      expect((await savedLayout())?.preset, 'general mode keeps the advanced layout').toBe('C');
+
+      await page.reload();
+      await page
+        .locator('div.rounded-xl.p-4')
+        .filter({ hasText: '192.0.2.91' })
+        .first()
+        .getByTitle('Edit')
+        .click();
+      await expect(mode.getByRole('radio', { name: 'General' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await mode.getByRole('radio', { name: 'Advanced' }).click();
+      await expect(panel.getByRole('radio', { name: /^C - Large/ })).toBeChecked();
+      await expect.poll(async () => (await savedLayout())?.active).toBe(true);
+      await expect(panel.getByText('Not saved', { exact: true })).toHaveCount(0);
     } finally {
       await page.request.delete(`${BASE}/api/printer-kot-layout/${id}`, { headers });
       await page.request.delete(`${BASE}/api/printers/${id}`, { headers });

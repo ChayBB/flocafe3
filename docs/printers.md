@@ -285,15 +285,18 @@ default). The printer form shows KOT settings only for a KOT printer and printer
 for a cashier printer. These flags shape the settings form only; kitchen routing and the default
 bill printer are unchanged.
 
-A saved KOT printer's form shows a **Kitchen ticket (KOT)** panel with six sections: **Preset**,
-**Font size**, **Ticket layout**, **Information shown**, **Buzzer**, and **Paper and margins**,
-beside a live preview of a sample order. **Ticket layout > Print layout** (`kot_print_layout`)
-chooses whether a kitchen ticket holds every item sent together (`combined`, the default) or each
-menu line prints on its own ticket (`separate`). Items from different orders never share a ticket.
-The print layout, buzzer, and paper controls save with the printer form or their own save button,
-as before.
+A KOT printer's form shows a **Kitchen ticket (KOT)** panel with two modes. **General**, the
+default, prints the built-in kitchen ticket and shows the buzzer, **Print layout**, and paper
+settings as they were before. **Print layout** (`kot_print_layout`) chooses whether a kitchen
+ticket holds every item sent together (`combined`, the default) or each menu line prints on its own
+ticket (`separate`). Items from different orders never share a ticket. These controls save with the
+printer form or their own save button.
 
-**Built-in ticket**, the default, prints the kitchen ticket unchanged. Presets **A - Compact**,
+**Advanced** (available once the printer is saved) prints with the printer's own layout and shows
+six sections: **Preset**, **Font size**, **Ticket layout** (which also holds **Print layout**),
+**Information shown**, **Buzzer**, and **Paper and margins**, beside a live preview of a sample
+order. Switching mode takes effect at once and never deletes the layout: General only switches it
+off (`active: false`), and switching back restores it. Presets **A - Compact**,
 **B - Standard**, and **C - Large**, or **Custom**, set font sizes for the table, item names,
 quantities, notes and options, and details (in screen pixels at 96 per inch, converted to the
 printer's resolution), plus spacing, separators, footer lines, the quantity position and format,
@@ -309,8 +312,8 @@ Change tickets for cancelled or takeaway items never show these banners.
 The preview estimates the paper length and warns when text is too large for the head; **Compare
 paper** estimates the length of the current sample with the built-in ticket and presets A, B, and
 C. **Save ticket** stores the layout for that printer only (`printer_kot_layout`, keyed by printer
-id); **Reset to built-in** followed by **Save ticket** removes it, and **Test print** prints the
-sample order with the unsaved values without creating an order. Under **Template**, a layout can be
+id); **Reset to standard** returns the form to preset B, and **Test print** prints the sample order
+with the unsaved values without creating an order. Under **Template**, a layout can be
 copied from another KOT printer, exported to a JSON file, or imported from one; these change the
 form only until **Save ticket**. A layout applies to ESC/POS
 kitchen tickets over USB and the network; the browser and WebUSB paths keep the built-in ticket,

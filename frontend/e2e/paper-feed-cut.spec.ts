@@ -54,7 +54,10 @@ async function openPrinter(page: Page, ip: string): Promise<void> {
     .first()
     .getByTitle('Edit')
     .click();
-  const toggle = page.getByTestId('kot-section-paper').getByRole('button').first();
+  await expect(page.getByTestId('kot-mode')).toBeVisible();
+  const section = page.getByTestId('kot-section-paper');
+  if ((await section.count()) === 0) return;
+  const toggle = section.getByRole('button').first();
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
 }
 

@@ -3907,7 +3907,7 @@
     "kotLayoutSectionVisibility": "ข้อมูลที่แสดง",
     "kotLayoutSectionBuzzer": "เสียงเตือน",
     "kotLayoutSectionPaper": "กระดาษและระยะขอบ",
-    "kotLayoutPreset_legacy": "แบบเดิมของระบบ",
+    "kotLayoutPreset_legacy": "ทั่วไป (แบบเดิม)",
     "kotLayoutPresetHint_legacy": "พิมพ์เหมือนเดิมทุกอย่าง ปิดการตั้งค่าตัวอักษร",
     "kotLayoutPreset_A": "A - กะทัดรัด",
     "kotLayoutPresetHint_A": "ตัวอักษรเล็ก ประหยัดกระดาษ",
@@ -3988,7 +3988,7 @@
     "kotLayoutWarnQuantityLarge": "จำนวนตัวใหญ่ไป เหลือที่ให้ชื่อรายการน้อย",
     "kotLayoutWarnTextMode": "เครื่องนี้พิมพ์แบบข้อความ ขนาดจะใกล้เคียง (ปกติ หรือสูงสองเท่า)",
     "kotLayoutTestPrint": "ทดสอบพิมพ์",
-    "kotLayoutReset": "คืนค่าแบบเดิม",
+    "kotLayoutReset": "คืนค่ามาตรฐาน",
     "kotLayoutUndo": "ยกเลิกที่แก้",
     "kotLayoutSave": "บันทึกใบสั่ง",
     "kotLayoutSaved": "บันทึกใบสั่งครัวแล้ว",
@@ -4015,7 +4015,14 @@
     "kotLayoutSample_reprint": "พิมพ์ซ้ำ",
     "kotLayoutCompare": "เทียบความยาวกระดาษ",
     "kotLayoutCompareRow": "{preset}: ประมาณ {length} มม.",
-    "editingPrinterBadge": "กำลังแก้ไข"
+    "editingPrinterBadge": "กำลังแก้ไข",
+    "kotModeLabel": "โหมดใบสั่งครัว",
+    "kotModeGeneral": "ทั่วไป",
+    "kotModeAdvanced": "ขั้นสูง",
+    "kotModeGeneralSubtitle": "ใบสั่งครัวแบบเดิมของระบบ เลือกขั้นสูงเพื่อปรับขนาดตัวอักษรและรูปแบบ",
+    "kotModeAdvancedOn": "เครื่องนี้ใช้ใบสั่งครัวแบบขั้นสูงแล้ว",
+    "kotModeGeneralOn": "เครื่องนี้ใช้ใบสั่งครัวแบบทั่วไปแล้ว รูปแบบขั้นสูงยังเก็บไว้",
+    "kotLayoutCopyNone": "เครื่องนั้นยังไม่มีรูปแบบขั้นสูง"
   },
   "setup": {
     "alreadyCompleted": "ตั้งค่าการติดตั้งนี้เสร็จสมบูรณ์แล้ว กำลังกลับไปหน้าเข้าสู่ระบบ…",
