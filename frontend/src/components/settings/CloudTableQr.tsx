@@ -36,15 +36,17 @@ async function renderA4Pages(cards: { dataUrl: string; heading: string; caption:
     }),
   );
   const px = (mm: number) => Math.round(mm * A4_PX_PER_MM);
-  const margin = px(10);
-  const gap = px(5);
+  const margin = px(20);
+  const gap = px(3);
   const width = px(210);
   const height = px(297);
   const cardWidth = (width - margin * 2 - gap * (A4_COLUMNS - 1)) / A4_COLUMNS;
   const cardHeight = (height - margin * 2 - gap * (A4_ROWS - 1)) / A4_ROWS;
   const headingSize = px(7);
   const captionSize = px(4.5);
-  const qrSize = Math.min(cardWidth - px(8), cardHeight - headingSize - captionSize - px(14));
+  const qrSize = px(40);
+  const spacing = px(2);
+  const contentHeight = headingSize + spacing + qrSize + spacing + captionSize;
   const perPage = A4_COLUMNS * A4_ROWS;
   const pages: { jpeg: Uint8Array; width: number; height: number }[] = [];
   for (let start = 0; start < cards.length; start += perPage) {
@@ -68,12 +70,12 @@ async function renderA4Pages(cards: { dataUrl: string; heading: string; caption:
       ctx.roundRect(x, top, cardWidth, cardHeight, px(3));
       ctx.stroke();
       ctx.fillStyle = '#000';
-      let y = top + px(4);
+      let y = top + (cardHeight - contentHeight) / 2;
       ctx.font = `700 ${headingSize}px sans-serif`;
       ctx.fillText(card.heading, center, y, cardWidth - px(6));
-      y += headingSize + px(3);
+      y += headingSize + spacing;
       ctx.drawImage(images[start + offset], center - qrSize / 2, y, qrSize, qrSize);
-      y += qrSize + px(3);
+      y += qrSize + spacing;
       ctx.font = `700 ${captionSize}px sans-serif`;
       ctx.fillText(card.caption, center, y, cardWidth - px(6));
     });
