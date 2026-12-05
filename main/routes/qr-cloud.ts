@@ -41,6 +41,7 @@ import {
 } from '../services/qr-cloud/order-acceptance';
 import { activateQrCloudSetup, QrCloudSetupError } from '../services/qr-cloud/setup';
 import { PairingError, pairQrCloud } from '../services/qr-cloud/pairing';
+import { sortByTableNumber } from '../services/qr-cloud/table-order';
 import {
   CaCertificateError,
   approveCaCertificate,
@@ -153,9 +154,13 @@ router.get(
   requirePermission('settings.manage'),
   requirePermission('tables.manage'),
   (_req, res) => {
-    const tables = getDatabase()
-      .prepare('SELECT id, number, is_active FROM tables ORDER BY number, id')
-      .all() as { id: string; number: string; is_active: number }[];
+    const tables = sortByTableNumber(
+      getDatabase().prepare('SELECT id, number, is_active FROM tables').all() as {
+        id: string;
+        number: string;
+        is_active: number;
+      }[],
+    );
     return res.json({
       tables: tables.map((table) => ({ ...table, is_active: table.is_active === 1 })),
     });
@@ -321,11 +326,11 @@ router.post(
       const db = getDatabase();
       const tables =
         allTables === true
-          ? (db
-              .prepare(
-                "SELECT id, number, status FROM tables WHERE ? = 'close' OR is_active = 1 ORDER BY number, id",
-              )
-              .all(action) as PosTable[])
+          ? sortByTableNumber(
+              db
+                .prepare("SELECT id, number, status FROM tables WHERE ? = 'close' OR is_active = 1")
+                .all(action) as PosTable[],
+            )
           : [
               db
                 .prepare(

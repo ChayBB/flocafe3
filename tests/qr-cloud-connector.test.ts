@@ -42,6 +42,7 @@ const inbox = require('../main/services/qr-cloud/inbox');
 const connector = require('../main/services/qr-cloud/connector');
 const tls = require('../main/services/qr-cloud/tls');
 const setup = require('../main/services/qr-cloud/setup');
+const { sortByTableNumber } = require('../main/services/qr-cloud/table-order');
 
 const CA_PEM = `-----BEGIN CERTIFICATE-----
 MIIC4zCCAcugAwIBAgIIWAjUhkitXFUwDQYJKoZIhvcNAQELBQAwHzEdMBsGA1UEAxMURmxvQ2Fm
@@ -294,6 +295,12 @@ async function verifyOrderAcceptance() {
         { id: 'cloud-table-b', number: 'QA-B', is_active: true },
         { id: 'cloud-table-inactive', number: 'QA-Inactive', is_active: false },
       ],
+    );
+    assert.deepEqual(
+      sortByTableNumber(
+        ['10', '2', 'A1', '1', '19', '3'].map((number) => ({ id: `t-${number}`, number })),
+      ).map((table: { number: string }) => table.number),
+      ['1', '2', '3', '10', '19', 'A1'],
     );
     const inactiveOpen = await fetch(stickers, {
       method: 'POST',

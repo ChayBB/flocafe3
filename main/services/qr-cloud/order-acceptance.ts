@@ -7,6 +7,7 @@ import { getHttpRequestSignal } from '../../shutdown';
 import { CONNECTOR_EVENT_ID, fetchConnectorOrder } from './client';
 import { readConfig, readConnectorSetting } from './config';
 import { openInbox } from './inbox';
+import { sortByTableNumber } from './table-order';
 import { readApprovedCa } from './tls';
 
 export class CloudOrderError extends Error {
@@ -244,7 +245,12 @@ export async function previewCloudOrder(req: Request, eventId: string) {
     ? db
         .prepare('SELECT id, number FROM tables WHERE is_active = 1 AND id = ?')
         .all(preview.pos_table_id)
-    : db.prepare('SELECT id, number FROM tables WHERE is_active = 1 ORDER BY number, id').all();
+    : sortByTableNumber(
+        db.prepare('SELECT id, number FROM tables WHERE is_active = 1').all() as {
+          id: string;
+          number: string;
+        }[],
+      );
   return { ...preview, tables };
 }
 
