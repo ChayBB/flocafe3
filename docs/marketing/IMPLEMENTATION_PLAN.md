@@ -77,13 +77,17 @@ review, and offline publish attempts, which fail visibly and can be retried.
 
 ## Phase 4: Thai festival calendar
 
-Scope: a bundled festival list (fixed-date and per-year lunar dates such as Makha Bucha and Visakha
-Bucha), owner-editable, shown with Buddhist Era years, usable as a campaign and automation date
-source. Dates resolve in the store timezone per [Business time](../architecture/business-time.md).
+Built behind `marketing_calendar_enabled` (with `marketing_center_enabled`; membership is not
+needed): a bundled list of fixed-date Thai festivals and Children's Day, lunar festivals without
+dates that the owner enters per year, owner yearly and one-off dates, a 90-day upcoming list with
+Buddhist Era years in Thai, and a list of lunar festivals still missing a date. Dates resolve in the
+store timezone per [Business time](../architecture/business-time.md). Migration v168 adds
+`marketing_calendar_events`. Covered by `npm run test:marketing-calendar` and
+`npm run test:migration-v168-marketing-calendar-events`.
 
-Migrations: `marketing_calendar_events`.
-
-Risks: lunar dates need a per-year table; a missing year is shown as missing, not guessed.
+Not in this phase: bundled lunar dates. A wrong bundled date would mislead every shop, so the owner
+enters each year from an official calendar and a missing year stays visible. Campaigns and
+automation read the calendar from Phase 5.
 
 ## Phase 5: Automation engine
 

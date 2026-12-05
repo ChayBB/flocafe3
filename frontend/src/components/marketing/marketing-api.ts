@@ -1,5 +1,8 @@
 import api from '@/lib/api';
 import type {
+  CalendarEvent,
+  CalendarMissingDate,
+  CalendarOccurrence,
   CampaignSettings,
   ConsentPurpose,
   ConsentState,
@@ -51,6 +54,26 @@ export interface SegmentPreview {
     total_spent: number;
     last_visit: string | null;
   }[];
+}
+
+export interface CalendarRange {
+  today: string;
+  from: string;
+  to: string;
+  occurrences: CalendarOccurrence[];
+  missing: CalendarMissingDate[];
+}
+
+export interface CalendarEventInput {
+  id?: string;
+  name_th: string;
+  name_en: string;
+  rule?: 'fixed' | 'dated';
+  month?: number;
+  day?: number;
+  date?: string;
+  duration_days: number;
+  active?: boolean;
 }
 
 export interface Campaign {
@@ -196,5 +219,23 @@ export const marketingApi = {
   publishSocialPost: (id: string) =>
     api
       .post<SocialPost>(`/marketing/social-posts/${id}/publish`, { confirm: true })
+      .then((r) => r.data),
+  calendar: (from?: string, to?: string) =>
+    api.get<CalendarRange>('/marketing/calendar', { params: { from, to } }).then((r) => r.data),
+  calendarEvents: () => api.get<CalendarEvent[]>('/marketing/calendar/events').then((r) => r.data),
+  saveCalendarEvent: (event: CalendarEventInput) =>
+    (event.id
+      ? api.put<CalendarEvent>(`/marketing/calendar/events/${event.id}`, event)
+      : api.post<CalendarEvent>('/marketing/calendar/events', event)
+    ).then((r) => r.data),
+  deleteCalendarEvent: (id: string) =>
+    api.delete(`/marketing/calendar/events/${id}`).then((r) => r.data),
+  setLunarDate: (festivalKey: string, year: number, date: string | null) =>
+    api
+      .put<CalendarEvent[]>('/marketing/calendar/lunar-dates', {
+        festival_key: festivalKey,
+        year,
+        date,
+      })
       .then((r) => r.data),
 };

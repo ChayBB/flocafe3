@@ -25,6 +25,7 @@ import { TiersEditor } from './TiersEditor';
 import { SegmentsPanel } from './SegmentsPanel';
 import { CampaignsPanel } from './CampaignsPanel';
 import { SocialPanel } from './SocialPanel';
+import { CalendarPanel } from './CalendarPanel';
 import { marketingApi } from './marketing-api';
 
 interface CustomerRow {
@@ -58,11 +59,13 @@ export function MarketingCenter() {
 
   const enabled = !!flags?.center && !!flags?.membership;
   const facebookOn = !!flags?.center && !!flags?.facebook;
+  const calendarOn = !!flags?.center && !!flags?.calendar;
   const campaignsOn = enabled && !!flags?.campaigns;
   const availableTabs = [
     ...(enabled ? ['members', 'tiers', 'segments'] : []),
     ...(campaignsOn ? ['campaigns'] : []),
     ...(facebookOn ? ['facebook'] : []),
+    ...(calendarOn ? ['calendar'] : []),
     'settings',
   ];
   const currentTab = availableTabs.includes(tab) ? tab : availableTabs[0];
@@ -92,6 +95,7 @@ export function MarketingCenter() {
         membership: saved.membership,
         campaigns: saved.campaigns,
         facebook: saved.facebook,
+        calendar: saved.calendar,
       });
       toast.success(t('saved'));
     } catch {
@@ -152,6 +156,16 @@ export function MarketingCenter() {
           testId="flag-facebook"
         />
       )}
+      {flags?.center && (
+        <FlagRow
+          label={t('flagCalendar')}
+          hint={t('flagCalendarHint')}
+          value={!!flags?.calendar}
+          disabled={!canSettings}
+          onChange={(value) => saveFlags({ calendar: value })}
+          testId="flag-calendar"
+        />
+      )}
       {(campaignsOn || facebookOn) && <CampaignSettingsForm canEdit={canSettings} />}
       {enabled && canSettings && (
         <div className="border-t border-border pt-4">
@@ -183,7 +197,7 @@ export function MarketingCenter() {
         <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
       </div>
 
-      {!enabled && !facebookOn ? (
+      {!enabled && !facebookOn && !calendarOn ? (
         <div className="space-y-4">
           <p className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
             {canSettings ? t('disabledOwner') : t('disabled')}
@@ -202,6 +216,7 @@ export function MarketingCenter() {
             )}
             {campaignsOn && <TabsTrigger value="campaigns">{t('tabCampaigns')}</TabsTrigger>}
             {facebookOn && <TabsTrigger value="facebook">{t('tabFacebook')}</TabsTrigger>}
+            {calendarOn && <TabsTrigger value="calendar">{t('tabCalendar')}</TabsTrigger>}
             <TabsTrigger value="settings">{t('tabSettings')}</TabsTrigger>
           </TabsList>
 
@@ -282,6 +297,12 @@ export function MarketingCenter() {
           {facebookOn && (
             <TabsContent value="facebook">
               <SocialPanel />
+            </TabsContent>
+          )}
+
+          {calendarOn && (
+            <TabsContent value="calendar">
+              <CalendarPanel />
             </TabsContent>
           )}
 

@@ -4,8 +4,8 @@
 
 The Marketing and Membership Center adds member management on top of the existing customer,
 loyalty, and promotion modules described in [Existing system](EXISTING_SYSTEM_AUDIT.md). The
-membership, SMS campaign, and Facebook post modules are built. The festival calendar, automation,
-and analytics are proposals in [the plan](IMPLEMENTATION_PLAN.md).
+membership, SMS campaign, Facebook post, and festival calendar modules are built. Automation and
+analytics are proposals in [the plan](IMPLEMENTATION_PLAN.md).
 
 ## Boundaries
 
@@ -18,7 +18,8 @@ and analytics are proposals in [the plan](IMPLEMENTATION_PLAN.md).
   `marketing_center_enabled` is off, every `/api/marketing` route except `/flags` answers `404`
   with code `marketing_disabled`, and the sidebar hides the Marketing entry. Member, tier, and
   segment routes also need `marketing_membership_enabled`; campaign routes need membership and
-  `marketing_campaigns_enabled`; Facebook post routes need only `marketing_facebook_enabled`.
+  `marketing_campaigns_enabled`; Facebook post routes need only `marketing_facebook_enabled`, and
+  calendar routes need only `marketing_calendar_enabled`.
 - **Backend decides.** Consent, tier validation, segment rules, and permissions are evaluated in
   Express. See
   [Backend-authoritative security and tax](../decisions/0002-backend-authoritative-security-and-tax.md).
@@ -71,7 +72,8 @@ flowchart LR
 | `main/services/marketing/providers/sms.ts` | `SmsProvider` interface and the in-memory mock provider |
 | `main/services/marketing/social.ts` | Facebook post drafts, schedule, publish, retry, and the due-post sweep started by `main/server.ts` |
 | `main/services/marketing/providers/facebook.ts` | `SocialProvider` interface and the in-memory mock publisher |
-| `frontend/src/components/marketing/` | `MarketingCenter`, `MemberPanel`, `TiersEditor`, `SegmentsPanel`, `CampaignsPanel`, `SocialPanel` |
+| `main/services/marketing/calendar.ts` | Festival occurrences for a date range, missing lunar years, owner events, and per-year lunar dates |
+| `frontend/src/components/marketing/` | `MarketingCenter`, `MemberPanel`, `TiersEditor`, `SegmentsPanel`, `CampaignsPanel`, `SocialPanel`, `CalendarPanel` |
 | `frontend/src/app/(dashboard)/marketing/page.tsx` | The `/marketing` screen |
 
 The endpoint contract is in [API reference](../reference/api.md#marketing).
@@ -81,7 +83,7 @@ The endpoint contract is in [API reference](../reference/api.md#marketing).
 | Permission | Default roles | Allows |
 | --- | --- | --- |
 | `marketing.view` | owner, manager | Member profile, timeline, consent history, tiers, segments, previews |
-| `marketing.manage` | owner, manager | Replace the tier set, save and delete segments |
+| `marketing.manage` | owner, manager | Replace the tier set, save and delete segments, edit festivals and enter lunar dates |
 | `marketing.consent.manage` | owner, manager, cashier | Record or withdraw consent |
 | `marketing.settings.manage` | owner | Switch flags, change loyalty mode, adjust points |
 | `marketing.member.export` | owner | Export a member's data, anonymize a member |
@@ -102,7 +104,7 @@ existing row.
 | --- | --- |
 | `customer_consents` | One row per consent event: `purpose` (`marketing_sms`, `marketing_whatsapp`, `marketing_social_audience`, `profiling`), `status` (`granted`, `withdrawn`), `source` (`pos`, `qr`, `import`, `staff`), `notice_version`, actor, time. Triggers abort `UPDATE` and `DELETE`. The latest row per purpose is the current state. |
 | `marketing_segments` | `id`, `name`, `rules_json`, creator, timestamps. |
-| `marketing_audit_log` | Actor, `action`, target, `details_json`, time. Triggers abort `UPDATE` and `DELETE`. Actions: `flag.update`, `consent.record`, `points.adjust`, `tiers.replace`, `loyalty_mode.change`, `segment.save`, `segment.delete`, `member.export`, `member.anonymize`, `campaign_settings.update`, `campaign.save`, `campaign.delete`, `campaign.send`, `social.save`, `social.delete`, `social.schedule`, `social.unschedule`, `social.publish`, `social.fail`. |
+| `marketing_audit_log` | Actor, `action`, target, `details_json`, time. Triggers abort `UPDATE` and `DELETE`. Actions: `flag.update`, `consent.record`, `points.adjust`, `tiers.replace`, `loyalty_mode.change`, `segment.save`, `segment.delete`, `member.export`, `member.anonymize`, `campaign_settings.update`, `campaign.save`, `campaign.delete`, `campaign.send`, `social.save`, `social.delete`, `social.schedule`, `social.unschedule`, `social.publish`, `social.fail`, `calendar.save`, `calendar.delete`, `calendar.lunar_date`. |
 
 Settings: `marketing_center_enabled = 0`, `marketing_membership_enabled = 0`,
 `marketing_send_mode = dry_run`.
@@ -124,6 +126,13 @@ Migration v167, `add_marketing_social_posts`, adds one table and one setting
 | Table | Contract |
 | --- | --- |
 | `marketing_social_posts` | `id`, `channel` (`facebook`), `message` (up to 2000 characters), optional `link`, `status` (`draft`, `scheduled`, `publishing`, `published`, `failed`), `scheduled_at` (UTC), `send_mode`, `provider`, `external_id`, `error`, `attempts`, creator, publisher, timestamps. |
+
+Migration v168, `add_marketing_calendar_events`, adds one table and one setting
+(`marketing_calendar_enabled = 0`) and seeds the bundled festivals. It changes no existing row.
+
+| Table | Contract |
+| --- | --- |
+| `marketing_calendar_events` | `id`, `festival_key`, `name_th`, `name_en`, `rule` (`fixed` month and day, `nth_weekday` month, weekday and `nth`, `lunar` with no date, `dated` one `date`), `duration_days` (1 to 31), `category` (`public`, `buddhist`, `cultural`, `commercial`, `custom`), `source` (`bundled`, `owner`), `active`, timestamps. Bundled rows use ids `bundled:<festival_key>`. An entered lunar date is a `dated` row carrying the festival's key, unique per key and date. |
 
 ## Behaviour that protects data
 
@@ -148,3 +157,7 @@ Migration v167, `add_marketing_social_posts`, adds one table and one setting
   the center and Facebook flags are on, publishes up to 20 due posts, marks a post stuck in
   `publishing` for 10 minutes as `failed` (`interrupted`), and fails due posts visibly in `live`
   mode. A failed post keeps its error and can be edited or retried.
+- **Festival dates** are never guessed. Lunar festivals ship without dates, and the calendar lists
+  each active lunar festival with no date for a year the range touches (from 21 January to
+  30 November) until the owner enters one. Bundled festivals can be renamed or switched off but
+  not deleted, and their date rule cannot change. Dates resolve in the store timezone.

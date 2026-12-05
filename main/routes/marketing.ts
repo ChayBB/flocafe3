@@ -19,6 +19,15 @@ import {
   saveCampaign,
   sendCampaign,
 } from '../services/marketing/campaigns';
+import {
+  calendarRange,
+  defaultRange,
+  deleteEvent,
+  listEvents,
+  saveEvent,
+  setLunarDate,
+  storeToday,
+} from '../services/marketing/calendar';
 import { consentHistory, MarketingError, recordConsent } from '../services/marketing/consent';
 import {
   deletePost,
@@ -530,6 +539,86 @@ router.post(
       res.status(500).json({ error: 'Failed to publish post' });
     }
   },
+);
+
+const calendar = requireMarketingModule('calendar', getDatabase);
+
+router.get('/calendar', calendar, requirePermission('marketing.view'), (req, res) =>
+  handle(
+    res,
+    () => {
+      const db = getDatabase();
+      const fallback = defaultRange(db);
+      const from = typeof req.query.from === 'string' ? req.query.from : fallback.from;
+      const to = typeof req.query.to === 'string' ? req.query.to : fallback.to;
+      return { today: storeToday(db), from, to, ...calendarRange(db, from, to) };
+    },
+    'Failed to load the calendar',
+  ),
+);
+
+router.get('/calendar/events', calendar, requirePermission('marketing.view'), (_req, res) =>
+  handle(res, () => listEvents(getDatabase()), 'Failed to load calendar events'),
+);
+
+router.post('/calendar/events', calendar, requirePermission('marketing.manage'), (req, res) =>
+  handle(
+    res,
+    () => saveEvent(getDatabase(), { body: req.body ?? {}, actorUserId: actorId(req), at: now() }),
+    'Failed to save calendar event',
+  ),
+);
+
+router.put(
+  '/calendar/events/:id',
+  calendar,
+  requirePermission('marketing.manage'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () =>
+        saveEvent(getDatabase(), {
+          id: String(req.params.id),
+          body: req.body ?? {},
+          actorUserId: actorId(req),
+          at: now(),
+        }),
+      'Failed to save calendar event',
+    ),
+);
+
+router.delete(
+  '/calendar/events/:id',
+  calendar,
+  requirePermission('marketing.manage'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () => {
+        deleteEvent(getDatabase(), String(req.params.id), actorId(req), now());
+        return { ok: true };
+      },
+      'Failed to delete calendar event',
+    ),
+);
+
+router.put(
+  '/calendar/lunar-dates',
+  calendar,
+  requirePermission('marketing.manage'),
+  (req: Request, res: Response) =>
+    handle(
+      res,
+      () =>
+        setLunarDate(getDatabase(), {
+          festivalKey: req.body?.festival_key,
+          year: req.body?.year,
+          date: req.body?.date ?? null,
+          actorUserId: actorId(req),
+          at: now(),
+        }),
+      'Failed to save the festival date',
+    ),
 );
 
 export { router as marketingRoutes };

@@ -5,6 +5,7 @@ export const MARKETING_FLAG_SETTINGS = {
   membership: 'marketing_membership_enabled',
   campaigns: 'marketing_campaigns_enabled',
   facebook: 'marketing_facebook_enabled',
+  calendar: 'marketing_calendar_enabled',
 } as const;
 
 export type MarketingModule = Exclude<keyof typeof MARKETING_FLAG_SETTINGS, 'center'>;
@@ -14,6 +15,7 @@ export interface MarketingFlags {
   membership: boolean;
   campaigns: boolean;
   facebook: boolean;
+  calendar: boolean;
 }
 
 /** `live` exists in the schema but has no provider; the backend refuses it. */
@@ -241,3 +243,48 @@ export const SOCIAL_POST_STATUSES = [
   'failed',
 ] as const;
 export type SocialPostStatus = (typeof SOCIAL_POST_STATUSES)[number];
+
+export const CALENDAR_RULES = ['fixed', 'nth_weekday', 'lunar', 'dated'] as const;
+export type CalendarRule = (typeof CALENDAR_RULES)[number];
+export const CALENDAR_CATEGORIES = [
+  'public',
+  'buddhist',
+  'cultural',
+  'commercial',
+  'custom',
+] as const;
+export type CalendarCategory = (typeof CALENDAR_CATEGORIES)[number];
+
+export interface CalendarEvent {
+  id: string;
+  festival_key: string | null;
+  name_th: string;
+  name_en: string;
+  rule: CalendarRule;
+  month: number | null;
+  day: number | null;
+  weekday: number | null;
+  nth: number | null;
+  date: string | null;
+  duration_days: number;
+  category: CalendarCategory;
+  source: 'bundled' | 'owner';
+  active: number;
+}
+
+export interface CalendarOccurrence {
+  eventId: string;
+  festivalKey: string | null;
+  nameTh: string;
+  nameEn: string;
+  category: CalendarCategory;
+  start: string;
+  end: string;
+}
+
+export interface CalendarMissingDate {
+  festivalKey: string;
+  nameTh: string;
+  nameEn: string;
+  year: number;
+}

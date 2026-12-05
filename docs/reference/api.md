@@ -795,13 +795,14 @@ Router: `main/routes/marketing.ts`. Full path: `/api/marketing`. Every route exc
 `404` with code `marketing_disabled` unless `marketing_center_enabled` is `1`. Member, tier, and
 segment routes also need `marketing_membership_enabled`; campaign routes need membership and
 `marketing_campaigns_enabled`; `/social-posts` routes need `marketing_facebook_enabled`;
+`/calendar` routes need `marketing_calendar_enabled`;
 `/campaign-settings` opens when campaigns or Facebook posts are open. Every flag defaults to `0`. Validation failures return
 `{ error, code }`. Every write appends to the append-only `marketing_audit_log`.
 
 | Method | Path | Authorization | Parameters | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/flags` | `marketing.view` | none | `{ center, membership, campaigns, facebook, loyaltyMode }`. Answers while marketing is off. |
-| `PUT` | `/flags` | `marketing.settings.manage` | body: `center`, `membership`, `campaigns`, `facebook` (booleans, each optional) | Saved flags. |
+| `GET` | `/flags` | `marketing.view` | none | `{ center, membership, campaigns, facebook, calendar, loyaltyMode }`. Answers while marketing is off. |
+| `PUT` | `/flags` | `marketing.settings.manage` | body: `center`, `membership`, `campaigns`, `facebook`, `calendar` (booleans, each optional) | Saved flags. |
 | `GET` | `/members/:id` | `marketing.view` | path: `id` | `{ customer, stats, loyaltyMode, pointsBalance, walletBalance, consents }`; `stats` counts paid bills. `consents` lists every purpose with its latest status or `null`. |
 | `GET` | `/members/:id/timeline` | `marketing.view` | query: `?before`, `?limit` (1 to 100, default 50) | Events newest first from `bills`, `points_ledger`, `loyalty_ledger`, `member_tier_audit`, `customer_consents`, and `whatsapp_messages`: `{ kind, ref, at, label, amount, detail }`. |
 | `POST` | `/members/:id/points-adjust` | `marketing.settings.manage` | body: `points` (non-zero integer, at most 100000 either way), `reason` | `{ balance }`. Writes an `adjust` row. `409` `points_disabled` outside points mode, `409` `points_insufficient` below zero. |
@@ -836,6 +837,12 @@ segment routes also need `marketing_membership_enabled`; campaign routes need me
 | `POST` | `/social-posts/:id/schedule` | `marketing.social.publish` | body: `scheduled_at` (ISO instant, future, within 90 days), `confirm: true` | Scheduled post. `schedule_invalid`. |
 | `POST` | `/social-posts/:id/unschedule` | `marketing.social.publish` | path: `id` | Post back in `draft`. |
 | `POST` | `/social-posts/:id/publish` | `marketing.social.publish` | body: `confirm: true` | The post as `published` or `failed` with `error`. `409` `live_unavailable` for live mode, `post_locked` when already published. |
+| `GET` | `/calendar` | `marketing.view` | query: `?from`, `?to` (`YYYY-MM-DD`, at most 400 days apart; default today to today + 90 in the store timezone) | `{ today, from, to, occurrences, missing }`. `occurrences` holds `{ eventId, festivalKey, nameTh, nameEn, category, start, end }`; `missing` lists active lunar festivals with no date entered for a year the range touches. `range_invalid`. |
+| `GET` | `/calendar/events` | `marketing.view` | none | Every festival and owner date, including entered lunar dates (`rule` `dated` with a `festival_key`). |
+| `POST` | `/calendar/events` | `marketing.manage` | body: `name_th`, `name_en` (up to 80; English falls back to Thai), `rule` (`fixed` with `month` and `day`, or `dated` with `date`), `duration_days` (1 to 31), `category`, `active` | Saved owner event. `name_invalid`, `date_invalid`, `rule_invalid`, `duration_invalid`. |
+| `PUT` | `/calendar/events/:id` | `marketing.manage` | body: as `POST` | Saved event. A bundled festival changes only names, `duration_days`, and `active`. |
+| `DELETE` | `/calendar/events/:id` | `marketing.manage` | path: `id` | `{ ok }`. `409` `event_locked` for bundled festivals. |
+| `PUT` | `/calendar/lunar-dates` | `marketing.manage` | body: `festival_key`, `year` (2000 to 2100), `date` (`YYYY-MM-DD` inside `year`, or `null` to clear) | That festival's entered dates. Replaces any date already entered for the year. `date_invalid`. |
 
 Segment `rules` are all optional and combine with AND over active customers: `tiers` (effective
 tier codes), `lastVisitWithinDays`, `lastVisitOlderThanDays` (has visited, not within the window),
@@ -852,6 +859,11 @@ Facebook posts use the same send mode. `dry_run` marks a post published without 
 publisher; `mock` hands it to the in-process mock in
 `main/services/marketing/providers/facebook.ts`. No Graph API publisher exists. A sweep publishes
 due scheduled posts every minute while the center and Facebook flags are on.
+
+The festival calendar ships fixed-date Thai festivals and Children's Day (second Saturday of
+January). Lunar festivals (Chinese New Year, Makha Bucha, Visakha Bucha, Asahna Bucha, Buddhist
+Lent, Loy Krathong) ship without dates: the owner enters each year's date, and a year without one
+is reported in `missing` rather than guessed.
 
 ### Staff and users
 

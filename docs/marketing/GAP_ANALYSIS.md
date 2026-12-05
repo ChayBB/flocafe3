@@ -58,7 +58,7 @@ see [Architecture](ARCHITECTURE.md).
 
 | Capability | Gap | Action |
 | --- | --- | --- |
-| Thai festival calendar | Absent | New data table seeded from a bundled list, owner-editable |
+| Thai festival calendar | Built: fixed dates bundled, lunar dates entered by the owner per year | Use as a trigger in the automation engine |
 | Automation triggers | WhatsApp-only sweep | New marketing automation sweep with idempotency keys |
 | Campaign attribution | Absent | New report joining campaign recipients to bills and redemptions |
 | Member analytics (repeat rate, tier mix, RFM) | Absent | New report on existing bills and ledgers |
