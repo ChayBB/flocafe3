@@ -33,6 +33,7 @@ import {
   SliderTile,
 } from '@/components/settings/PrinterCalibrationCard';
 import { PrinterPaperCalibrationSection } from '@/components/settings/PrinterPaperCalibrationSection';
+import { KotTicketSettings } from '@/components/settings/KotTicketSettings';
 import { resolveThermalPrintArea } from '@/lib/printer/web-print';
 import { printFailureHint } from '@/lib/printer/print-failure-help';
 import { extractPrintErrorToastOptions } from '@/lib/printer/warnings';
@@ -1074,63 +1075,17 @@ export function PrintersSettingsTab({
                 <p className="mt-1 text-xs text-muted-foreground">{t('printerRolesHint')}</p>
               </div>
 
-              <BuzzerPatternSettings
-                value={{
-                  beep_before_print: printerForm.beep_before_print,
-                  beep_count: printerForm.beep_count,
-                  beep_pattern: printerForm.beep_pattern,
-                }}
-                onChange={(next) => setPrinterForm((p) => ({ ...p, ...next }))}
-                printerId={editingPrinterId}
-                connectionType={printerForm.connection_type}
-              />
-
-              {printerForm.prints_kot && (
-                <div
-                  className="mt-4 rounded-lg border border-border overflow-hidden"
-                  data-testid="printer-kot-layout"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setPrinterLayoutOpen((open) => !open)}
-                    aria-expanded={printerLayoutOpen}
-                    className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-start text-sm font-medium text-foreground hover:bg-muted"
-                  >
-                    <span>{t('kotPrintLayout')}</span>
-                    <ChevronDown
-                      size={16}
-                      className={`text-muted-foreground transition-transform ${
-                        printerLayoutOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                  {printerLayoutOpen && (
-                    <div className="border-t border-border bg-muted/30 px-3 py-2 space-y-2">
-                      {(
-                        [
-                          ['separate', t('kotPrintLayoutSeparate')],
-                          ['combined', t('kotPrintLayoutCombined')],
-                          ['both', t('kotPrintLayoutBoth')],
-                        ] as const
-                      ).map(([value, label]) => (
-                        <label
-                          key={value}
-                          className="flex items-center gap-2 text-sm text-foreground"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={printerForm.kot_print_layout === value}
-                            onChange={() =>
-                              setPrinterForm((p) => ({ ...p, kot_print_layout: value }))
-                            }
-                            className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
-                          />
-                          {label}
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              {!printerForm.prints_kot && (
+                <BuzzerPatternSettings
+                  value={{
+                    beep_before_print: printerForm.beep_before_print,
+                    beep_count: printerForm.beep_count,
+                    beep_pattern: printerForm.beep_pattern,
+                  }}
+                  onChange={(next) => setPrinterForm((p) => ({ ...p, ...next }))}
+                  printerId={editingPrinterId}
+                  connectionType={printerForm.connection_type}
+                />
               )}
 
               {printerForm.prints_bill && (
@@ -1210,20 +1165,87 @@ export function PrintersSettingsTab({
               )}
 
               {printerForm.prints_kot && (
-                <PrinterPaperCalibrationSection
+                <KotTicketSettings
                   printerId={editingPrinterId}
-                  printerName={printerForm.name}
-                  connectionType={printerForm.connection_type}
-                  columns={Number.parseInt(printerForm.paper_width.replace(/^cols-/, ''), 10) || 42}
-                  legacyOffsetMm={printingForm.billPrintCalibration.offsetMm}
-                  editable={canEditPrintingOptions}
-                  printMethod={printingForm.printMethod}
-                  paperSize={printingForm.printerPaperSize}
-                  onPaperSizeChange={(printerPaperSize) => {
-                    markHydrationTouched('printerPaperSize');
-                    setPrintingForm((previous) => ({ ...previous, printerPaperSize }));
-                  }}
-                  onSavePaperSize={onSavePrinting}
+                  editable={canManagePrinters}
+                  buzzer={
+                    <BuzzerPatternSettings
+                      value={{
+                        beep_before_print: printerForm.beep_before_print,
+                        beep_count: printerForm.beep_count,
+                        beep_pattern: printerForm.beep_pattern,
+                      }}
+                      onChange={(next) => setPrinterForm((p) => ({ ...p, ...next }))}
+                      printerId={editingPrinterId}
+                      connectionType={printerForm.connection_type}
+                    />
+                  }
+                  ticketMode={
+                    <div
+                      className="mt-4 rounded-lg border border-border overflow-hidden"
+                      data-testid="printer-kot-layout"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPrinterLayoutOpen((open) => !open)}
+                        aria-expanded={printerLayoutOpen}
+                        className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-start text-sm font-medium text-foreground hover:bg-muted"
+                      >
+                        <span>{t('kotPrintLayout')}</span>
+                        <ChevronDown
+                          size={16}
+                          className={`text-muted-foreground transition-transform ${
+                            printerLayoutOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      {printerLayoutOpen && (
+                        <div className="border-t border-border bg-muted/30 px-3 py-2 space-y-2">
+                          {(
+                            [
+                              ['separate', t('kotPrintLayoutSeparate')],
+                              ['combined', t('kotPrintLayoutCombined')],
+                              ['both', t('kotPrintLayoutBoth')],
+                            ] as const
+                          ).map(([value, label]) => (
+                            <label
+                              key={value}
+                              className="flex items-center gap-2 text-sm text-foreground"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={printerForm.kot_print_layout === value}
+                                onChange={() =>
+                                  setPrinterForm((p) => ({ ...p, kot_print_layout: value }))
+                                }
+                                className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
+                              />
+                              {label}
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  }
+                  paper={
+                    <PrinterPaperCalibrationSection
+                      printerId={editingPrinterId}
+                      printerName={printerForm.name}
+                      connectionType={printerForm.connection_type}
+                      columns={
+                        Number.parseInt(printerForm.paper_width.replace(/^cols-/, ''), 10) || 42
+                      }
+                      legacyOffsetMm={printingForm.billPrintCalibration.offsetMm}
+                      editable={canEditPrintingOptions}
+                      printMethod={printingForm.printMethod}
+                      paperSize={printingForm.printerPaperSize}
+                      onPaperSizeChange={(printerPaperSize) => {
+                        markHydrationTouched('printerPaperSize');
+                        setPrintingForm((previous) => ({ ...previous, printerPaperSize }));
+                      }}
+                      onSavePaperSize={onSavePrinting}
+                    />
+                  }
                 />
               )}
 

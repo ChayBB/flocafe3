@@ -285,9 +285,26 @@ default). The printer form shows KOT settings only for a KOT printer and printer
 for a cashier printer. These flags shape the settings form only; kitchen routing and the default
 bill printer are unchanged.
 
-**Settings > Printers > Print layout** (`kot_print_layout`) chooses whether a kitchen ticket holds
-every item sent together (`combined`, the default) or each menu line prints on its own ticket
-(`separate`). Items from different orders never share a ticket.
+A saved KOT printer's form shows a **Kitchen ticket (KOT)** panel with six sections: **Preset**,
+**Font size**, **Ticket layout**, **Information shown**, **Buzzer**, and **Paper and margins**,
+beside a live preview of a sample order. **Ticket layout > Print layout** (`kot_print_layout`)
+chooses whether a kitchen ticket holds every item sent together (`combined`, the default) or each
+menu line prints on its own ticket (`separate`). Items from different orders never share a ticket.
+The print layout, buzzer, and paper controls save with the printer form or their own save button,
+as before.
+
+**Built-in ticket**, the default, prints the kitchen ticket unchanged. Presets **A - Compact**,
+**B - Standard**, and **C - Large**, or **Custom**, set font sizes for the table, item names,
+quantities, notes and options, and details (in screen pixels at 96 per inch, converted to the
+printer's resolution), plus spacing, separators, footer lines, the quantity position and format,
+the note style, and which header details print. Item names, quantities, notes, options, and order
+notes always print. The preview estimates the paper length and warns when text is too large for the
+head. **Save ticket** stores the layout for that printer only (`printer_kot_layout`, keyed by
+printer id); **Reset to built-in** followed by **Save ticket** removes it, and **Test print** prints
+the sample order with the unsaved values without creating an order. A layout applies to ESC/POS
+kitchen tickets over USB and the network; the browser and WebUSB paths keep the built-in ticket.
+On a printer without raster support, sizes round to normal or double height and boxed or
+white-on-black notes print bold.
 
 The backend sends jobs to each printer one at a time, in the order they arrive, with a short pause
 between them (`main/printers/print-queue.ts`). A printer is identified by its IP address and port,

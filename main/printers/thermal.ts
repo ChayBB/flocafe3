@@ -102,7 +102,11 @@ import {
   encodeRasterUnits,
   rasterCapabilityEnabled,
 } from '../../shared/print/raster';
-import type { RasterSemanticLineGroup, RasterTextLayout } from '../../shared/print/raster';
+import type {
+  RasterRenderRequest,
+  RasterSemanticLineGroup,
+  RasterTextLayout,
+} from '../../shared/print/raster';
 import type { PrintDocument } from '../../shared/print/document';
 import {
   BILL_PRINT_CALIBRATION_FIELDS,
@@ -183,6 +187,12 @@ import {
   resolvePaperLayout,
   type PrinterPaperCalibration,
 } from '../../shared/print/paper-calibration';
+import { kotLayoutSample, type KotLayoutSample } from '../../shared/print/kot-layout-samples';
+import {
+  parsePrinterKotLayoutMap,
+  PRINTER_KOT_LAYOUT_SETTING,
+  type KotLayoutConfig,
+} from '../../shared/print/kot-layout';
 import {
   buildCalibrationBarsBand,
   buildCalibrationRulerBand,
@@ -1498,6 +1508,7 @@ export async function printKOT(
         ? order.show_large_order_number
         : getSettingValue('bill_show_large_order_number') !== 'false';
     const kotOrder = { ...order, show_large_order_number: showLargeOrderNumber };
+    const kotLayout = kotLayoutRenderOptions(printer, order);
     let data: Buffer;
     if (rasterCapabilityEnabled(capabilities)) {
       const documentResult = renderKotViaDocument(kotOrder, items, ticketStationName, {
@@ -1509,6 +1520,7 @@ export async function printKOT(
         arabicShaping: capabilities.shaping.arabic,
         cutMode: profile.cutMode,
         capabilities,
+        ...kotLayout,
       });
       const nativeResult = renderKotViaDocument(kotOrder, items, ticketStationName, {
         columns: cols,
@@ -1519,6 +1531,7 @@ export async function printKOT(
         arabicShaping: nativeCapabilities.shaping.arabic,
         cutMode: profile.cutMode,
         capabilities: nativeCapabilities,
+        ...kotLayout,
       });
       const rasterized = await rasterizeDocumentLines(
         documentResult.lines,
@@ -1552,6 +1565,7 @@ export async function printKOT(
         capabilities.shaping.arabic,
         normalizePrintLanguage(language ?? biz?.language),
         capabilities,
+        kotLayout,
       );
     }
     if (hasFinancialPrintWarning(warnings)) {
@@ -2567,6 +2581,42 @@ export function resolveBillPrinterContext(
       ...(slackDots - leftDots !== leftDots ? { sideMarginRightDots: slackDots - leftDots } : {}),
     },
   };
+}
+
+/** The printer's saved kitchen ticket layout, or null to print the built-in ticket. */
+export function readPrinterKotLayout(printer: any): KotLayoutConfig | null {
+  const id = printer?.id;
+  if (id === undefined || id === null || id === '' || id === 0) return null;
+  try {
+    return (
+      parsePrinterKotLayoutMap(getSettingValue(PRINTER_KOT_LAYOUT_SETTING))[String(id)] ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+type KotLayoutRenderOptions = { layout?: KotLayoutConfig; staffName?: string; printedAt?: Date };
+
+function kotLayoutRenderOptions(printer: any, order: any): KotLayoutRenderOptions {
+  // A test print or preview may carry an unsaved layout, or null for the built-in ticket.
+  const layout =
+    printer && 'kot_layout_override' in printer
+      ? (printer.kot_layout_override as KotLayoutConfig | null)
+      : readPrinterKotLayout(printer);
+  if (!layout) return {};
+  let staffName: string | undefined;
+  if (layout.visibility.staff && order?.user_id) {
+    try {
+      const user = getDatabase()
+        .prepare('SELECT name FROM users WHERE id = ?')
+        .get(order.user_id) as { name?: string } | undefined;
+      staffName = user?.name || undefined;
+    } catch {
+      staffName = undefined;
+    }
+  }
+  return { layout, printedAt: new Date(), ...(staffName ? { staffName } : {}) };
 }
 
 /** The printer's saved paper calibration, or null when it has none (or no database is open). */
@@ -4794,9 +4844,11 @@ export function formatKOT(
   arabicShaping: boolean = false,
   language?: string,
   capabilities?: ThermalPrinterCapabilities,
+  layoutOptions: KotLayoutRenderOptions = {},
 ): Buffer {
   const lang = normalizePrintLanguage(language);
   const result = renderKotViaDocument(order, items, stationName, {
+    ...layoutOptions,
     columns: cols,
     language: lang,
     ...(locale ? { locale } : {}),
@@ -4971,6 +5023,153 @@ export function printerHeadInfo(printer: any): {
     raster: rasterCapabilityEnabled(base.capabilities),
     cutMode: base.profile.cutMode,
   };
+}
+
+export type KotPreviewUnit =
+  | { kind: 'raster'; request: RasterRenderRequest }
+  | { kind: 'text'; text: string; bold: boolean; doubleHeight: boolean; center: boolean }
+  | { kind: 'feed'; dots: number }
+  | { kind: 'cut' };
+
+/**
+ * What a kitchen ticket would print with a (possibly unsaved) layout, built by the same renderer
+ * as a real ticket. Raster rows come back as the requests the printer path paints, so the screen
+ * can paint them with the shared canvas painter. Nothing is sent to a printer.
+ */
+export async function previewKotLayout(
+  printer: any,
+  layout: KotLayoutConfig | null,
+  sample: KotLayoutSample,
+  language: string,
+): Promise<{
+  units: KotPreviewUnit[];
+  columns: number;
+  raster: boolean;
+  head: {
+    headDots: number;
+    dotsPerMm: number;
+    leftDots: number;
+    rightDots: number;
+    contentDots: number;
+  };
+}> {
+  const { profile, columns, capabilities } = resolvePrinterContext(printer);
+  const head = printerHeadInfo(printer);
+  const timezone = resolveRegionalSnapshot({
+    country: getSettingValue('country') ?? undefined,
+    currency: getSettingValue('currency') ?? undefined,
+    timezone: getSettingValue('timezone') ?? undefined,
+  }).timezone;
+  const createdAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const { order, items } = kotLayoutSample(sample, language, createdAt);
+  const raster = rasterCapabilityEnabled(capabilities);
+  const options = kotLayoutRenderOptions({ ...printer, kot_layout_override: layout }, order);
+  const result = renderKotViaDocument(order, items, String(printer?.name ?? ''), {
+    columns,
+    language,
+    timezone,
+    useUnicode: false,
+    arabicShaping: capabilities.shaping.arabic,
+    cutMode: profile.cutMode,
+    capabilities: raster ? capabilities : nativeFallbackCapabilities(capabilities),
+    ...options,
+    ...(layout && layout.visibility.staff ? { staffName: 'Staff 1' } : {}),
+  });
+  const requestsByLine = new Map<number, RasterRenderRequest[]>();
+  const covered = new Set<number>();
+  if (raster) {
+    const { renderUnsupportedRasterLines, applyTextSizeToRasterInput } =
+      await import('./raster-renderer');
+    const enlarged = applyTextSizeToRasterInput(
+      result.lines,
+      result.rasterGroups,
+      capabilities.textSize ?? 'normal',
+    );
+    const rendered = await renderUnsupportedRasterLines(
+      {
+        render: async (request: RasterRenderRequest) => {
+          const lineIndex = Number(/-(\d+)$/.exec(request.requestId)?.[1]);
+          if (Number.isSafeInteger(lineIndex)) {
+            requestsByLine.set(lineIndex, [...(requestsByLine.get(lineIndex) ?? []), request]);
+          }
+          return {
+            version: 1,
+            requestId: request.requestId,
+            ok: true,
+            unit: {
+              unitId: request.requestId,
+              financial: false,
+              complete: true,
+              bands: [{ widthDots: 1, heightDots: 1, pixels: new Uint8Array(1) }],
+            },
+          };
+        },
+      },
+      enlarged.lines,
+      capabilities,
+      'kot-preview',
+      enlarged.groups,
+    );
+    for (const unit of rendered.units) {
+      for (let offset = 0; offset < unit.lineCount; offset += 1)
+        covered.add(unit.lineIndex + offset);
+    }
+  }
+  const units: KotPreviewUnit[] = [];
+  result.lines.forEach((line, lineIndex) => {
+    const requests = requestsByLine.get(lineIndex);
+    if (requests) {
+      for (const request of requests) units.push({ kind: 'raster', request });
+      return;
+    }
+    if (covered.has(lineIndex)) return;
+    const trimmed = line.trim();
+    if (trimmed === '{INIT}') return;
+    if (trimmed === '{CUT}') return void units.push({ kind: 'cut' });
+    const feed = /^\{FEED_DOTS:(\d+)\}$/.exec(trimmed);
+    if (feed) return void units.push({ kind: 'feed', dots: Number(feed[1]) });
+    units.push({
+      kind: 'text',
+      text: line.replace(/\{[^}]*\}/g, ''),
+      bold: line.includes('{BOLD}'),
+      doubleHeight: line.includes('{DOUBLE_HEIGHT}'),
+      center: line.includes('{CENTER}'),
+    });
+  });
+  return {
+    units,
+    columns,
+    raster,
+    head: {
+      headDots: head.headDots,
+      dotsPerMm: head.dotsPerMm,
+      leftDots: capabilities.sideMarginDots ?? 0,
+      rightDots: capabilities.sideMarginRightDots ?? capabilities.sideMarginDots ?? 0,
+      contentDots: capabilities.raster.widthDots || head.headDots,
+    },
+  };
+}
+
+/** Prints a made-up kitchen ticket with a (possibly unsaved) layout; no order is created. */
+export async function printKotLayoutTest(
+  printer: any,
+  layout: KotLayoutConfig | null,
+  sample: KotLayoutSample,
+  language: string,
+  signal?: AbortSignal,
+): Promise<DispatchResult> {
+  const createdAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const { order, items } = kotLayoutSample(sample, language, createdAt);
+  return printKOT(
+    order,
+    items,
+    String(printer?.name ?? ''),
+    false,
+    { ...printer, kot_layout_override: layout },
+    signal,
+    undefined,
+    language,
+  );
 }
 
 /**

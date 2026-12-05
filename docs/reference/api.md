@@ -855,6 +855,19 @@ Router: `main/routes/printers.ts`. Full path: `/api/printers`.
 | `GET`    | `/delivery-slip-payment/:orderId` | `printing.execute`                      | path: `orderId`                                                                                                                                                        | `200` with optional `payment` fields `status`, `amount`, `amountDue`, `formattedAmount`, `formattedAmountDue`, `method`, `methods`, and `expectedMethod` (the order's expected collection method, absent when unknown); `404` if the order does not exist. Uses the order total when no bill exists, otherwise the latest bill or all same-order bills in that bill's split group and their stored balances.                                                                                                                                                                                                                                                                                                      |
 | `POST`   | `/print-delivery-slip`            | `printing.execute`                      | body: `orderId`, `useUnicode`, `arabicShaping`                                                                                                                         | Body `orderId` plus optional `useUnicode` and `arabicShaping`. Includes the full customer number when either `bill_delivery_show_customer_phone_always` or `bill_show_customer_phone` is on, and omits it only when both are off. Prints the delivery address, delivery note, order note, items, and payment status; an unpaid balance names the expected collection method. No bill is required: without a bill the slip shows the order total; otherwise it uses the selected bill balance(s), including any positive balance on refund-marked bills, as the amount due. Paid bills show the captured method(s) and total; refunds retain their refund status; see [product invariants](product-invariants.md). |
 
+### Kitchen ticket layouts
+
+Router: `main/routes/printer-kot-layout.ts`. Full path: `/api/printer-kot-layout`. Every route
+requires `printers.manage`; every route except `DELETE` returns `404` for an unknown printer.
+
+| Method   | Path                  | Parameters                                 | Response                                                                                                                                       |
+| -------- | --------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/:printerId`         | path: `printerId`                          | `{ layout, head }`; `layout` is `null` for the built-in ticket, `head` gives the print-head dots and resolution.                                |
+| `PUT`    | `/:printerId`         | path: `printerId`; body: `KotLayoutConfig` | `{ layout }` after normalizing; other printers' layouts are untouched. `400` when the body is not an object or has another `schemaVersion`.     |
+| `DELETE` | `/:printerId`         | path: `printerId`                          | `{ success: true }`; the printer goes back to the built-in ticket.                                                                             |
+| `POST`   | `/:printerId/preview` | body: `layout` (or `null`), `sample`       | `{ units, columns, raster, head }` for a sample ticket; prints nothing. `400` on an invalid layout.                                            |
+| `POST`   | `/:printerId/test`    | body: `layout` (or `null`), `sample`       | `{ success: true }` after printing the sample ticket, creating no order; `502` with `error` when printing fails.                               |
+
 ### Merchant print templates
 
 Router: `main/routes/print-templates.ts`. Full path: `/api/print-templates`.

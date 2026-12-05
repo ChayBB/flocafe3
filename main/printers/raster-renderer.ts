@@ -519,7 +519,7 @@ export function applyTextSizeToRasterInput(
 }
 
 const RASTER_CONTROL_TOKEN_RE =
-  /\{(?:\/?(?:CENTER|BOLD|DOUBLE_HEIGHT|DOUBLE_WIDTH|FONT_B)|INIT|CUT|FEED|STORE_NAME|FINANCIAL)\}/g;
+  /\{(?:\/?(?:CENTER|BOLD|DOUBLE_HEIGHT|DOUBLE_WIDTH|FONT_B)|INIT|CUT|FEED|FEED_DOTS:\d+|STORE_NAME|FINANCIAL)\}/g;
 
 function stripRasterControlTokens(line: string): string {
   if (line.startsWith('{RAW_BYTES:')) return '';
@@ -557,6 +557,12 @@ function requestForRasterLine(
   sourceText?: string,
   layout?: RasterTextLayout,
   textScale?: number,
+  extras: {
+    align?: 'left' | 'center' | 'right';
+    styles?: readonly RasterStyle[];
+    lineSpacingDots?: number;
+    exactSize?: boolean;
+  } = {},
 ): RasterRenderRequest | null {
   const metadataLine = controlMetadataLine(line, sourceText);
   if (
@@ -564,7 +570,8 @@ function requestForRasterLine(
     metadataLine.startsWith('{RAW_BYTES:') ||
     metadataLine.includes('{INIT}') ||
     metadataLine.includes('{CUT}') ||
-    metadataLine.includes('{FEED}')
+    metadataLine.includes('{FEED}') ||
+    metadataLine.includes('{FEED_DOTS:')
   )
     return null;
   const text = sourceText !== undefined ? sourceText || ' ' : stripRasterControlTokens(line) || ' ';
@@ -573,7 +580,12 @@ function requestForRasterLine(
     metadataLine.includes('{DOUBLE_HEIGHT}') ? 'double-height' : null,
     metadataLine.includes('{DOUBLE_WIDTH}') ? 'double-width' : null,
     metadataLine.includes('{FONT_B}') ? 'font-b' : null,
-  ].filter((style): style is RasterStyle => style !== null);
+    ...(extras.styles ?? []),
+  ].filter(
+    (style): style is RasterStyle =>
+      style !== null &&
+      !(extras.exactSize && (style === 'double-height' || style === 'double-width')),
+  );
   return {
     version: 1,
     requestId: `${requestId}-${lineIndex}`,
@@ -582,19 +594,23 @@ function requestForRasterLine(
     maxBandHeight: capabilities.raster.maxBandHeight,
     direction: /[\u0590-\u08FF\uFB50-\uFEFF]/.test(text) ? 'rtl' : 'ltr',
     align:
-      metadataLine.includes('{CENTER}') && metadataLine.includes('{/CENTER}') ? 'center' : 'left',
+      extras.align ??
+      (metadataLine.includes('{CENTER}') && metadataLine.includes('{/CENTER}') ? 'center' : 'left'),
     ...(layout ? { layout } : {}),
-    style: metadataLine.includes('{DOUBLE_HEIGHT}')
-      ? 'double-height'
-      : metadataLine.includes('{DOUBLE_WIDTH}')
-        ? 'double-width'
-        : metadataLine.includes('{FONT_B}')
-          ? 'font-b'
-          : metadataLine.includes('{BOLD}')
-            ? 'bold'
-            : 'normal',
+    style:
+      !extras.exactSize && metadataLine.includes('{DOUBLE_HEIGHT}')
+        ? 'double-height'
+        : !extras.exactSize && metadataLine.includes('{DOUBLE_WIDTH}')
+          ? 'double-width'
+          : metadataLine.includes('{FONT_B}')
+            ? 'font-b'
+            : metadataLine.includes('{BOLD}')
+              ? 'bold'
+              : 'normal',
     ...(styles.length > 0 ? { styles } : {}),
     ...(textScale !== undefined && textScale !== 1 ? { textScale } : {}),
+    ...(extras.lineSpacingDots ? { lineSpacingDots: extras.lineSpacingDots } : {}),
+    ...(extras.exactSize ? { wrap: 'word' as const } : {}),
     financial,
     maxLines: 256,
     ...(capabilities.raster.font ? { bundledFont: capabilities.raster.font } : {}),
@@ -726,7 +742,7 @@ export async function renderUnsupportedRasterLines(
       .filter(Boolean)
       .join('\n');
     const needsRaster =
-      ranges.some((range) => range.header !== undefined) ||
+      ranges.some((range) => range.header !== undefined || range.forceRaster === true) ||
       ranges.some((range) =>
         (range.sourceLines ?? range.lines).some((line) => {
           const text = range.sourceLines ? line : stripRasterControlTokens(line);
@@ -811,6 +827,7 @@ export async function renderUnsupportedRasterLines(
           sourceText !== undefined
             ? range.sourceTextScales?.[physicalSourceLine.sourceIndex!]
             : undefined;
+        const sourceIndex = physicalSourceLine.sourceIndex;
         const request = requestForRasterLine(
           physicalSourceLine.controlLine,
           physicalSourceLine.lineIndex,
@@ -820,6 +837,16 @@ export async function renderUnsupportedRasterLines(
           sourceText,
           layout,
           textScale,
+          {
+            ...(sourceIndex !== undefined && range.sourceAligns?.[sourceIndex]
+              ? { align: range.sourceAligns[sourceIndex] }
+              : {}),
+            ...(sourceIndex !== undefined && range.sourceStyles?.[sourceIndex]
+              ? { styles: range.sourceStyles[sourceIndex] }
+              : {}),
+            ...(range.lineSpacingDots ? { lineSpacingDots: range.lineSpacingDots } : {}),
+            ...(range.exactSize ? { exactSize: true } : {}),
+          },
         );
         if (!request) continue;
         let result: Awaited<ReturnType<typeof renderRasterSemanticUnit>>;

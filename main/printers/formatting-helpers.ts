@@ -761,6 +761,13 @@ export function buildEscPos(
       continue;
     }
 
+    const feedDots = /^\{FEED_DOTS:(\d+)\}$/.exec(line.trim());
+    if (feedDots) {
+      const dots = Math.min(255, Number(feedDots[1]));
+      if (dots > 0) buf.push(0x1b, 0x4a, dots);
+      continue;
+    }
+
     if (line.trim() === '{CUT}') {
       buf.push(0x1b, 0x64, 0x05);
       if (options.cutMode === 'partial') {

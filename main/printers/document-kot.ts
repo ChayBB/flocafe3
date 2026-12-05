@@ -8,6 +8,15 @@ import type { PrinterCutMode } from './profiles';
 import type { ThermalPrinterCapabilities } from '../../shared/print/thermal-capabilities';
 import type { RasterSemanticLineGroup } from '../../shared/print/raster';
 import type { KotTicketKind } from '../../shared/print/document';
+import type { RasterStyle, RasterTextLayout } from '../../shared/print/raster';
+import {
+  formatKotQuantity,
+  kotElementSize,
+  kotPxToDots,
+  type KotAlignment,
+  type KotElementSize,
+  type KotLayoutConfig,
+} from '../../shared/print/kot-layout';
 import { ticketItemLine } from '../../shared/item-line';
 import {
   buildEscPos,
@@ -147,6 +156,10 @@ export interface KotDocumentRenderOptions {
   readonly cutMode: PrinterCutMode;
   readonly capabilities?: ThermalPrinterCapabilities;
   readonly rasterGroups?: RasterSemanticLineGroup[];
+  /** The printer's saved layout; without one the built-in ticket prints. */
+  readonly layout?: KotLayoutConfig | null;
+  readonly staffName?: string;
+  readonly printedAt?: Date;
 }
 
 /** Typed accessor for one block kind within a KOT document. */
@@ -458,6 +471,7 @@ export function renderKotDocumentToLines(
   document: KotDocument,
   options: KotDocumentRenderOptions,
 ): string[] {
+  if (options.layout) return renderKotDocumentWithLayout(document, options, options.layout);
   const lines: string[] = [];
 
   const header = kotBlock(document, 'kot-header');
@@ -522,6 +536,349 @@ export function renderKotDocumentToLines(
   return lines;
 }
 
+// Configured layout: per-element sizes, spacing, and visible details.
+
+interface KotLayoutRow {
+  readonly lines: string[];
+  readonly source: string[];
+  readonly control: string[];
+  readonly scales: (number | undefined)[];
+  readonly aligns: (KotAlignment | undefined)[];
+  readonly styles: (RasterStyle[] | undefined)[];
+  readonly layouts: (RasterTextLayout | undefined)[];
+}
+
+interface KotLayoutText {
+  readonly size: KotElementSize;
+  readonly bold: boolean;
+  readonly alignment?: KotAlignment;
+  readonly styles?: RasterStyle[];
+  readonly prefix?: string;
+}
+
+const newLayoutRow = (): KotLayoutRow => ({
+  lines: [],
+  source: [],
+  control: [],
+  scales: [],
+  aligns: [],
+  styles: [],
+  layouts: [],
+});
+
+/** Text-mode tokens for one line, with right alignment done by padding. */
+function layoutLine(segment: string, text: KotLayoutText, cols: number): string {
+  const open =
+    (text.alignment === 'center' ? '{CENTER}' : '') +
+    (text.size.doubleHeight ? '{DOUBLE_HEIGHT}' : '') +
+    (text.bold ? '{BOLD}' : '');
+  const close =
+    (text.bold ? '{/BOLD}' : '') +
+    (text.size.doubleHeight ? '{/DOUBLE_HEIGHT}' : '') +
+    (text.alignment === 'center' ? '{/CENTER}' : '');
+  const padded =
+    text.alignment === 'right'
+      ? ' '.repeat(Math.max(0, cols - displayCellWidth(segment))) + segment
+      : segment;
+  return open + padded + close;
+}
+
+function pushLayoutText(
+  row: KotLayoutRow,
+  value: string,
+  text: KotLayoutText,
+  options: KotDocumentRenderOptions,
+  layout?: RasterTextLayout,
+): void {
+  const prefix = text.prefix ?? '';
+  const indent = ' '.repeat(displayCellWidth(prefix));
+  const start = row.lines.length;
+  pushWrappedShapedLine(
+    row.lines,
+    value,
+    Math.max(1, options.columns - displayCellWidth(prefix)),
+    options.arabicShaping,
+    options.language,
+    options.capabilities,
+    (segment, index) =>
+      layoutLine((index === 0 ? prefix : indent) + segment, text, options.columns),
+  );
+  row.source.push(prefix + value);
+  row.control.push(row.lines[start] ?? '');
+  row.scales.push(text.size.textScale);
+  row.aligns.push(text.alignment);
+  row.styles.push(text.styles && text.styles.length > 0 ? text.styles : undefined);
+  row.layouts.push(layout);
+}
+
+function commitLayoutRow(
+  lines: string[],
+  row: KotLayoutRow,
+  groupId: string,
+  options: KotDocumentRenderOptions,
+  lineSpacingDots: number,
+): void {
+  if (row.lines.length === 0) return;
+  const lineIndex = lines.length;
+  lines.push(...row.lines);
+  options.rasterGroups?.push({
+    groupId,
+    lineIndex,
+    lineCount: row.lines.length,
+    sourceLines: row.source,
+    sourceControlLines: row.control,
+    sourceTextScales: row.scales,
+    sourceAligns: row.aligns,
+    sourceStyles: row.styles,
+    sourceLayouts: row.layouts,
+    forceRaster: true,
+    exactSize: true,
+    ...(lineSpacingDots > 0 ? { lineSpacingDots } : {}),
+  });
+}
+
+function pushFeed(lines: string[], px: number, dotsPerMm: number): void {
+  if (px > 0) lines.push(`{FEED_DOTS:${kotPxToDots(px, dotsPerMm)}}`);
+}
+
+function separatorLine(kind: KotLayoutConfig['layout']['separator'], cols: number): string | null {
+  if (kind === 'dashed') return '- '.repeat(Math.ceil(cols / 2)).slice(0, cols);
+  if (kind === 'solid') return '-'.repeat(cols);
+  return null;
+}
+
+/** The ticket printed with a printer's saved layout. */
+function renderKotDocumentWithLayout(
+  document: KotDocument,
+  options: KotDocumentRenderOptions,
+  config: KotLayoutConfig,
+): string[] {
+  const lines: string[] = ['{INIT}'];
+  const header = kotBlock(document, 'kot-header');
+  const items = kotBlock(document, 'kot-items');
+  const cols = options.columns;
+  const dotsPerMm = options.capabilities?.raster?.dotsPerMm ?? 8;
+  const t = config.typography;
+  const size = (px: number) => kotElementSize(px, dotsPerMm);
+  const lineSpacing = kotPxToDots(config.layout.lineSpacing, dotsPerMm);
+  const lineGap = config.layout.lineSpacing > 0 ? lineSpacing : 0;
+  const tableText: KotLayoutText = {
+    size: size(t.table.fontSize),
+    bold: t.table.bold,
+    alignment: t.table.alignment,
+  };
+  const metaText: KotLayoutText = { size: size(t.metadata.fontSize), bold: t.metadata.bold };
+  const noteStyles: RasterStyle[] =
+    t.note.style === 'inverse' ? ['inverse'] : t.note.style === 'border' ? ['boxed'] : [];
+  const noteText = (prefix: string): KotLayoutText => ({
+    size: size(t.note.fontSize),
+    bold: t.note.bold || t.note.style !== 'normal',
+    styles: noteStyles,
+    prefix,
+  });
+  const safe = (value: string, fallback: string) =>
+    thermalSafeText(value, fallback, options.language, options.arabicShaping, options.capabilities);
+  const tzOptions = {
+    hourCycle: 'h23' as const,
+    ...(options.timezone ? { timeZone: options.timezone } : {}),
+  };
+  const clock = (date: Date) =>
+    date.toLocaleTimeString((options.locale ?? 'en-US') + '-u-nu-latn', tzOptions);
+  let titleText = '';
+
+  if (header) {
+    const row = newLayoutRow();
+    if (header.ticketBanner) {
+      const notice = safe(
+        labelOf(header.ticketBanner),
+        header.ticketBanner.conceptId
+          ? printLabel('en', header.ticketBanner.conceptId as PrintConceptId)
+          : 'NOTICE',
+      );
+      pushLayoutText(
+        row,
+        `*** ${notice} ***`,
+        { ...tableText, alignment: 'center', bold: true },
+        options,
+      );
+    }
+    const orderNumber = formatOrderNumberLabel(
+      header.orderNumberLabel,
+      header.orderNumber.text,
+      options.language,
+      options.arabicShaping,
+      options.capabilities,
+    );
+    const table =
+      header.table && config.visibility.table
+        ? safe(
+            formatTableLabel(header.table.label, header.table.name.text),
+            `Table ${header.table.name.text}`,
+          )
+        : null;
+    // The kitchen must always be able to match the ticket, so the order number replaces a hidden table.
+    titleText = table ?? orderNumber;
+    pushLayoutText(row, titleText, tableText, options);
+    const details: string[] = [];
+    if (table && config.visibility.orderNumber) details.push(orderNumber);
+    if (config.visibility.station && header.stationName.text) {
+      details.push(`${labelOf(header.stationLabel)}: ${header.stationName.text}`);
+    }
+    if (config.visibility.orderTime) {
+      details.push(
+        `${labelOf(header.timeLabel)}: ${clock(parseDbTimestamp(header.timestamp.text))}`,
+      );
+    }
+    if (config.visibility.printTime) {
+      details.push(
+        `${printLabel(options.language, 'print.kot.printedAt')}: ${clock(options.printedAt ?? new Date())}`,
+      );
+    }
+    if (config.visibility.staff && options.staffName) {
+      details.push(`${printLabel(options.language, 'print.kot.staff')}: ${options.staffName}`);
+    }
+    if (config.visibility.orderType && header.orderType) {
+      details.push(`${labelOf(header.orderType.label)}: ${header.orderType.value.text}`);
+    }
+    if (details.length > 0)
+      pushLayoutText(row, safe(details.join(' | '), details.join(' | ')), metaText, options);
+    if (config.visibility.customer && header.customer) {
+      pushLayoutText(
+        row,
+        safe(
+          `${labelOf(header.customer.label)}: ${header.customer.name.text}`,
+          `Customer: ${header.customer.name.text}`,
+        ),
+        metaText,
+        options,
+      );
+    }
+    if (header.orderNotes) {
+      const label = safe(labelOf(header.orderNotes.label), 'Note');
+      pushLayoutText(row, `${label}: ${header.orderNotes.text.text}`, noteText('!! '), options);
+    }
+    commitLayoutRow(lines, row, 'kot-header', options, lineGap);
+  }
+  lines.push('='.repeat(cols));
+  pushFeed(lines, config.layout.headerSpacing, dotsPerMm);
+
+  const rows = items?.rows ?? [];
+  const separator = separatorLine(config.layout.separator, cols);
+  rows.forEach((item, rowIndex) => {
+    if (rowIndex > 0) {
+      pushFeed(lines, config.layout.itemSpacing, dotsPerMm);
+      if (separator) {
+        lines.push(separator);
+        pushFeed(lines, config.layout.itemSpacing, dotsPerMm);
+      }
+    }
+    const row = newLayoutRow();
+    const quantity = formatKotQuantity(item.quantity, t.quantity.format);
+    const quantitySize = size(t.quantity.fontSize);
+    const itemSize = size(t.item.fontSize);
+    const nameText: KotLayoutText = { size: itemSize, bold: t.item.bold };
+    const right = t.quantity.position === 'right';
+    const asciiQuantity = quantity.replace('×', 'x');
+    const itemLayout: RasterTextLayout = {
+      kind: 'kot-item',
+      columns: [
+        {
+          text: quantity,
+          align: right ? 'right' : 'left',
+          textScale: quantitySize.textScale,
+          bold: t.quantity.bold,
+        },
+        { text: item.name.text, align: 'left', textScale: itemSize.textScale, bold: t.item.bold },
+      ],
+    };
+    if (right) {
+      const start = row.lines.length;
+      const nameCols = Math.max(1, cols - displayCellWidth(asciiQuantity) - 1);
+      pushWrappedShapedLine(
+        row.lines,
+        item.name.text,
+        nameCols,
+        options.arabicShaping,
+        options.language,
+        options.capabilities,
+        (segment, index) =>
+          layoutLine(
+            index === 0
+              ? segment +
+                  ' '.repeat(
+                    Math.max(1, cols - displayCellWidth(segment) - displayCellWidth(asciiQuantity)),
+                  ) +
+                  asciiQuantity
+              : segment,
+            nameText,
+            cols,
+          ),
+      );
+      row.source.push(`${item.name.text}  ${quantity}`);
+      row.control.push(row.lines[start] ?? '');
+      row.scales.push(itemSize.textScale);
+      row.aligns.push(undefined);
+      row.styles.push(undefined);
+      row.layouts.push(itemLayout);
+    } else {
+      pushLayoutText(
+        row,
+        item.name.text,
+        { ...nameText, prefix: `${asciiQuantity}  ` },
+        options,
+        itemLayout,
+      );
+      row.source[row.source.length - 1] = `${quantity}  ${item.name.text}`;
+    }
+    const indent = ' '.repeat(t.note.indent);
+    for (const addon of item.addons) {
+      const count = addon.quantity ?? 1;
+      pushLayoutText(
+        row,
+        `${addon.text}${count > 1 ? ` x${count}` : ''}`,
+        { size: size(t.note.fontSize), bold: t.note.bold, prefix: `${indent}+ ` },
+        options,
+      );
+    }
+    if (item.specialInstructions) {
+      const parts = item.specialInstructions.text.split(' | ');
+      const awaitingWeight = parts.some((part) => part.trim() === WEIGHT_PENDING_NOTE);
+      const note = awaitingWeight
+        ? parts
+            .filter((part) => part.trim() !== WEIGHT_PENDING_NOTE)
+            .join(' | ')
+            .trim()
+        : item.specialInstructions.text;
+      if (awaitingWeight) {
+        pushLayoutText(row, WEIGHT_PENDING_NOTE, noteText(`${indent}>> `), options);
+      }
+      if (note) pushLayoutText(row, note, noteText(`${indent}>> `), options);
+    }
+    commitLayoutRow(lines, row, `kot-items-row-${rowIndex}`, options, lineGap);
+  });
+
+  const footer = config.footer;
+  const counts: string[] = [];
+  if (footer.itemCount) {
+    counts.push(`${printLabel(options.language, 'print.kot.itemCount')}: ${rows.length}`);
+  }
+  if (footer.totalQuantity) {
+    const total = rows.reduce((sum, item) => sum + item.quantity, 0);
+    counts.push(`${printLabel(options.language, 'print.kot.totalQuantity')}: ${total}`);
+  }
+  if (counts.length > 0 || (footer.repeatTable && titleText)) {
+    pushFeed(lines, config.layout.footerSpacing, dotsPerMm);
+    const row = newLayoutRow();
+    if (counts.length > 0)
+      pushLayoutText(row, safe(counts.join(' | '), counts.join(' | ')), metaText, options);
+    if (footer.repeatTable && titleText) pushLayoutText(row, titleText, tableText, options);
+    commitLayoutRow(lines, row, 'kot-footer', options, lineGap);
+  }
+  if (footer.endLine) lines.push('='.repeat(cols));
+  lines.push('{CUT}');
+  return lines;
+}
+
 // Entry: data -> document -> lines -> bytes.
 
 export interface KotDocumentRenderResult {
@@ -547,6 +904,9 @@ export function renderKotViaDocument(
     arabicShaping: boolean;
     cutMode: PrinterCutMode;
     capabilities?: import('../../shared/print/thermal-capabilities').ThermalPrinterCapabilities;
+    layout?: KotLayoutConfig | null;
+    staffName?: string;
+    printedAt?: Date;
   },
 ): KotDocumentRenderResult {
   const printData = buildKotPrintData(order, items, stationName);
@@ -568,6 +928,9 @@ export function renderKotViaDocument(
     cutMode: opts.cutMode,
     capabilities: opts.capabilities,
     rasterGroups,
+    ...(opts.layout ? { layout: opts.layout } : {}),
+    ...(opts.staffName ? { staffName: opts.staffName } : {}),
+    ...(opts.printedAt ? { printedAt: opts.printedAt } : {}),
   });
   const data = buildEscPos(
     lines,

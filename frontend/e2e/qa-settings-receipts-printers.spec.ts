@@ -49,6 +49,11 @@ async function login(page: Page): Promise<void> {
   await page.waitForURL((u) => !u.pathname.includes('/auth/login'), { timeout: 30_000 });
 }
 
+async function openKotSection(page: Page, id: string): Promise<void> {
+  const toggle = page.getByTestId(`kot-section-${id}`).getByRole('button').first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+}
+
 async function openPrintersTab(page: Page): Promise<void> {
   await page.goto(`${BASE}/settings?tab=receipts-printers`);
   await expect(page.locator('select').first()).toBeVisible({ timeout: 30_000 });
@@ -389,6 +394,7 @@ test.describe('@ci-tier2 Settings > Printers', () => {
           .last()
           .getByTitle('Edit', { exact: true })
           .click();
+        await openKotSection(page, 'layout');
         const box = page.getByTestId('printer-kot-layout');
         const toggle = box.getByRole('button', { name: 'Print layout', exact: true });
         if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
@@ -449,6 +455,7 @@ test.describe('@ci-tier2 Settings > Printers', () => {
           .last()
           .getByTitle('Edit', { exact: true })
           .click();
+        await openKotSection(page, 'buzzer');
       };
       const choose = async (label: string, output?: string) => {
         await openForm();

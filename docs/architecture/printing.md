@@ -98,6 +98,23 @@ original ticket. A station whose original ticket is still unprinted gets no chan
 cancelled item leaves that station's unprinted entry. A change ticket that fails to print is logged
 and is not added to the unprinted list.
 
+### Kitchen ticket layouts
+
+`shared/print/kot-layout.ts` defines `KotLayoutConfig` (schema version 2): presets, typography,
+spacing, footer, and visibility, with `normalizeKotLayout` clamping values and keeping unknown
+fields. Layouts are stored per printer in the `printer_kot_layout` setting and served by
+`main/routes/printer-kot-layout.ts`. With no layout, `renderKotDocumentToLines` produces the
+built-in ticket byte for byte. With one, it delegates to `renderKotDocumentWithLayout`, which emits
+every row as a raster group with `forceRaster` and `exactSize`: `kotElementSize` converts each
+96-per-inch pixel size to dots and a `textScale` of target dots / 24, and item rows use the
+`kot-item` raster layout (quantity and name in separate fonts). Spacing uses `{FEED_DOTS:n}` lines,
+sent as `ESC J n`. `exactSize` requests set `wrap: 'word'`, so `paintRasterRequest` breaks text at
+`Intl.Segmenter` word boundaries (including Thai) before falling back to graphemes; other requests
+keep grapheme wrapping. On a profile without raster, rows fall back to text with double height for
+targets of at least 36 dots. `previewKotLayout` in `main/printers/thermal.ts` runs the same renderer
+over the samples in `shared/print/kot-layout-samples.ts` and returns the raster requests, which the
+settings preview paints with `paintRasterRequest`.
+
 ### Item names on bills, order slips, and kitchen tickets
 
 Receipts and kitchen tickets (both render paths) and the browser order slip name an item through
