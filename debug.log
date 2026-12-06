@@ -1,1 +1,14 @@
 [1130/210329.513:ERROR:base\i18n\icu_util.cc:237] Invalid file descriptor to ICU data received.
+[1205/233402.457:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1205/233428.007:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1205/233502.408:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1205/234737.468:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1205/234926.091:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1205/235756.383:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1205/235801.395:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1205/235858.663:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1206/002413.487:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1206/002436.789:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1206/002523.204:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1206/055622.165:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1206/055712.985:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
