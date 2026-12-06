@@ -121,3 +121,12 @@ metadata. Do not move them without a coordinated change to those references.
 
 - [`images/flo-cafe-pos.webp`](images/flo-cafe-pos.webp): the POS screenshot used in `README.md`
   and in the Linux AppStream metadata. Do not move it.
+
+## Upstream integration
+
+- [Safe upstream merge protocol](protocols/SAFE_UPSTREAM_MERGE.md)
+- [Merge checklist](protocols/MERGE_CHECKLIST.md)
+- [Rollback protocol](protocols/ROLLBACK_PROTOCOL.md)
+- [Protected features](protocols/PROTECTED_FEATURES.md)
+- [Approval gates](protocols/MERGE_APPROVAL_GATES.md)
+- [Runtime isolation](protocols/RUNTIME_ISOLATION.md)
