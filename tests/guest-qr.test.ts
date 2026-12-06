@@ -333,9 +333,43 @@ function stickers() {
   );
 }
 
+function automaticAcceptance() {
+  console.log('\nAutomatic acceptance opens a scanned table without staff');
+  const { getDatabase } = require('../main/db');
+  const { guestOrdersSkipStaff, readConfig } = require('../main/services/qr-cloud/config');
+  const db = getDatabase();
+  const set = (key: string, value: string) =>
+    db
+      .prepare(
+        `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, '')
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(key, value);
+  assertOrThrow(!guestOrdersSkipStaff(), 'staff confirm guest orders by default');
+  set('qr_cloud_enabled', '1');
+  set('qr_cloud_mode', 'integrated');
+  assertOrThrow(!guestOrdersSkipStaff(), 'manual Cloud acceptance still waits for staff');
+  set('qr_cloud_automatic_since', '2026-12-05T08:01:36.716Z');
+  assertOrThrow(guestOrdersSkipStaff(), 'automatic Cloud acceptance skips staff');
+  assertOrThrow(
+    !guestOrdersSkipStaff({ ...readConfig(), enabled: false }),
+    'a disabled Cloud connector does not skip staff',
+  );
+
+  seedTable(db, 'tbl-auto', 31);
+  const session = openGuestTableSession(db, 'tbl-auto', null, { unlock: true });
+  assertOrThrow(currentGuestTableSession(db, 'tbl-auto')?.id === session.id, 'the table is open');
+  const audit = db
+    .prepare(`SELECT action, actor_user_id FROM guest_qr_audit WHERE table_id = 'tbl-auto'`)
+    .get();
+  assertEqualOrThrow(audit.action, 'unlocked', 'the audit records the scan unlock');
+  assertEqualOrThrow(audit.actor_user_id, null, 'with no staff actor');
+}
+
 try {
   main();
   stickers();
+  automaticAcceptance();
   console.log('\nGuest QR tests passed');
 } catch (error) {
   console.error(error);

@@ -19,6 +19,17 @@ async function setEnglish(page: import('@playwright/test').Page): Promise<void> 
   });
 }
 
+/** Guests have no Staff button; staff sign in through the hidden grey bar in the ☰ menu. */
+async function openStaffSignIn(page: import('@playwright/test').Page): Promise<void> {
+  await page.getByTestId('server-app-header-grid-circle').click();
+  const service = page.getByTestId('service-menu');
+  const handle = service.getByTestId('service-menu-staff-handle');
+  await handle.click();
+  await handle.click();
+  await handle.click();
+  await service.getByTestId('service-menu-staff-area').click();
+}
+
 async function createTable(page: import('@playwright/test').Page) {
   const name = `QR ${Math.random().toString(36).slice(2, 7)}`;
   const created = await page.request.post(`${E2E_BASE_URL}/api/tables`, {
@@ -152,7 +163,7 @@ test.describe('Server App guest from a table QR', () => {
     expect(new URL(asked).searchParams.get('table_id')).toBe(table.id);
   });
 
-  test('shows a Guest label and orange login button, no table picker, and orders for that table only', async ({
+  test('shows a Guest label without a Staff button, no table picker, and orders for that table only', async ({
     page,
   }) => {
     const table = await createTable(page);
@@ -161,9 +172,8 @@ test.describe('Server App guest from a table QR', () => {
 
     const header = page.locator('header');
     await expect(header.getByTestId('server-app-guest-name')).toHaveText('Guest');
-    await expect(header.getByTestId('server-app-login-button')).toBeVisible();
-    await expect(header.getByTestId('server-app-login-button')).toHaveClass(/bg-brand/);
-    await expect(header.getByTestId('server-app-login-button')).toHaveText('Staff');
+    await expect(header.getByTestId('server-app-login-button')).toHaveCount(0);
+    await expect(header.getByTestId('server-app-header-empty-circle')).toHaveCount(0);
     await expect(header.getByRole('img', { name: 'Flo' })).toHaveCount(0);
     await expect(header.getByTestId('server-app-table-button')).toHaveCount(0);
     await expect(header.getByTestId('server-app-table-qr-button')).toBeVisible();
@@ -377,20 +387,25 @@ test.describe('Server App guest from a table QR', () => {
     expect(await marked()).toBe(true);
   });
 
-  test('customers always see the day theme, and staff get the night theme back after signing in', async ({
+  test('customers start in the day theme and toggle night themselves, apart from staff', async ({
     page,
   }) => {
     const table = await createTable(page);
     await setEnglish(page);
-    await page.evaluate(() => localStorage.setItem('flo-theme-resolved', 'dark'));
+    await page.evaluate(() => localStorage.setItem('flocafe:server-app-dark', '1'));
     await page.goto(`${E2E_SERVER_APP_BASE_URL}/server-standalone?${table.query}`);
     const html = page.locator('html');
     await expect(page.locator('header').getByTestId('server-app-guest-name')).toBeVisible();
     await expect(html).not.toHaveClass(/(^|\s)dark(\s|$)/);
-    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    const theme = page.locator('header').getByTestId('server-app-theme-button');
+    await theme.click();
+    await expect(html).toHaveClass(/(^|\s)dark(\s|$)/);
+    await page.reload();
+    await expect(html).toHaveClass(/(^|\s)dark(\s|$)/);
+    await theme.click();
     await expect(html).not.toHaveClass(/(^|\s)dark(\s|$)/);
 
-    await page.getByTestId('server-app-login-button').click();
+    await openStaffSignIn(page);
     await page.getByPlaceholder('Staff code').fill('4242');
     const landing = page.getByTestId('server-app-staff-profile');
     await expect(landing).toBeVisible();
@@ -606,7 +621,7 @@ test.describe('Server App guest from a table QR', () => {
     const table = await createTable(page);
     await setEnglish(page);
     await page.goto(`${E2E_SERVER_APP_BASE_URL}/server-standalone?${table.query}`);
-    await page.getByTestId('server-app-login-button').click();
+    await openStaffSignIn(page);
     await page.getByRole('button', { name: 'Continue as guest' }).click();
     await expect(page.getByTestId('server-app-guest-name')).toBeVisible();
 

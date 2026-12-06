@@ -2,7 +2,18 @@ type Lang = 'th' | 'en';
 type Child = Node | string | null | false | undefined;
 type H = <K extends keyof HTMLElementTagNameMap>(tag: K, props?: Record<string, unknown>, ...children: Child[]) => HTMLElementTagNameMap[K];
 type Api = <T>(path: string, body?: unknown) => Promise<T>;
-type Branch = { id: string; name: string };
+type ReportClock = { timezone: string | null; day_start: string | null };
+type Branch = { id: string; name: string; report_clock?: ReportClock | null };
+interface BranchReport {
+  id: string; name: string; net: number | null; reported_days: number; last_update: string | null;
+  latest_date: string | null; latest_at: string | null; snapshot_currency: string | null;
+  snapshot: { at: string; occupied_tables: number; open_orders: number; unpaid_bills: number; unpaid_balance: number } | null;
+}
+interface DailyTotals {
+  date: string; reported_branches: number;
+  net: number | null; prev_net: number | null; gross: number | null; refunds: number | null; discounts: number | null;
+  tax: number | null; bills: number | null; refund_count: number | null; cancelled_orders: number | null; cancelled_bills: number | null;
+}
 
 interface Totals {
   net: number; refunds: number; discounts: number; bills: number; orders: number; cancelled_orders: number; guests: number;
@@ -14,10 +25,11 @@ interface Totals {
 }
 interface Dashboard {
   range: { from: string; to: string; prev_from: string; prev_to: string; days: number };
-  currency: string;
-  branches: { id: string; name: string; net: number; reported_days: number; last_update: string | null }[];
+  currency: string; currency_digits: number;
+  coverage: { expected: number; current: number; previous: number };
+  branches: BranchReport[];
   current: Totals; previous: Totals; members: number;
-  daily: { date: string; net: number; prev_net: number }[];
+  daily: DailyTotals[];
   hours: { hour: number; sales: number; bills: number; utilization: number | null }[];
   categories: { name: string | null; net: number; qty: number }[];
   items: { name: string; image: string | null; net: number; qty: number }[];
@@ -28,11 +40,19 @@ interface Dashboard {
 
 const TEXT = {
   th: {
+    recent: 'เหตุการณ์ล่าสุด', reportTitle: 'รายงานยอดขาย', reportType: 'ประเภทรายงาน', search: 'ค้นหาในรายงาน', date: 'วันธุรกิจ', month: 'เดือน', branch: 'สาขา',
+    gross: 'ยอดรับก่อนคืนเงิน', tax: 'ภาษีในบิลที่ชำระแล้ว', discounts: 'ส่วนลด', refunds: 'ยอดคืนเงิน', refundCount: 'จำนวนรายการคืนเงิน',
+    count: 'จำนวน', amount: 'ยอดเงิน', cancelledBills: 'บิลที่ยังเก็บไว้ของออเดอร์ยกเลิก', currency: 'สกุลเงิน',
+    item: 'เมนู', unpaid: 'บิลค้างชำระ', balance: 'ยอดค้างชำระ', occupied: 'โต๊ะที่กำลังใช้งาน', openOrders: 'ออเดอร์ที่ยังไม่เสร็จ',
+    reportedDays: 'จำนวนวัน-สาขาที่ส่งข้อมูล', snapshot: 'สถานะล่าสุดที่ได้รับจาก POS', snapshotAt: 'ข้อมูล ณ', coverage: 'ได้รับรายงาน {n} จาก {total} วัน-สาขา',
+    partial: 'ยอดรวมอาจยังไม่ครบ เพราะบางสาขาหรือบางวันยังไม่ได้ส่งรายงาน',
+    stale: 'ยังไม่ได้รับข้อมูลใหม่จากสาขานี้', unavailable: 'ยังไม่มีข้อมูลสำหรับช่วงที่เลือก', dayScope: 'สถานะล่าสุดแยกจากยอดขายตามช่วงที่เลือก',
+    mixed_currencies: 'ช่วงนี้มีหลายสกุลเงิน เลือกสาขาหรือช่วงเวลาที่ใช้สกุลเงินเดียวกัน',
     summary: 'สรุปผลการดำเนินงาน', summaryHint: 'ภาพรวมยอดขาย การดำเนินงาน และประสิทธิภาพของร้าน',
     range: 'ช่วงเวลา', today: 'วันนี้', yesterday: 'เมื่อวาน', last7: '7 วันล่าสุด', thisMonth: 'เดือนนี้', lastMonth: 'เดือนก่อน',
     last30: '30 วันล่าสุด', custom: 'กำหนดเอง', allBranches: 'ทุกสาขา', compare: 'เทียบกับช่วงก่อนหน้า ({from} – {to})',
     refresh: 'รีเฟรช', download: 'ดาวน์โหลด CSV', sales: 'ยอดขายสุทธิ', target: 'เป้าหมายเดือน {month}', setTarget: 'ตั้งเป้า',
-    targetPrompt: 'เป้าหมายยอดขายเดือน {month} ของ {branch} (บาท) เว้นว่างเพื่อลบ', targetPickBranch: 'เลือกสาขาเพื่อตั้งเป้า',
+    targetPrompt: 'เป้าหมายยอดขายเดือน {month} ของ {branch} ({currency}) เว้นว่างเพื่อลบ', targetPickBranch: 'เลือกสาขาเพื่อตั้งเป้า',
     noTarget: 'ยังไม่ตั้งเป้า', bills: 'จำนวนบิล', billsUnit: '{n} บิล', guests: 'ลูกค้า', guestsUnit: '{n} คน', estimated: '(ประมาณ)',
     aov: 'ยอดเฉลี่ยต่อบิล', tableUse: 'อัตราการใช้โต๊ะ', peak: 'ช่วงพีค {value}', margin: 'กำไรขั้นต้น', vsPrev: 'จากช่วงก่อน',
     trend: 'แนวโน้มยอดขาย', daily: 'รายวัน', weekly: 'รายสัปดาห์', monthly: 'รายเดือน', avgPerDay: 'ยอดขายเฉลี่ย/วัน',
@@ -61,11 +81,19 @@ const TEXT = {
     loading: 'กำลังโหลด…', save: 'บันทึก', cancel: 'ยกเลิก', from: 'ตั้งแต่', to: 'ถึง',
   },
   en: {
+    recent: 'Recent events', reportTitle: 'Sales reports', reportType: 'Report type', search: 'Search report', date: 'Business date', month: 'Month', branch: 'Branch',
+    gross: 'Gross collected', tax: 'Tax on paid bills', discounts: 'Discounts', refunds: 'Refunds issued', refundCount: 'Refund count',
+    count: 'Count', amount: 'Amount', cancelledBills: 'Retained bills on cancelled orders', currency: 'Currency',
+    item: 'Item', unpaid: 'Unpaid bills', balance: 'Outstanding balance', occupied: 'Occupied tables', openOrders: 'Open orders',
+    reportedDays: 'Branch-days reported', snapshot: 'Latest POS snapshot', snapshotAt: 'As of', coverage: '{n} of {total} branch-days reported',
+    partial: 'Totals may be incomplete because some branches or dates have yet to report',
+    stale: 'No newer data received from this branch', unavailable: 'No data for the selected dates', dayScope: 'Latest status is independent of the sales period',
+    mixed_currencies: 'This period contains multiple currencies. Select one branch or a period using a single currency.',
     summary: 'Executive summary', summaryHint: 'Sales, operations, and performance at a glance',
     range: 'Period', today: 'Today', yesterday: 'Yesterday', last7: 'Last 7 days', thisMonth: 'This month', lastMonth: 'Last month',
     last30: 'Last 30 days', custom: 'Custom', allBranches: 'All branches', compare: 'Compared with the previous period ({from} – {to})',
     refresh: 'Refresh', download: 'Download CSV', sales: 'Net sales', target: '{month} target', setTarget: 'Set target',
-    targetPrompt: 'Sales target for {month} at {branch} (THB). Leave empty to remove.', targetPickBranch: 'Choose a branch to set a target',
+    targetPrompt: 'Sales target for {month} at {branch} ({currency}). Leave empty to remove.', targetPickBranch: 'Choose a branch to set a target',
     noTarget: 'No target set', bills: 'Bills', billsUnit: '{n} bills', guests: 'Guests', guestsUnit: '{n}', estimated: '(estimated)',
     aov: 'Average bill', tableUse: 'Table use', peak: 'Peak {value}', margin: 'Gross profit', vsPrev: 'vs previous',
     trend: 'Sales trend', daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', avgPerDay: 'Average per day',
@@ -110,15 +138,37 @@ function s(tag: string, attrs: Record<string, string | number> = {}, ...children
   return node;
 }
 
+const REPORT_TYPES = ['daily', 'monthly', 'hourly', 'branchSales', 'topItems', 'payments', 'discounts', 'cancelRate', 'refunds', 'unpaid'] as const;
+type ReportType = typeof REPORT_TYPES[number];
+type Cell = string | number | null;
+type ReportTable = {
+  columns: { key: string; label: Key; format?: (cell: number) => string }[];
+  rows: Cell[][];
+};
+const refreshTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+let reportType: ReportType = 'daily';
+
 type Preset = 'today' | 'yesterday' | 'last7' | 'thisMonth' | 'lastMonth' | 'last30' | 'custom';
 const state: { preset: Preset; from: string; to: string; branch: string; trend: 'daily' | 'weekly' | 'monthly'; items: 'net' | 'qty' } = {
-  preset: 'thisMonth', from: '', to: '', branch: '', trend: 'daily', items: 'net',
+  preset: 'today', from: '', to: '', branch: '', trend: 'daily', items: 'net',
 };
 
 const bangkokToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
 const shift = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-function presetRange(preset: Preset): [string, string] {
-  const today = bangkokToday();
+function branchToday(clock: ReportClock | null | undefined, instant: Date) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: clock?.timezone || 'Asia/Bangkok', calendar: 'gregory', numberingSystem: 'latn',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(instant);
+    const part = (name: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === name)?.value;
+    const date = `${part('year')}-${part('month')}-${part('day')}`;
+    return `${part('hour')}:${part('minute')}` < (clock?.day_start || '00:00').slice(0, 5) ? shift(date, -1) : date;
+  } catch {
+    return bangkokToday();
+  }
+}
+function presetRange(preset: Preset, today: string): [string, string] {
   const monthStart = `${today.slice(0, 7)}-01`;
   switch (preset) {
     case 'today': return [today, today];
@@ -132,13 +182,16 @@ function presetRange(preset: Preset): [string, string] {
 }
 
 /** Owner executive dashboard: one call to the report API, drawn with plain SVG. */
-export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Api; lang: Lang; branches: Branch[] }) {
+export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Api; lang: Lang; branches: Branch[]; canSetTarget: boolean; reportMode?: boolean; showError?: (line: HTMLElement, error: unknown) => void; recent?: (branch: string) => Promise<HTMLElement> }) {
   const { h, api, lang } = ctx;
   const tr = (key: Key, vars: Record<string, string | number> = {}) =>
     TEXT[lang][key].replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? ''));
   const locale = lang === 'th' ? 'th-TH' : 'en-GB';
-  const moneyFmt = new Intl.NumberFormat(locale, { style: 'currency', currency: 'THB', maximumFractionDigits: 0 });
-  const baht = (value: number) => moneyFmt.format(value || 0);
+  let moneyFmt = new Intl.NumberFormat(locale, { style: 'currency', currency: 'THB' });
+  const baht = (value: number | null) => value === null ? '–' : moneyFmt.format(value);
+  const stamp = (value: string) => new Intl.DateTimeFormat(locale, {
+    dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bangkok',
+  }).format(new Date(value));
   const shortBaht = (value: number) => (Math.abs(value) >= 1000 ? `${Math.round(value / 1000)}K` : String(Math.round(value)));
   const pct = (value: number | null, digits = 1) => (value === null ? '–' : `${(value * 100).toFixed(digits)}%`);
   const num = (value: number) => new Intl.NumberFormat(locale).format(value);
@@ -149,8 +202,9 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
     const key = `method_${method.toLowerCase()}` as Key;
     return key in TEXT.th ? tr(key) : method;
   };
+  let canCompare = false;
   const delta = (now: number | null, before: number | null, opts: { lowerBetter?: boolean; points?: boolean } = {}) => {
-    if (now === null || before === null) return null;
+    if (!canCompare || now === null || before === null) return null;
     const change = opts.points ? (now - before) * 100 : before ? ((now - before) / Math.abs(before)) * 100 : null;
     if (change === null || !Number.isFinite(change)) return null;
     const shown = Math.round(change * 10) / 10 || 0;
@@ -159,7 +213,13 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
     return h('span', { class: `delta ${good ? 'up' : 'down'}` }, text);
   };
 
-  [state.from, state.to] = presetRange(state.preset);
+  clearTimeout(refreshTimers.get(container));
+  if (!ctx.branches.some((branch) => branch.id === state.branch)) state.branch = '';
+  const now = new Date();
+  const clocks = ctx.branches.filter((branch) => !state.branch || branch.id === state.branch);
+  const businessDates = new Set(clocks.map((branch) => branchToday(branch.report_clock, now)));
+  const today = businessDates.size === 1 ? [...businessDates][0] : bangkokToday();
+  [state.from, state.to] = presetRange(state.preset, today);
   const presetSelect = h('select', { 'aria-label': tr('range') },
     ...(['today', 'yesterday', 'last7', 'thisMonth', 'lastMonth', 'last30', 'custom'] as const).map((p) =>
       h('option', { value: p, selected: state.preset === p }, tr(p))));
@@ -173,6 +233,14 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
   const failure = h('p', { class: 'error', role: 'alert' });
   let data: Dashboard | null = null;
   const reload = () => void dashboardView(container, ctx);
+  const schedule = () => {
+    const timer = setTimeout(() => {
+      if (!container.isConnected || !container.contains(body)) return;
+      if (document.hidden || container.contains(document.activeElement)) schedule();
+      else reload();
+    }, 60_000);
+    refreshTimers.set(container, timer);
+  };
   presetSelect.addEventListener('change', () => {
     state.preset = presetSelect.value as Preset;
     if (state.preset !== 'custom') reload();
@@ -186,12 +254,12 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
     }
   });
   branchSelect.addEventListener('change', () => { state.branch = branchSelect.value; reload(); });
-  const download = h('button', { type: 'button', class: 'secondary', onclick: () => data && downloadCsv(data) }, tr('download'));
+  const download = h('button', { type: 'button', class: 'secondary', disabled: true, onclick: () => { if (data) downloadCsv(data); } }, tr('download'));
   const compareLine = h('span', { class: 'muted small' });
 
   container.replaceChildren(h('div', { class: 'dash' },
     h('div', { class: 'dash-head' },
-      h('div', {}, h('h2', {}, tr('summary')), h('p', { class: 'muted small' }, tr('summaryHint'))),
+      h('div', {}, h('h2', {}, tr(ctx.reportMode ? 'reportTitle' : 'summary')), ctx.reportMode ? null : h('p', { class: 'muted small' }, tr('summaryHint'))),
       h('div', { class: 'dash-controls' },
         h('label', { class: 'control' }, h('span', {}, tr('range')), presetSelect), customBox, branchSelect,
         h('button', { type: 'button', class: 'secondary', onclick: reload }, tr('refresh')), download)),
@@ -202,18 +270,48 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
     data = await api<Dashboard>(`/owner/reports?${query}`);
   } catch (error) {
     body.replaceChildren();
-    failure.textContent = String((error as Error).message ?? error);
+    if ((error as Error).message === 'mixed_currencies') failure.textContent = tr('mixed_currencies');
+    else if (ctx.showError) ctx.showError(failure, error);
+    else failure.textContent = String((error as Error).message ?? error);
+    if (!ctx.reportMode && container.contains(body)) schedule();
     return;
   }
+  if (!container.contains(body)) return;
+  if (!ctx.reportMode) schedule();
   const d = data;
+  moneyFmt = new Intl.NumberFormat(locale, { style: 'currency', currency: d.currency,
+    minimumFractionDigits: d.currency_digits, maximumFractionDigits: d.currency_digits });
+  canCompare = d.coverage.current === d.coverage.expected && d.coverage.previous === d.coverage.expected;
+  let filteredReport: ReportTable | null = null;
+  download.disabled = !d.coverage.current && !d.branches.some((branch) => branch.snapshot);
   const c = d.current;
   const p = d.previous;
-  compareLine.textContent = tr('compare', { from: dateLabel(d.range.prev_from), to: dateLabel(d.range.prev_to) });
+  if (canCompare) compareLine.textContent = tr('compare', { from: dateLabel(d.range.prev_from), to: dateLabel(d.range.prev_to) });
   const card = (cls: string, title: string, ...content: Child[]) =>
     h('section', { class: `dash-card ${cls}` }, h('h3', {}, title), ...content);
 
-  if (!d.branches.some((b) => b.last_update)) {
-    body.replaceChildren(h('section', { class: 'dash-card' }, h('p', {}, tr('noReports'))));
+  const freshness = h('section', { class: 'dash-card dash-freshness' },
+    h('p', { class: 'small', role: 'status' }, tr('coverage', { n: d.coverage.current, total: d.coverage.expected })),
+    d.coverage.current && d.coverage.current < d.coverage.expected ? h('p', { class: 'small muted' }, tr('partial')) : null,
+    h('ul', { class: 'cc-list' }, ...d.branches.map((branch) => {
+      const stale = branch.latest_at && Date.now() - Date.parse(branch.latest_at) > 15 * 60_000;
+      const text = branch.latest_at ? tr('lastUpdate', { time: stamp(branch.latest_at) }) : tr('neverReported');
+      return h('li', {}, branch.name, h('span', { class: 'small muted' }, stale ? `${text} · ${tr('stale')}` : text));
+    })));
+  if (ctx.reportMode) {
+    body.replaceChildren(freshness, reportPanel());
+    return;
+  }
+  const recent = ctx.recent ? card('span-12', tr('recent'), h('p', { class: 'small muted' }, tr('loading'))) : null;
+  if (recent && ctx.recent) void ctx.recent(state.branch).then((events) => {
+    recent.replaceChildren(h('h3', {}, tr('recent')), events);
+  }).catch((error) => {
+    const line = h('p', { class: 'error', role: 'alert' });
+    ctx.showError?.(line, error);
+    recent.replaceChildren(h('h3', {}, tr('recent')), line);
+  });
+  if (!d.coverage.current) {
+    body.replaceChildren(freshness, card('span-12', tr('sales'), h('p', {}, tr('unavailable'))), snapshotCard(), ...(recent ? [recent] : []));
     return;
   }
 
@@ -226,17 +324,17 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
         h('div', { class: 'small muted' }, tr('target', { month: dateLabel(`${target.month}-01`, { month: 'long', year: 'numeric' }) })),
         h('strong', {}, target.target ? baht(target.target) : tr('noTarget')),
         target.target ? progress((target.achieved ?? 0) / target.target) : null,
-        state.branch
+        ctx.canSetTarget && (state.branch
           ? h('button', { type: 'button', class: 'link small', onclick: async () => {
               const branch = ctx.branches.find((b) => b.id === state.branch)!;
-              const answer = prompt(tr('targetPrompt', { month: target.month, branch: branch.name }), target.target ? String(target.target) : '');
+              const answer = prompt(tr('targetPrompt', { month: target.month, branch: branch.name, currency: d.currency }), target.target ? String(target.target) : '');
               if (answer === null) return;
               const value = answer.trim() === '' ? null : Number(answer.replace(/[,\s]/g, ''));
               if (value !== null && !(value >= 0)) return;
               await api(`/owner/branches/${branch.id}/target`, { month: target.month, target: value });
               reload();
             } }, tr('setTarget'))
-          : h('span', { class: 'small muted' }, tr('targetPickBranch')))
+          : h('span', { class: 'small muted' }, tr('targetPickBranch'))))
     : null;
 
   const kpi = (tone: string, icon: string, label: string, value: string, sub: Child) =>
@@ -244,9 +342,9 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
       h('div', {}, h('div', { class: 'kpi-label' }, label), h('div', { class: 'kpi-value' }, value), sub));
 
   const kpis = h('div', { class: 'kpis' },
-    h('section', { class: 'kpi kpi-main tone-green' }, h('span', { class: 'kpi-icon', 'aria-hidden': 'true' }, '฿'),
+    h('section', { class: 'kpi kpi-main tone-green' }, h('span', { class: 'kpi-icon', 'aria-hidden': 'true' }, d.currency),
       h('div', {}, h('div', { class: 'kpi-label' }, tr('sales')), h('div', { class: 'kpi-value big' }, baht(c.net)),
-        h('div', { class: 'small' }, delta(c.net, p.net), ' ', h('span', { class: 'muted' }, tr('vsPrev')))), targetBox),
+        h('div', { class: 'small' }, delta(c.net, p.net), canCompare ? h('span', { class: 'muted' }, tr('vsPrev')) : null)), targetBox),
     kpi('purple', '🧾', tr('bills'), tr('billsUnit', { n: num(c.bills) }), delta(c.bills, p.bills)),
     kpi('blue', '👥', `${tr('guests')} ${c.guests_estimated ? tr('estimated') : ''}`, tr('guestsUnit', { n: num(c.guests) }), delta(c.guests, p.guests)),
     kpi('orange', '💳', tr('aov'), baht(c.aov), delta(c.aov, p.aov)),
@@ -255,7 +353,8 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
     kpi('teal', '📈', `${tr('margin')} ${tr('estimated')}`, pct(c.margin), delta(c.margin, p.margin, { points: true })));
 
   const trendRows = groupTrend(d.daily, state.trend);
-  const avgPerDay = d.range.days ? c.net / d.range.days : 0;
+  const reportedDates = d.daily.filter((row) => row.net !== null).length;
+  const avgPerDay = c.net / Math.max(1, reportedDates);
   const trendTabs = h('div', { class: 'seg' }, ...(['daily', 'weekly', 'monthly'] as const).map((mode) =>
     h('button', { type: 'button', class: state.trend === mode ? 'active' : '', onclick: () => { state.trend = mode; reload(); } }, tr(mode))));
   const trend = card('span-5', tr('trend'), trendTabs,
@@ -324,15 +423,15 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
   const branchCard = ctx.branches.length > 1 && !state.branch
     ? card('span-12', tr('branchSales'), h('div', { class: 'branch-bars' }, ...d.branches.map((b) =>
         h('div', { class: 'branch-bar' }, h('span', {}, b.name),
-          progress(c.net ? b.net / c.net : 0, false), h('strong', {}, baht(b.net)),
+          progress(c.net && b.net !== null ? b.net / c.net : 0, false), h('strong', {}, baht(b.net)),
           h('span', { class: 'muted small' }, b.last_update ? tr('lastUpdate', { time: new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(b.last_update)) }) : tr('neverReported'))))))
     : null;
 
-  body.replaceChildren(kpis, h('div', { class: 'dash-grid' }, trend, categories, items, operations, tables, customers, finance, hourly, staff, insights, branchCard));
+  body.replaceChildren(freshness, kpis, snapshotCard(), h('div', { class: 'dash-grid' }, trend, categories, items, operations, tables, customers, finance, hourly, staff, insights, branchCard), ...(recent ? [recent] : []));
 
   function buildInsights() {
     const list: string[] = [];
-    if (p.net > 0) {
+    if (canCompare && p.net > 0) {
       const change = (c.net - p.net) / p.net;
       list.push(tr(change >= 0 ? 'insightUp' : 'insightDown', { n: pct(Math.abs(change)) }));
     }
@@ -350,6 +449,98 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
     if (c.avg_prep_minutes !== null && c.avg_prep_minutes > c.on_time_minutes) list.push(tr('insightSlow', { n: c.avg_prep_minutes }));
     if (c.food_cost_coverage < 0.6) list.push(tr('insightCost', { n: pct(c.food_cost_coverage, 0) }));
     return list.length ? list : [tr('noData')];
+  }
+
+  function snapshotCard() {
+    const snapshots = d.branches.map((branch) => branch.snapshot);
+    const count = (key: 'occupied_tables' | 'open_orders' | 'unpaid_bills') =>
+      snapshots.length && snapshots.every((snapshot) => snapshot !== null)
+        ? num(snapshots.reduce((sum, snapshot) => sum + (snapshot?.[key] ?? 0), 0)) : '–';
+    const oldest = snapshots.flatMap((snapshot) => snapshot ? [snapshot.at] : []).sort()[0];
+    return card('span-12', tr('snapshot'),
+      h('p', { class: 'small muted' }, tr('dayScope'), oldest ? ` · ${tr('snapshotAt')} ${stamp(oldest)}` : ''),
+      h('div', { class: 'metrics three' },
+        ...([['occupied', 'occupied_tables'], ['openOrders', 'open_orders'], ['unpaid', 'unpaid_bills']] as const).map(([label, key]) =>
+          h('div', { class: 'metric' }, h('div', { class: 'small muted' }, tr(label)), h('strong', {}, count(key))))));
+  }
+
+  function tableData(type: ReportType): ReportTable {
+    const column = (key: string, label: Key, format?: (value: number) => string) => ({ key, label, format });
+    const date = column('date', 'date');
+    const net = column('net_sales', 'sales', baht);
+    const bills = column('paid_bills', 'bills', num);
+    const coverage = column('reported_branch_days', 'reportedDays', num);
+    const rate = (value: number) => Number(value.toFixed(d.currency_digits));
+    const daily = d.daily.filter((row) => row.reported_branches > 0);
+    switch (type) {
+      case 'daily':
+        return { columns: [date, net, column('gross_collected', 'gross', baht), column('tax', 'tax', baht), bills, coverage],
+          rows: d.daily.map((row) => [row.date, row.net, row.gross, row.tax, row.bills, row.reported_branches]) };
+      case 'monthly': {
+        const groups = new Map<string, { net: number; bills: number; total: number }>();
+        for (const row of daily) {
+          const month = row.date.slice(0, 7);
+          const group = groups.get(month) ?? { net: 0, bills: 0, total: 0 };
+          group.net += row.net ?? 0;
+          group.bills += row.bills ?? 0;
+          group.total += row.reported_branches;
+          groups.set(month, group);
+        }
+        return { columns: [column('month', 'month'), net, bills, coverage],
+          rows: [...groups].map(([month, row]) => [month, rate(row.net), row.bills, row.total]) };
+      }
+      case 'hourly':
+        return { columns: [column('local_hour', 'hourLabel'), net, bills],
+          rows: d.coverage.current ? d.hours.map((row) => [hourLabel(row.hour), row.sales, row.bills]) : [] };
+      case 'branchSales':
+        return { columns: [column('branch', 'branch'), net, coverage, column('last_update', 'snapshotAt')],
+          rows: d.branches.map((row) => [row.name, row.net, row.reported_days, row.last_update ? stamp(row.last_update) : null]) };
+      case 'topItems':
+        return { columns: [column('item', 'item'), column('quantity', 'byQty', num), net],
+          rows: d.items.map((row) => [row.name, row.qty, row.net]) };
+      case 'payments':
+        return { columns: [column('payment_method', 'payments'), column('payment_count', 'count', num), column('total', 'amount', baht)],
+          rows: d.payments.map((row) => [methodName(row.method), row.count, row.total]) };
+      case 'discounts':
+        return { columns: [date, column('discounts', 'discounts', baht)], rows: daily.map((row) => [row.date, row.discounts]) };
+      case 'cancelRate':
+        return { columns: [date, column('cancelled_orders', 'cancelRate', num), column('retained_cancelled_bills', 'cancelledBills', num)],
+          rows: daily.map((row) => [row.date, row.cancelled_orders, row.cancelled_bills]) };
+      case 'refunds':
+        return { columns: [date, column('refunds_issued', 'refunds', baht), column('refund_count', 'refundCount', num)],
+          rows: daily.map((row) => [row.date, row.refunds, row.refund_count]) };
+      case 'unpaid':
+        return { columns: [column('branch', 'branch'), column('unpaid_bills', 'unpaid', num), column('unpaid_balance', 'balance', num),
+          column('currency', 'currency'), column('as_of', 'snapshotAt')],
+          rows: d.branches.map((row) => [row.name, row.snapshot?.unpaid_bills ?? null, row.snapshot?.unpaid_balance ?? null,
+            row.snapshot ? row.snapshot_currency : null, row.snapshot ? stamp(row.snapshot.at) : null]) };
+    }
+  }
+
+  function reportPanel() {
+    const pick = h('select', { 'aria-label': tr('reportType') }, ...REPORT_TYPES.map((key) =>
+      h('option', { value: key, selected: key === reportType }, tr(key))));
+    const search = h('input', { type: 'search', placeholder: tr('search'), 'aria-label': tr('search') });
+    const grid = h('div', { class: 'cc-table-wrap dash-report-table', tabindex: 0, role: 'region', 'aria-label': tr('reportTitle') });
+    const hint = h('p', { class: 'muted small' });
+    const refreshTable = () => {
+      const report = tableData(reportType);
+      const term = search.value.trim().toLocaleLowerCase(locale);
+      const matches = report.rows.filter((row) => !term || row.some((value) => value !== null && String(value).toLocaleLowerCase(locale).includes(term)));
+      filteredReport = { columns: report.columns, rows: matches };
+      download.disabled = !matches.some((row) => row.slice(1).some((cell) => cell !== null));
+      hint.textContent = reportType === 'unpaid' ? tr('dayScope') : '';
+      grid.replaceChildren(h('table', {},
+        h('thead', {}, h('tr', {}, ...report.columns.map(({ label }) => h('th', { scope: 'col' }, tr(label))))),
+        h('tbody', {}, ...(matches.length ? matches.map((row) =>
+          h('tr', {}, ...row.map((cell, index) => h('td', {}, cell == null ? '–' :
+            typeof cell === 'number' && report.columns[index].format ? report.columns[index].format!(cell) : String(cell)))))
+          : [h('tr', {}, h('td', { colspan: report.columns.length, class: 'muted' }, tr('noData')))]))));
+    };
+    pick.addEventListener('change', () => { reportType = pick.value as ReportType; search.value = ''; refreshTable(); });
+    search.addEventListener('input', refreshTable);
+    refreshTable();
+    return card('span-12', tr('reportTitle'), h('div', { class: 'dash-controls' }, pick, search), hint, grid);
   }
 
   function empty() {
@@ -382,48 +573,55 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
 
   function groupTrend(rows: Dashboard['daily'], mode: 'daily' | 'weekly' | 'monthly') {
     if (mode === 'daily') return rows.map((r) => ({ label: dateLabel(r.date), net: r.net, prev: r.prev_net }));
-    const groups = new Map<string, { label: string; net: number; prev: number }>();
+    const groups = new Map<string, { label: string; net: number | null; prev: number | null }>();
     rows.forEach((r, index) => {
       const key = mode === 'monthly' ? r.date.slice(0, 7) : String(Math.floor(index / 7));
       const label = mode === 'monthly' ? dateLabel(`${key}-01`, { month: 'short', year: '2-digit' }) : dateLabel(r.date);
-      const group = groups.get(key) ?? { label, net: 0, prev: 0 };
-      group.net += r.net;
-      group.prev += r.prev_net;
+      const group = groups.get(key) ?? { label, net: null, prev: null };
+      if (r.net !== null) group.net = (group.net ?? 0) + r.net;
+      if (r.prev_net !== null) group.prev = (group.prev ?? 0) + r.prev_net;
       groups.set(key, group);
     });
     return [...groups.values()];
   }
 
-  function lineChart(rows: { label: string; net: number; prev: number }[]) {
+  function lineChart(rows: { label: string; net: number | null; prev: number | null }[]) {
     const W = 560, H = 220, L = 46, R = 12, T = 16, B = 28;
-    const max = Math.max(1, ...rows.map((r) => Math.max(r.net, r.prev))) * 1.15;
+    const values = rows.flatMap((row) => [row.net ?? 0, row.prev ?? 0]);
+    const max = Math.max(1, ...values) * 1.15;
+    const min = Math.min(0, ...values) * 1.15;
     const x = (i: number) => L + (rows.length > 1 ? (i * (W - L - R)) / (rows.length - 1) : (W - L - R) / 2);
-    const y = (v: number) => T + (H - T - B) * (1 - v / max);
+    const y = (v: number) => T + (H - T - B) * ((max - v) / (max - min));
     const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'img' });
     for (let i = 0; i <= 4; i += 1) {
-      const v = (max / 4) * i;
+      const v = min + ((max - min) / 4) * i;
       svg.append(s('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: 'grid' }), s('text', { x: L - 6, y: y(v) + 4, class: 'axis', 'text-anchor': 'end' }, shortBaht(v)));
     }
-    const path = (pick: (r: (typeof rows)[number]) => number) => rows.map((r, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(pick(r)).toFixed(1)}`).join(' ');
-    if (rows.length) {
-      svg.append(s('path', { d: `${path((r) => r.net)} L${x(rows.length - 1)},${y(0)} L${x(0)},${y(0)} Z`, class: 'area' }));
-      svg.append(s('path', { d: path((r) => r.prev), class: 'line-prev' }), s('path', { d: path((r) => r.net), class: 'line-main' }));
+    for (const key of ['net', 'prev'] as const) {
+      let hasPrevious = false;
+      const path = rows.map((row, index) => {
+        const value = row[key];
+        const command = hasPrevious ? 'L' : 'M';
+        hasPrevious = value !== null;
+        return value === null ? '' : `${command}${x(index).toFixed(1)},${y(value).toFixed(1)}`;
+      }).join(' ');
+      svg.append(s('path', { d: path, class: key === 'net' ? 'line-main' : 'line-prev' }));
     }
     const step = Math.max(1, Math.ceil(rows.length / 7));
     rows.forEach((r, i) => {
-      if (rows.length <= 31) svg.append(s('circle', { cx: x(i), cy: y(r.net), r: 3, class: 'pt' }, s('title', {}, `${r.label}: ${baht(r.net)}`)));
+      if (rows.length <= 31 && r.net !== null) svg.append(s('circle', { cx: x(i), cy: y(r.net), r: 3, class: 'pt' }, s('title', {}, `${r.label}: ${baht(r.net)}`)));
       if (i % step === 0) svg.append(s('text', { x: x(i), y: H - 8, class: 'axis', 'text-anchor': 'middle' }, r.label));
     });
-    const positive = rows.filter((r) => r.net > 0);
+    const positive = rows.filter((r) => r.net !== null && r.net > 0);
     if (positive.length > 1) {
-      const hi = rows.indexOf(positive.reduce((a, b) => (b.net > a.net ? b : a)));
-      const lo = rows.indexOf(positive.reduce((a, b) => (b.net < a.net ? b : a)));
+      const hi = rows.indexOf(positive.reduce((a, b) => (b.net! > a.net! ? b : a)));
+      const lo = rows.indexOf(positive.reduce((a, b) => (b.net! < a.net! ? b : a)));
       const tag = (i: number, text: string, cls: string, dy: number) => {
         const label = `${text}: ${baht(rows[i].net)}`;
         const width = label.length * 6.4 + 14;
         const left = Math.min(Math.max(x(i) - width / 2, L), W - R - width);
-        svg.append(s('g', { class: cls }, s('rect', { x: left, y: y(rows[i].net) + dy - 13, width, height: 20, rx: 10 }),
-          s('text', { x: left + width / 2, y: y(rows[i].net) + dy + 1, 'text-anchor': 'middle' }, label)));
+        svg.append(s('g', { class: cls }, s('rect', { x: left, y: y(rows[i].net!) + dy - 13, width, height: 20, rx: 10 }),
+          s('text', { x: left + width / 2, y: y(rows[i].net!) + dy + 1, 'text-anchor': 'middle' }, label)));
       };
       tag(hi, tr('highest'), 'tag-hi', -14);
       if (lo !== hi) tag(lo, tr('lowest'), 'tag-lo', 24);
@@ -468,16 +666,17 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
     const W = 520, H = 220, L = 42, R = 8, T = 12, B = 24;
     const max = Math.max(1, ...shown.map((x) => x.sales)) * 1.15;
     const band = (W - L - R) / Math.max(1, shown.length);
-    const y = (v: number) => T + (H - T - B) * (1 - Math.max(0, v) / max);
+    const min = Math.min(0, ...shown.map((x) => x.sales)) * 1.15;
+    const y = (v: number) => T + (H - T - B) * ((max - v) / (max - min));
     const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'img' });
     for (let i = 0; i <= 4; i += 1) {
-      const v = (max / 4) * i;
+      const v = min + ((max - min) / 4) * i;
       svg.append(s('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: 'grid' }), s('text', { x: L - 6, y: y(v) + 4, class: 'axis', 'text-anchor': 'end' }, shortBaht(v)));
     }
     shown.forEach((slot, i) => {
       const x = L + i * band;
       if (peaks.includes(slot.hour)) svg.append(s('rect', { x, y: T, width: band, height: H - T - B, class: 'peak-band' }));
-      svg.append(s('rect', { x: x + band * 0.18, y: y(slot.sales), width: band * 0.64, height: Math.max(0, y(0) - y(slot.sales)), rx: 2, class: 'bar' },
+      svg.append(s('rect', { x: x + band * 0.18, y: Math.min(y(0), y(slot.sales)), width: band * 0.64, height: Math.abs(y(0) - y(slot.sales)), rx: 2, class: 'bar' },
         s('title', {}, `${hourLabel(slot.hour)}: ${baht(slot.sales)} · ${slot.bills}`)));
       svg.append(s('text', { x: x + band / 2, y: H - 8, class: 'axis', 'text-anchor': 'middle' }, String(slot.hour)));
     });
@@ -487,19 +686,23 @@ export async function dashboardView(container: HTMLElement, ctx: { h: H; api: Ap
   function downloadCsv(report: Dashboard) {
     const quote = (value: unknown) => {
       const text = String(value ?? '');
-      const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-      return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+      const safe = typeof value === 'string' && /^(?:[\t\r\n]|\s*[=+\-@])/.test(text) ? `'${text}` : text;
+      return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
     };
-    const lines = [
-      ['date', 'net_sales', 'previous_period_net_sales'], ...report.daily.map((r) => [r.date, r.net, r.prev_net]), [],
-      ['item', 'quantity', 'net_sales'], ...report.items.map((i) => [i.name, i.qty, i.net]), [],
-      ['category', 'quantity', 'net_sales'], ...report.categories.map((x) => [x.name ?? '', x.qty, x.net]), [],
-      ['payment_method', 'count', 'total'], ...report.payments.map((x) => [x.method, x.count, x.total]),
-    ];
-    const blob = new Blob([`﻿${lines.map((line) => line.map(quote).join(',')).join('\n')}`], { type: 'text/csv;charset=utf-8' });
-    const link = h('a', { href: URL.createObjectURL(blob), download: `flocafe-report-${report.range.from}-${report.range.to}.csv` });
+    const selected = ctx.reportMode && filteredReport ? [[reportType, filteredReport] as const] :
+      REPORT_TYPES.map((type) => [type, tableData(type)] as const);
+    const lines: Cell[][] = [['currency', report.currency], ['period_from', report.range.from], ['period_to', report.range.to],
+      ['reported_branch_days', report.coverage.current, 'expected_branch_days', report.coverage.expected]];
+    for (const [type, table] of selected) lines.push([], [type], table.columns.map(({ key }) => key), ...table.rows);
+    if (!ctx.reportMode) lines.push([], ['category', 'quantity', 'net_sales'],
+      ...report.categories.map((row) => [row.name, row.qty, row.net]),
+      [], ['date', 'net_sales', 'previous_period_net_sales'], ...report.daily.map((row) => [row.date, row.net, row.prev_net]));
+    const blob = new Blob([`﻿${lines.map((line) => line.map(quote).join(',')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+    const objectUrl = URL.createObjectURL(blob);
+    const link = h('a', { href: objectUrl, download: `flocafe-report-${report.range.from}-${report.range.to}.csv` });
     document.body.append(link);
     link.click();
     link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
 }

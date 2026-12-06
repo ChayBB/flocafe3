@@ -96,6 +96,7 @@ import {
 } from './services/attendance';
 import { isTrustedGuestProxy, verifyGuestStickerCode, verifyGuestTableToken } from './lib/guest-qr';
 import { cloudTableQrActive, storedCloudTableQr } from './services/qr-cloud/table-qr';
+import { guestOrdersSkipStaff } from './services/qr-cloud/config';
 import {
   SERVER_APP_API_RATE_LIMIT_KEY,
   resolveServerAppApiRateLimit,
@@ -111,6 +112,7 @@ import {
   currentGuestTableSession,
   findGuestDevice,
   gateGuestOrder,
+  openGuestTableSession,
   requestGuestUnlock,
   releaseGuestOrderQuota,
 } from './lib/guest-table-session';
@@ -910,7 +912,8 @@ export function startServerApp(): Promise<void> {
         : undefined;
 
     // A phone joins the table's open session once, by slip QR or sticker QR, and orders with the
-    // device token it gets back. A sticker at a table staff have not opened waits for them to unlock it.
+    // device token it gets back. A sticker at an unopened table waits for staff to unlock it, unless
+    // orders go to the kitchen without staff, when the scan opens the table.
     app.post(
       '/api/guest/join',
       serverAppApiRateLimit,
@@ -925,7 +928,7 @@ export function startServerApp(): Promise<void> {
         if (findGuestDevice(db, row.id, req.body?.device_token)) {
           return res.json({ table, device_token: req.body.device_token });
         }
-        const session = currentGuestTableSession(db, row.id);
+        let session = currentGuestTableSession(db, row.id);
         let joinedBy: 'slip' | 'sticker';
         if (req.body?.table_token !== undefined) {
           if (!session || !verifyGuestTableToken(row.id, req.body.table_token)) {
@@ -935,6 +938,9 @@ export function startServerApp(): Promise<void> {
         } else if (req.body?.sticker !== undefined) {
           if (!verifyGuestStickerCode(row.id, row.guest_sticker_version, req.body.sticker)) {
             return guestQrExpired(res);
+          }
+          if (!session && guestOrdersSkipStaff()) {
+            session = openGuestTableSession(db, row.id, null, { unlock: true });
           }
           if (!session) {
             const key = req.body?.unlock_key;
