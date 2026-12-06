@@ -4,6 +4,8 @@ import * as path from 'node:path';
 import {
   FIREWALL_LOCAL_PORTS,
   FIREWALL_RULE_NAME,
+  LAN_FIREWALL_LOCAL_PORTS,
+  LAN_FIREWALL_RULE_NAME,
   buildAddRuleArgs,
   buildDeleteRuleArgs,
   buildElevatedAddRuleScript,
@@ -77,6 +79,27 @@ assert.ok(
   'HTTP ports are not part of this rule',
 );
 
+// The advertised plain-HTTP LAN URLs get their own rule, same scope, covering every fallback port.
+const lanAdd = buildAddRuleArgs(exe, LAN_FIREWALL_RULE_NAME, LAN_FIREWALL_LOCAL_PORTS);
+for (const expected of [
+  `name=${LAN_FIREWALL_RULE_NAME}`,
+  `program=${exe}`,
+  `localport=${LAN_FIREWALL_LOCAL_PORTS}`,
+  'profile=private',
+  'remoteip=localsubnet',
+]) {
+  assert.ok(lanAdd.includes(expected), `LAN rule includes ${expected}`);
+}
+const [lanFrom, lanTo] = LAN_FIREWALL_LOCAL_PORTS.split('-').map(Number);
+for (const [base, label] of [
+  [3001, 'API'],
+  [3002, 'KDS'],
+  [3003, 'Server App'],
+] as const) {
+  assert.ok(lanFrom <= base && base + 9 <= lanTo, `${label} HTTP port ladder is covered`);
+}
+assert.ok(lanTo < 3441, 'the LAN rule never overlaps the HTTPS ladder');
+
 // Parsing.
 assert.equal(
   parseRulePresent(`Rule Name:                            ${FIREWALL_RULE_NAME}\r\n----`, 0),
@@ -126,6 +149,15 @@ assert.ok(
 );
 assert.ok(inner.includes(`'program=${exe}'`), 'a path with spaces is a single argument');
 assert.ok(inner.endsWith('exit $LASTEXITCODE'), 'the add result decides success');
+assert.ok(
+  inner.indexOf(`'name=${LAN_FIREWALL_RULE_NAME}'`) <
+    inner.indexOf('if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }'),
+  'the LAN rule is recreated first and a failed add stops the repair',
+);
+assert.ok(
+  inner.includes(`'localport=${LAN_FIREWALL_LOCAL_PORTS}'`),
+  'the repair restores the LAN rule',
+);
 const outer = buildElevatedAddRuleScript(exe);
 assert.equal((outer.match(/-Verb RunAs/g) ?? []).length, 1, 'exactly one UAC prompt');
 assert.ok(
@@ -147,7 +179,22 @@ assert.equal(
   'the elevated command is the inner script',
 );
 
-// NSIS include mirrors the runtime rule and removes only that rule.
+// NSIS includes mirror the runtime rules and remove only those rules.
+for (const file of ['build/installer.nsh', 'build/update-only/installer-update.nsh']) {
+  const script = read(file);
+  assert.ok(
+    script.includes(`add rule name="${LAN_FIREWALL_RULE_NAME}"`) &&
+      script.includes(`localport=${LAN_FIREWALL_LOCAL_PORTS} profile=private remoteip=localsubnet`),
+    `${file} adds the LAN rule with the runtime ports and scope`,
+  );
+  assert.match(
+    script,
+    new RegExp(
+      `!macro customUnInstall[\\s\\S]*delete rule name="${LAN_FIREWALL_RULE_NAME}"[\\s\\S]*!macroend`,
+    ),
+    `${file} uninstall removes the LAN rule by name`,
+  );
+}
 const nsis = read('build/installer.nsh');
 assert.ok(nsis.includes(`name="${FIREWALL_RULE_NAME}"`));
 assert.ok(
