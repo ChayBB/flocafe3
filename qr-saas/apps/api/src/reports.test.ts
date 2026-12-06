@@ -123,6 +123,9 @@ test.skipIf(!databaseUrl || !redisUrl)(
       if (allReply.status !== 200) throw Error(JSON.stringify(allReply));
       const all = allReply.body;
       expect(all.current.net).toBe(1800);
+      expect(all.coverage).toEqual({ expected: 4, current: 3, previous: 0 });
+      expect(all.current.refund_count).toBeNull();
+      expect(all.branches[0].snapshot).toBeNull();
       expect(all.current.bills).toBe(30);
       expect(all.current.aov).toBe(60);
       expect(all.current.food_cost).toBe(540);
@@ -164,6 +167,23 @@ test.skipIf(!databaseUrl || !redisUrl)(
       expect(withTarget.target.achieved).toBe(300 + (monthNet.includes(today) ? 1000 : 0) + (monthNet.includes(day(-1)) ? 500 : 0) + (monthNet.includes(day(-8)) ? 800 : 0));
       expect((await target(owner, north.branch_id, null)).status).toBe(200);
       expect((await call(query(monthStart, today, north.branch_id), { session: owner })).body.target.target).toBeNull();
+
+      const generated = new Date(Date.now() - 60_000).toISOString();
+      const upgraded = { ...report(today, -12.5), generated_at: generated, currency_digits: 2, business_day_start: '05:00',
+        snapshot: { at: generated, occupied_tables: 2, open_orders: 3, unpaid_bills: 1, unpaid_balance: 50.50 } };
+      expect((await publish(northPos, [upgraded])).body.accepted).toBe(1);
+      const older = { ...report(today, 900), generated_at: new Date(Date.now() - 120_000).toISOString() };
+      expect((await publish(northPos, [upgraded, older])).body.accepted).toBe(2);
+      const net = (await call(query(day(-3), today, north.branch_id), { session: owner })).body;
+      expect(net.current.net).toBe(487.5);
+      expect(net.daily.map((row: any) => row.net)).toEqual([null, null, 500, -12.5]);
+      expect(net.branches[0].snapshot).toMatchObject({ unpaid_bills: 1, unpaid_balance: 50.5 });
+      expect((await call('/api/v1/portal/owner/shop', { session: owner })).body.shop.branches[0].report_clock)
+        .toEqual({ timezone: 'Asia/Bangkok', day_start: '05:00' });
+      expect((await call(query('2026-02-30', '2026-03-02'), { session: owner })).body.code).toBe('range_invalid');
+      expect((await publish(centralPos, [{ ...report(today, 300), currency: 'JPY', currency_digits: 0 }])).body.accepted).toBe(1);
+      expect((await call(query(today, today), { session: owner })).body.code).toBe('mixed_currencies');
+      expect((await call(query(today, today, central.branch_id ?? central.id), { session: owner })).body.currency).toBe('JPY');
 
       const actions = (await call('/api/v1/portal/admin/audit', { session: admin })).body.entries.map((e: any) => e.action);
       expect(actions).toContain('sales_target_set');

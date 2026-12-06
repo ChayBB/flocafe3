@@ -64,6 +64,7 @@ const {
 const { getJWTSecret } = require('../main/routes/auth');
 const { verifyPin, verifyPinAsync, withTxn } = require('../main/db');
 const { createRefund } = require('../main/services/refund');
+const eventOutbox = require('../main/services/qr-cloud/event-outbox');
 
 function makeToken(id: string, role: string, email: string) {
   const token = jwt.sign({ userId: id, email, role }, getJWTSecret(), { expiresIn: '1h' });
@@ -452,6 +453,7 @@ async function run() {
       override_pin: managerPin,
     };
 
+    eventOutbox.startPortalEventOutbox();
     const firstRes = await request(app)
       .post('/api/refunds')
       .set({ ...ownerAuth, 'Idempotency-Key': idempotencyKey })
@@ -472,6 +474,25 @@ async function run() {
       replayRes.body.refund.id,
       firstRes.body.refund.id,
       'Replay returns exact same refund ID',
+    );
+    const uploaded: { type: string; event_id: string; bill_ref?: string }[] = [];
+    eventOutbox.__setPortalEventSenderForTests(async (batch: { events: typeof uploaded }) => {
+      uploaded.push(...batch.events);
+      return {
+        ok: true,
+        results: batch.events.map(({ event_id }) => ({ event_id, result: 'accepted' })),
+      };
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await eventOutbox.flushPortalEvents();
+    eventOutbox.__resetPortalEventOutboxForTests();
+    eventOutbox.__setPortalEventSenderForTests(null);
+    const refunds = uploaded.filter(({ type }) => type === 'bill.refunded');
+    assertEqualOrThrow(refunds.length, 1, 'Refund replay does not publish a second event');
+    assertEqualOrThrow(
+      refunds[0].bill_ref,
+      String(fixtureIdem.billId),
+      'Refund event carries its committed bill reference',
     );
   }
 

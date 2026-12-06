@@ -8,7 +8,7 @@ const databaseUrl = process.env.QR_NOTIFICATION_TEST_DATABASE_URL;
 const TABLES = [
   'tenants', 'branches', 'menu_items', 'dining_tables', 'table_sessions', 'orders', 'order_items',
   'payments', 'idempotency_records', 'outbox_events', 'connector_deliveries', 'connector_installations',
-  'connector_pairing_codes', 'menu_change_requests', 'recommendation_events', 'branch_modules',
+  'connector_pairing_codes', 'branch_live_snapshots', 'menu_change_requests', 'recommendation_events', 'branch_modules',
   'branch_daily_reports', 'branch_sales_targets', 'branding_images', 'branding_uploads', 'menu_images',
   'portal_users', 'portal_audit',
 ] as const;
@@ -21,6 +21,8 @@ async function seedShop(sql: postgres.Sql, name: string) {
   const b = branch.id as string;
   const [item] = await sql`INSERT INTO menu_items(tenant_id, branch_id, name, price_satang) VALUES (${t}, ${b}, 'Rice', 1500) RETURNING id`;
   const [install] = await sql`INSERT INTO connector_installations(tenant_id, branch_id, label, token_hash, scopes) VALUES (${t}, ${b}, 'POS', ${randomUUID()}, ${sql.array(['orders.read'])}) RETURNING id`;
+  await sql`INSERT INTO branch_live_snapshots(tenant_id, branch_id, installation_id, captured_at, snapshot)
+    VALUES (${t}, ${b}, ${install.id}, now(), '{}')`;
   const [table] = await sql`INSERT INTO dining_tables(tenant_id, branch_id, name, pos_installation_id) VALUES (${t}, ${b}, '1', ${install.id}) RETURNING id`;
   const [session] = await sql`INSERT INTO table_sessions(tenant_id, branch_id, table_id, token_hash, expires_at) VALUES (${t}, ${b}, ${table.id}, ${randomUUID()}, now() + interval '1 hour') RETURNING id`;
   const [order] = await sql`INSERT INTO orders(tenant_id, branch_id, table_session_id, total_satang) VALUES (${t}, ${b}, ${session.id}, 1500) RETURNING id`;

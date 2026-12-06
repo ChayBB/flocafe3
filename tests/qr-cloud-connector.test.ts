@@ -1391,6 +1391,7 @@ async function main() {
 
   connector.__setFetchEventsForTests(null);
   inbox.closeInbox();
+  require('../main/services/qr-cloud/event-outbox').closePortalEventOutbox();
   closeDatabase();
   fs.rmSync(tempRoot, { recursive: true, force: true });
 

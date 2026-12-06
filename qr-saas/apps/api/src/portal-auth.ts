@@ -1,5 +1,6 @@
-import type { Sql } from 'postgres';
+import type { Sql, TransactionSql } from 'postgres';
 import { sha256, token } from '../../../packages/shared/src/index';
+import type { PortalRole } from './permissions';
 
 export const SESSION_COOKIE = 'flo_portal';
 export const SESSION_HOURS = 12;
@@ -12,7 +13,7 @@ export interface PortalUser {
   id: string;
   email: string;
   display_name: string;
-  role: 'admin' | 'owner';
+  role: PortalRole;
   tenant_id: string | null;
 }
 
@@ -66,14 +67,14 @@ export async function endSession(sql: Sql, request: Request) {
 }
 
 /** A one-time link to set (or reset) the password; earlier unused links for the user stop working. */
-export async function createInvite(sql: Sql, userId: string, publicOrigin: string, role: 'admin' | 'owner') {
+export async function createInvite(sql: Sql, userId: string, publicOrigin: string, role: PortalRole) {
   const secret = token();
   await sql.begin(async (tx) => {
     await tx`DELETE FROM portal_invites WHERE user_id = ${userId} AND used_at IS NULL`;
     await tx`INSERT INTO portal_invites(token_hash, user_id, expires_at)
       VALUES (${sha256(secret)}, ${userId}, now() + make_interval(days => ${INVITE_DAYS}))`;
   });
-  const page = role === 'owner' ? '/customer/login' : '/admin/login';
+  const page = role === 'owner' || role === 'manager' ? '/customer/login' : '/admin/login';
   return `${publicOrigin.replace(/\/+$/, '')}${page}#invite=${secret}`;
 }
 
@@ -97,7 +98,7 @@ export async function acceptInvite(sql: Sql, secret: string, password: string): 
 }
 
 export async function audit(
-  sql: Sql,
+  sql: Sql | TransactionSql,
   entry: { userId: string | null; action: string; tenantId?: string | null; branchId?: string | null; detail?: Record<string, unknown> },
 ) {
   await sql`INSERT INTO portal_audit(user_id, action, tenant_id, branch_id, detail)

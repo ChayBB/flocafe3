@@ -1,9 +1,16 @@
 import postgres from 'postgres';
 import Redis from 'ioredis';
+import { monitorSettingsLoader, redisStateStore } from '../../api/src/heartbeat';
+import { startIncidentEvaluator, startMonitoringRetention } from '../../api/src/incidents';
 const sql=postgres(process.env.DATABASE_URL!,{max:4});
 const redis=new Redis(process.env.REDIS_URL!);
 const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms));
 console.log('Outbox worker started');
+if(process.env.PORTAL_V1_INCIDENTS==='on'){
+ startIncidentEvaluator({sql,store:redisStateStore(redis),settings:monitorSettingsLoader(sql)});
+ console.log('Incident evaluator started');
+}
+if(process.env.PORTAL_V1_MONITOR==='on'||process.env.PORTAL_V1_INCIDENTS==='on') startMonitoringRetention(sql);
 while(true){
  try{
   const batch=await sql.begin(async tx=>{

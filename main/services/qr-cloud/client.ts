@@ -362,6 +362,28 @@ export function publishOwnerReports(
   return requestConnectorJson(options, '/api/v1/connectors/reports', JSON.stringify({ reports }));
 }
 
+export function publishBusinessLive(
+  options: FetchEventsOptions,
+  snapshot: unknown,
+): Promise<unknown> {
+  return requestConnectorJson(
+    options,
+    '/api/v1/connectors/business-live',
+    JSON.stringify(snapshot),
+  );
+}
+
+export function postConnectorHeartbeat(
+  options: FetchEventsOptions,
+  heartbeat: unknown,
+): Promise<unknown> {
+  return requestConnectorJson(options, '/api/v1/connectors/heartbeat', JSON.stringify(heartbeat));
+}
+
+export function postConnectorEvents(options: FetchEventsOptions, batch: unknown): Promise<unknown> {
+  return requestConnectorJson(options, '/api/v1/connectors/events', JSON.stringify(batch));
+}
+
 export function readConnectorCapabilities(options: FetchEventsOptions): Promise<unknown> {
   return requestConnectorJson(options, '/api/v1/connectors/capabilities');
 }

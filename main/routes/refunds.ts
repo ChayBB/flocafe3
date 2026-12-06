@@ -13,6 +13,7 @@ import {
 } from '../services/refund';
 import { getCurrencyFractionDigits, getCurrencyMinorUnitFactor } from '../countries';
 import { cloudSync } from '../services/cloud-sync';
+import { emitPortalEvent } from '../services/qr-cloud/event-outbox';
 import { notifyKdsUpdate } from '../services/kds';
 import { isOperationReference, serializeOperationFailure } from '../lib/operation-failure';
 
@@ -373,6 +374,7 @@ router.post('/', requirePermission('refunds.initiate'), async (req: Request, res
       preVerifiedApprover,
     };
 
+    let didRefund = false;
     let changedOrderEvent: { orderId: string; eventType: string } | null = null;
     const result = withTxn(() => {
       const wasReplay = Boolean(checkIdempotencyReplay());
@@ -384,6 +386,7 @@ router.post('/', requirePermission('refunds.initiate'), async (req: Request, res
         beforeOrderStatus = beforeRow?.status ?? null;
       }
       const refundResult = createRefund(db, refundRequest);
+      didRefund = !wasReplay;
       if (!wasReplay && orderItemId !== null && refundResult.bill?.order_id != null) {
         const orderId = String(refundResult.bill.order_id);
         const afterRow = db.prepare('SELECT status FROM orders WHERE id = ?').get(orderId) as
@@ -401,6 +404,12 @@ router.post('/', requirePermission('refunds.initiate'), async (req: Request, res
     });
     clearPinRateLimit(rateLimitKey);
     operationCommitted = true;
+    if (didRefund)
+      emitPortalEvent('bill.refunded', {
+        bill_ref: billId,
+        order_ref: result.bill?.order_id,
+        metadata: { scope: orderItemId === null ? 'bill' : 'item' },
+      });
     if (changedOrderEvent) {
       const { orderId, eventType } = changedOrderEvent as { orderId: string; eventType: string };
       try {

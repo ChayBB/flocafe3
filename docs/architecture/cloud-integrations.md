@@ -785,6 +785,33 @@ without names, phone numbers, or user IDs. The delivery loop sends today and yes
 previous 62 days, a week every 30 seconds. The Cloud keeps the latest copy of each day per branch, and
 an older Cloud that returns 404 is retried hourly.
 
+**Heartbeat.** While the connector runs, `main/services/qr-cloud/heartbeat.ts` posts device health to
+`POST /api/v1/connectors/heartbeat` on its own timer: 5 seconds after start, then at the interval the
+Cloud returns (30 seconds by default, clamped to 15–300 seconds). Failures back off with jitter, a 404
+waits an hour, and nothing in the order, KOT, KDS, or payment paths waits on it. The payload carries
+the app version, OS, host name, uptime, CPU share since the previous beat (none on the first), RAM,
+and free space on the data volume. `business_open` is true with an open cash session or an active
+order from the last 12 hours, false when the shop used cash sessions in the last 30 days and has none
+open, and otherwise null. Services report `ok`, `warning`, `error`, `unknown`, or `off`: the local
+API and KDS server running flags, a `SELECT 1` on the database, the connector state, QR ordering, the
+last successful owner report (warning after 15 minutes), and the last print outcome per kind
+(`print-health.ts`). A print success means the job was sent, never that it printed. The `sync`
+block adds the event outbox backlog (`outbox_pending`, `outbox_oldest_s`) once the outbox is open.
+
+**Control Center events.** `main/services/qr-cloud/event-outbox.ts` keeps operational events in its
+own SQLite file, `portal-outbox.db`, beside the inbox. Enqueue is synchronous inside a try/catch and
+accepts events only while the connector runs; at 5,000 rows the oldest info events go first, then the
+oldest of the rest, and the count is reported once as `sync.outbox_dropped`. Batches of 100 go to
+`POST /api/v1/connectors/events` every 10 seconds (1 second while draining); failures back off with
+jitter and a 404 waits an hour. A row leaves the outbox only when the Cloud answers `accepted`,
+`duplicate`, or `rejected` for its event id. `portal-events.ts` observes `cloudSync.recordOrderChanged`
+and `cloudSync.captureOperationFailure` before their Cloud Sync settings checks: order created,
+cancelled, item voided, completed, refunded (`bill.refunded`), and kitchen started, ready, and served;
+unexpected payment, order, and other operation failures. The connector adds `sync.failed`,
+`sync.recovered`, `qr.order_failed`, `qr.order_acked`, and `pos.started`; print outcomes add
+`printer.job_failed`, and `printer.job_sent` only when a success ends a failure streak. Events carry
+the POS order id as `order_ref` and allowlisted scalar facts, never customer data.
+
 **Store branding.** `syncStoreBranding()` in `main/services/qr-cloud/branding.ts` pushes the
 Settings `store_logo` and `store_cover` to `POST /api/v1/connectors/branding` (`catalog.write`),
 naming each image by its SHA-256 and extension. Saving either image through

@@ -47,6 +47,7 @@ import {
 import { renderMerchantReceiptViaDocument } from './document-merchant';
 import { correlationId, type FloErrorCode } from '../errors';
 import { cloudSync } from '../services/cloud-sync';
+import { notePrintOutcome } from '../services/qr-cloud/print-health';
 import { capturePostHogPrintFailure, capturePostHogPrintRecovered } from '../services/posthog';
 import { printLabel } from '../print/print-labels.generated';
 import { findDbProfile, findDbProfileById } from './capability-db';
@@ -1379,11 +1380,10 @@ export async function printReceipt(
         warnings,
       };
     }
-    const pulseSetting = getSettingValue('cash_drawer_pulse_enabled');
+    // With the global setting, the drawer opens when the payment is taken, not on receipt print.
     const shouldPulse =
-      pulseSetting === null
-        ? printer.cash_drawer_pulse_enabled === 1
-        : pulseSetting === 'true' && shouldPulseForPayment(bill);
+      getSettingValue('cash_drawer_pulse_enabled') === null &&
+      printer.cash_drawer_pulse_enabled === 1;
     const withQr = await insertBillPaymentQr(
       data,
       billAmountDue(bill),
@@ -1423,8 +1423,9 @@ export function billAmountDue(bill: any): number {
   return Number.isFinite(due) ? Math.max(0, Number(due.toFixed(2))) : 0;
 }
 
-/** Determine whether paid bill contains a payment method configured to open cash drawer. */
-function shouldPulseForPayment(bill: any): boolean {
+/** Whether any received payment line uses a method configured to open the cash drawer. */
+export function paymentsOpenCashDrawer(payments: unknown): boolean {
+  if (getSettingValue('cash_drawer_pulse_enabled') !== 'true') return false;
   const configured = getSettingValue('cash_drawer_pulse_methods');
   let methods: string[] = ['cash', 'card'];
   try {
@@ -1437,13 +1438,8 @@ function shouldPulseForPayment(bill: any): boolean {
   } catch {
     /* Keep the safe cash/card defaults. */
   }
-  if (!bill?.payment_details) return false;
+  if (!Array.isArray(payments)) return false;
   try {
-    const payments =
-      typeof bill.payment_details === 'string'
-        ? JSON.parse(bill.payment_details)
-        : bill.payment_details;
-    if (!Array.isArray(payments)) return false;
     const db = getDatabase();
     return payments.some((payment: any) => {
       if (!payment || Number(payment.amount || 0) <= 0) return false;
@@ -1459,6 +1455,19 @@ function shouldPulseForPayment(bill: any): boolean {
   } catch {
     return false;
   }
+}
+
+/** Sends the drawer pulse for a just-taken payment to the bill printer, else the default printer. */
+export async function pulseCashDrawerForPayments(
+  payments: unknown,
+  targetPrinter?: any,
+): Promise<DispatchResult | null> {
+  if (!paymentsOpenCashDrawer(payments)) return null;
+  const printer = targetPrinter || getPrinterConfig();
+  if (!printer) return { ok: false, detail: 'No printer configured' };
+  const result = await sendToPrinter(printer, appendCashDrawerPulse(Buffer.alloc(0)));
+  if (!result.ok) console.error('[Printer] Cash drawer pulse failed:', result.detail);
+  return result;
 }
 
 export async function printKOT(
@@ -2347,6 +2356,7 @@ function reportPrintFailure(
   }
 
   const failureClass = result.failureClass || classifyPrintFailure(result.detail);
+  notePrintOutcome(kind, false, failureClass);
   const pointStage = failureClass === 'timeout' ? 'timeout' : 'queue';
   const diagnostics = printFailureFacts({
     detail: result.detail,
@@ -2408,7 +2418,10 @@ export async function printReceiptDetailed(
           warnings: dispatch.warnings,
         };
     if (!result.ok) reportPrintFailure('receipt', result);
-    else capturePostHogPrintRecovered({ kind: 'receipt', ...result });
+    else {
+      notePrintOutcome('receipt', true);
+      capturePostHogPrintRecovered({ kind: 'receipt', ...result });
+    }
     return result;
   } catch (error) {
     const detail = (error as Error).message;
@@ -2454,7 +2467,10 @@ export async function printKOTDetailed(...args: Parameters<typeof printKOT>): Pr
           warnings: dispatch.warnings,
         };
     if (!result.ok) reportPrintFailure('kot', result, args[4]);
-    else capturePostHogPrintRecovered({ kind: 'kot', ...result });
+    else {
+      notePrintOutcome('kot', true);
+      capturePostHogPrintRecovered({ kind: 'kot', ...result });
+    }
     return result;
   } catch (error) {
     const detail = (error as Error).message;

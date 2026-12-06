@@ -19,8 +19,11 @@ import { AddonGroups, AddonSelection, resolveCatalogAddons, type AddonGroup } fr
 import { enterTenant, inTenant } from './tenant-scope';
 import { attemptLimiter, createPairingCode, redeemPairingCode } from './pairing';
 import { portal } from './portal';
+import { connectorHeartbeat, monitorSettingsLoader, postgresDevice, postgresHistory, redisStateStore, type HistoryRow } from './heartbeat';
+import { connectorEvents, postgresEventSink, recordCloudEvent } from './events';
 import { connectorMenuChanges } from './menu-changes';
 import { connectorReports } from './reports';
+import { connectorLiveSnapshots } from './business-live';
 import { moduleEnabled } from './modules';
 const sql=postgres(process.env.DATABASE_URL!,{max:12});
 const redis=new Redis(process.env.REDIS_URL!);
@@ -34,6 +37,15 @@ const billRequestAttempts=attemptLimiter(20,10*60_000);
 const connectorScope = {
  tenantId: process.env.CONNECTOR_TENANT_ID ?? '',
  branchId: process.env.CONNECTOR_BRANCH_ID ?? '',
+};
+const monitorEnabled=process.env.PORTAL_V1_MONITOR==='on';
+const stateStore=redisStateStore(redis);
+const monitorSettings=monitorSettingsLoader(sql);
+const writeHistory=postgresHistory(sql);
+const recordStatusChange=async(row:HistoryRow)=>{
+ await writeHistory(row);
+ await recordCloudEvent(sql,{tenantId:row.tenantId,branchId:row.branchId,installationId:row.installationId,type:'pos.status_changed',
+  severity:row.health==='error'?'error':row.health==='warning'?'warning':'info',message:`${row.status}/${row.health}`,metadata:{status:row.status,health:row.health,reason:row.reason}});
 };
 const authorizeConnector=connectorAuthorizer(sql, connectorSecret ? {...connectorScope,token:connectorSecret} : undefined);
 
@@ -50,9 +62,21 @@ async function createTableSession(scope: typeof tableSessionScope.static) {
 }
 
 const app=new Elysia({ websocket: connectorWebSocketOptions })
-.use(portal({ sql, publicOrigin: process.env.PORTAL_PUBLIC_ORIGIN ?? 'https://order.aiwittaya.com' }))
+.use(portal({ sql, publicOrigin: process.env.PORTAL_PUBLIC_ORIGIN ?? 'https://order.aiwittaya.com', monitor: monitorEnabled ? { store: stateStore, settings: monitorSettings } : undefined }))
+.use(monitorEnabled ? connectorHeartbeat({
+  authorize: (request) => authorizeConnector(request, 'orders.read'),
+  store: stateStore,
+  settings: monitorSettings,
+  recordHistory: recordStatusChange,
+  recordDevice: postgresDevice(sql),
+}) : new Elysia())
+.use(monitorEnabled ? connectorEvents({
+  authorize: (request) => authorizeConnector(request, 'orders.read'),
+  sink: postgresEventSink(sql),
+}) : new Elysia())
 .use(connectorMenuChanges({ sql, authorize: (request) => authorizeConnector(request, 'catalog.write') }))
 .use(connectorReports({ sql, authorize: (request) => authorizeConnector(request, 'catalog.write') }))
+.use(monitorEnabled ? connectorLiveSnapshots(sql, (request) => authorizeConnector(request, 'catalog.write')) : new Elysia())
 .use(posTableQr({ sql, authorize: (request) => authorizeConnector(request, 'tables.write'), publicOrigin: process.env.QR_ORDERING_PUBLIC_ORIGIN }))
 .use(menuImages({ store: postgresMenuImageStore(sql), authorize: (request) => authorizeConnector(request, 'catalog.write') }))
 .use(storeBranding({ store: postgresBrandingStore(sql), authorize: (request) => authorizeConnector(request, 'catalog.write') }))
@@ -140,6 +164,10 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
  if(!pairAttempts.allow(client))return err(429,'too many pairing attempts');
  const paired=await redeemPairingCode(sql,body.code);
  if(!paired)return err(404,'pairing code not found or expired');
+ if(monitorEnabled){
+  const [installation]=await sql`SELECT tenant_id,branch_id FROM connector_installations WHERE id=${paired.installation_id}`;
+  if(installation)await recordCloudEvent(sql,{tenantId:installation.tenant_id,branchId:installation.branch_id,installationId:paired.installation_id,type:'security.pairing_used',severity:'info'});
+ }
  return Response.json(paired,{headers:{'Cache-Control':'no-store'}});
 },{body:t.Object({code:t.String({minLength:1,maxLength:32})})})
 .post('/api/v1/admin/tables',async({request,body})=>{

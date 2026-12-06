@@ -19,9 +19,11 @@ import {
 import { readConfig, readConnectorSetting, type QrCloudConfig } from './config';
 import { openInbox } from './inbox';
 import { acceptCloudOrder, CloudOrderError } from './order-acceptance';
+import { emitPortalEvent } from './event-outbox';
 import { readApprovedCa } from './tls';
 import { syncOwnerMenuChanges } from './owner-menu';
 import { syncOwnerReports } from './owner-report';
+import { syncBusinessLive } from './business-live';
 import { syncStoreBranding } from './branding';
 import { syncCloudBestsellers } from './bestsellers';
 import { pullCloudRecommendationEvents, syncCloudSmartMenu } from './smart-menu';
@@ -80,6 +82,10 @@ export async function processCloudOrderDelivery(config: QrCloudConfig, signal: A
           error instanceof CloudOrderError || error instanceof QrCloudClientError
             ? error.code
             : 'pos_retry_required';
+        emitPortalEvent('qr.order_failed', {
+          correlation_id: job.event_id,
+          metadata: { reason_code: code },
+        });
         const retry =
           job.attempts + 1 < config.retryMax &&
           (!(error instanceof CloudOrderError) || error.code === 'pos_retry_required');
@@ -129,6 +135,10 @@ export async function processCloudOrderDelivery(config: QrCloudConfig, signal: A
       db.prepare(
         "UPDATE order_ack_jobs SET acknowledged_at = datetime('now'), last_error = NULL WHERE event_id = ?",
       ).run(receipt.event_id);
+      emitPortalEvent('qr.order_acked', {
+        order_ref: receipt.pos_order_number,
+        correlation_id: receipt.event_id,
+      });
     } catch (error) {
       if (signal.aborted) return;
       const code = error instanceof QrCloudClientError ? error.code : 'ack_failed';
@@ -143,6 +153,7 @@ export async function processCloudOrderDelivery(config: QrCloudConfig, signal: A
   await syncTableStates(config, signal).catch(() => undefined);
   await syncOwnerMenuChanges(config, signal).catch(() => undefined);
   await syncOwnerReports(config, signal).catch(() => undefined);
+  setImmediate(() => void syncBusinessLive(config, signal));
   await syncStoreBranding(config, signal).catch(() => undefined);
   await syncCloudBestsellers(config, signal).catch(() => undefined);
   await syncCloudSmartMenu(config, signal).catch(() => undefined);

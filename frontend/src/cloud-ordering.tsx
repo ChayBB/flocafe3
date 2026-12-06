@@ -590,6 +590,13 @@ function Ordering({
           ))
     );
   }, 0);
+  const sentTotal = sent
+    .flatMap((order) =>
+      order.status === 'cancelled' || order.status === 'rejected' ? [] : order.items,
+    )
+    .filter((item) => item.status !== 'cancelled' && Number.isSafeInteger(item.total_satang))
+    .reduce((sum, item) => sum + (item.total_satang as number), 0);
+  const hasSent = sent.some((order) => order.items.length > 0);
   const lineInfo = (line: Line) => {
     const item = presentation.itemById.get(line.menu_item_id);
     const product =
@@ -1259,12 +1266,22 @@ function Ordering({
                 )}
 
                 <div className="sticky bottom-0 z-10 -mx-3 mt-4 bg-background px-3 pb-3">
-                  <div className="flex items-center justify-between border-t border-border pt-3">
-                    <span className="text-sm text-muted-foreground">{t('draftTotal')}</span>
-                    <span className="text-lg font-bold">
-                      <Ltr>{Number.isFinite(total) ? money.format(total / 100) : '-'}</Ltr>
-                    </span>
-                  </div>
+                  {hasSent && (
+                    <div className="flex items-center justify-between border-t border-border pt-3">
+                      <span className="text-sm text-muted-foreground">{t('sentTotal')}</span>
+                      <span className="text-lg font-bold" data-testid="cloud-sent-total">
+                        <Ltr>{money.format(sentTotal / 100)}</Ltr>
+                      </span>
+                    </div>
+                  )}
+                  {(lines.length > 0 || !hasSent) && (
+                    <div className="flex items-center justify-between border-t border-border pt-3">
+                      <span className="text-sm text-muted-foreground">{t('draftTotal')}</span>
+                      <span className="text-lg font-bold">
+                        <Ltr>{Number.isFinite(total) ? money.format(total / 100) : '-'}</Ltr>
+                      </span>
+                    </div>
+                  )}
                   {hasWeighed && (
                     <p className="mt-1 text-end text-xs text-muted-foreground">
                       ยังไม่รวมเมนูตามน้ำหนัก ร้านจะแจ้งราคาหลังชั่ง

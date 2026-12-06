@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import {
   dayBoundsInTimezone,
   getDatabase,
@@ -7,7 +8,7 @@ import {
 import { businessDateForInstant } from '../../../shared/business-date';
 import { buildDailySalesExportDataset, resolveExportTimezone } from '../daily-sales-export';
 import { getTenantCurrency } from '../refund';
-import { getCurrencyMinorUnitFactor } from '../../countries';
+import { getCurrencyFractionDigits, getCurrencyMinorUnitFactor } from '../../countries';
 import { readConnectorSetting, type QrCloudConfig } from './config';
 import { publishOwnerReports, QrCloudClientError } from './client';
 import { catalogImageOf } from './catalog';
@@ -29,8 +30,6 @@ const BACKFILL_DAYS = 62;
 const BATCH_DAYS = 7;
 const TOP_ITEMS = 30;
 
-const money = (value: number | null | undefined) => Math.round(Number(value || 0) * 100) / 100;
-
 /** Aggregates one business day for the owner dashboard. No customer or staff identities leave the POS. */
 export function buildOwnerDailyReport(businessDate: string, nowInstant: Date = new Date()) {
   const db = getDatabase();
@@ -41,6 +40,12 @@ export function buildOwnerDailyReport(businessDate: string, nowInstant: Date = n
   const summary = dataset.summary;
   const currency = getTenantCurrency(db);
   const minorFactor = getCurrencyMinorUnitFactor(currency);
+  const digits = getCurrencyFractionDigits(currency);
+  const money = (value: number | null | undefined) =>
+    new Decimal(value ?? 0).toDecimalPlaces(digits, Decimal.ROUND_HALF_UP).toNumber();
+  const capturedAt = nowInstant.toISOString();
+  const isCurrent =
+    businessDate === businessDateForInstant({ instant: nowInstant, timezone, startTime: dayStart });
   const localHour = localHourReader(timezone);
   const hours = billSalesByLocalHour(db, start, end, localHour, minorFactor);
 
@@ -150,17 +155,57 @@ export function buildOwnerDailyReport(businessDate: string, nowInstant: Date = n
     else laborCost += worked * shift.hourly_rate;
   }
 
+  const refundCount = (
+    db
+      .prepare('SELECT count(*) AS n FROM refunds WHERE created_at >= ? AND created_at < ?')
+      .get(start, end) as { n: number }
+  ).n;
+  const cancellations = db
+    .prepare(`
+    SELECT count(DISTINCT o.id) AS orders, count(b.id) AS retained_bills
+    FROM orders o LEFT JOIN bills b ON b.order_id = o.id
+    WHERE o.status = 'cancelled' AND o.cancelled_at >= ? AND o.cancelled_at < ?`)
+    .get(start, end) as { orders: number; retained_bills: number };
+  const snapshot = isCurrent
+    ? (db
+        .prepare(`
+    SELECT
+      (SELECT count(*) FROM tables WHERE is_active = 1 AND status = 'occupied') AS occupied_tables,
+      (SELECT count(*) FROM orders WHERE status IN ('pending', 'preparing', 'ready', 'served')) AS open_orders,
+      count(*) AS unpaid_bills, coalesce(sum(b.balance), 0) AS unpaid_balance
+    FROM bills b JOIN orders o ON o.id = b.order_id
+    WHERE o.status NOT IN ('cancelled', 'refunded')
+      AND b.payment_status IN ('unpaid', 'partial', 'partially_paid') AND b.balance > 0`)
+        .get() as {
+        occupied_tables: number;
+        open_orders: number;
+        unpaid_bills: number;
+        unpaid_balance: number;
+      })
+    : null;
+
   const expenses = expenseTotalsByCategory(db, businessDate, businessDate);
 
   return {
     v: OWNER_REPORT_VERSION,
     business_date: businessDate,
     currency,
+    currency_digits: digits,
     timezone,
+    business_day_start: dayStart,
+    generated_at: capturedAt,
+    ...(snapshot
+      ? {
+          snapshot: { ...snapshot, unpaid_balance: money(snapshot.unpaid_balance), at: capturedAt },
+        }
+      : {}),
     sales: {
       net: money(summary.net_collected),
       gross: money(summary.gross_collected),
       refunds: money(summary.refunds_issued),
+      refund_count: refundCount,
+      cancelled_orders_by_date: cancellations.orders,
+      cancelled_bills: cancellations.retained_bills,
       discounts: money(summary.discount_total),
       tax: money(summary.tax_total),
       orders: summary.order_count,
@@ -215,10 +260,14 @@ export type OwnerDailyReport = ReturnType<typeof buildOwnerDailyReport>;
 
 let nextSyncAt = 0;
 let backfill: string[] | null = null;
+let lastSuccessAt: string | null = null;
+
+export const lastOwnerReportSuccessAt = () => lastSuccessAt;
 
 export function __resetOwnerReportScheduleForTests(): void {
   nextSyncAt = 0;
   backfill = null;
+  lastSuccessAt = null;
 }
 
 function previousDates(today: string, count: number) {
@@ -249,11 +298,13 @@ export async function syncOwnerReports(
     (backfill.length > batch.length ? BACKFILL_INTERVAL_MS : SYNC_INTERVAL_MS);
   const reports = dates.map((date) => buildOwnerDailyReport(date, nowInstant));
   try {
-    await publishOwnerReports(
+    const reply = (await publishOwnerReports(
       { config, token: readConnectorSetting(), caPem: readApprovedCa()?.pem, signal },
       reports,
-    );
+    )) as { accepted?: unknown; rejected?: unknown } | null;
+    if (reply?.accepted !== reports.length || reply.rejected !== 0) return;
     backfill = backfill.slice(batch.length);
+    lastSuccessAt = new Date().toISOString();
   } catch (error) {
     if (error instanceof QrCloudClientError && error.detail === 'HTTP 404')
       nextSyncAt = nowInstant.getTime() + UNSUPPORTED_RETRY_MS;
