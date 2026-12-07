@@ -112,11 +112,19 @@ import {
   currentGuestTableSession,
   findGuestDevice,
   gateGuestOrder,
+  guestTableAccess,
   openGuestTableSession,
   requestGuestUnlock,
   releaseGuestOrderQuota,
 } from './lib/guest-table-session';
 import { startQrRelay, stopQrRelay } from './services/qr-relay';
+import { checkGuestOrderAccess, storeOrderAccess } from './services/guest-order-access';
+import { reportOrderAccessDenied } from './services/order-access-events';
+import {
+  ORDER_ACCESS_CODES,
+  orderAccessHttpStatus,
+  type OrderAccessCode,
+} from '../shared/order-access-rules';
 import {
   STORE_IMAGE_KEYS,
   decodeStoreImage,
@@ -302,6 +310,22 @@ function guestOrderingClosed(res: Response) {
   return res
     .status(403)
     .json({ code: 'guest_ordering_disabled', error: 'Ordering by QR code is turned off' });
+}
+
+const TABLE_SESSION_CODES = new Set<OrderAccessCode>([
+  'TABLE_NOT_OPEN',
+  'TABLE_SESSION_EXPIRED',
+  'INVALID_TABLE_SESSION',
+  'ORDERING_TOKEN_EXPIRED',
+  'TABLE_ACCESS_NOT_AUTHORIZED',
+]);
+
+/** A refused guest order: table-session codes keep the 410 the page already treats as an ended QR. */
+function guestOrderRefused(res: Response, tableId: string, code: OrderAccessCode) {
+  reportOrderAccessDenied({ channel: 'local_qr', code, tableId });
+  return res
+    .status(TABLE_SESSION_CODES.has(code) ? 410 : orderAccessHttpStatus(code))
+    .json({ code, error: 'The store is not taking this order' });
 }
 
 /** The table exists but this QR's session has ended, so the guest needs a new code from staff. */
@@ -1022,7 +1046,12 @@ export function startServerApp(): Promise<void> {
       const row = guestTableRow(req.query.table_id);
       if (!row) return res.status(404).json({ error: 'Table not found' });
       if (!findGuestDevice(db, row.id, req.query.d)) return guestQrExpired(res);
-      res.json({ order: guestTableOrder(db, row.id), as_of: new Date().toISOString() });
+      const access = storeOrderAccess();
+      res.json({
+        order: guestTableOrder(db, row.id),
+        as_of: new Date().toISOString(),
+        order_access: { state: access.state, code: access.code },
+      });
     });
 
     // Suggestion events from a guest phone; staff-only fields such as the order are never taken from it.
@@ -1146,7 +1175,12 @@ export function startServerApp(): Promise<void> {
           const row = guestTableRow(req.body?.table_id);
           if (!row) return res.status(404).json({ error: 'Table not found' });
           const found = findGuestDevice(db, row.id, req.body?.device_token);
-          if (!found) return guestQrExpired(res);
+          if (!found) {
+            const refused = checkGuestOrderAccess({
+              table: guestTableAccess(db, row.id, req.body?.device_token),
+            });
+            return guestOrderRefused(res, row.id, refused.ok ? 'INVALID_TABLE_SESSION' : refused.code);
+          }
 
           const sanitized = sanitizeGuestOrderItems(db, req.body?.items);
           if (!sanitized.ok) return res.status(400).json({ error: sanitized.error });
@@ -1163,7 +1197,7 @@ export function startServerApp(): Promise<void> {
           const items = sanitized.items;
           const quantity = items.reduce((sum, item) => sum + item.quantity, 0);
           let counted = false;
-          const outcome = await placeGuestOrder(req, { tableId: row.id, items, note, key }, () => {
+          const outcome = await placeGuestOrder(req, { tableId: row.id, items, note, key, access: { table: 'open' } }, () => {
             const gate = gateGuestOrder(db, found, {
               quantity,
               key,
@@ -1193,6 +1227,9 @@ export function startServerApp(): Promise<void> {
           if (outcome.kind === 'held') return res.status(outcome.status).json(outcome.body);
           if (outcome.kind === 'failed') {
             if (counted) releaseGuestOrderQuota(db, found.session.id, quantity);
+            if (outcome.code && (ORDER_ACCESS_CODES as readonly string[]).includes(outcome.code)) {
+              return guestOrderRefused(res, row.id, outcome.code as OrderAccessCode);
+            }
             return res
               .status(outcome.status)
               .json({ error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}) });

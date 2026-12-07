@@ -33,6 +33,12 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { readLanguageOverride, writeLanguageOverride } from '@/lib/i18n';
+import {
+  guestOrderAccessMessage,
+  isGuestOrderAccessCode,
+  readGuestOrderAccess,
+  type GuestOrderAccess,
+} from '@/lib/cloud-guest-order';
 import { isTableBackup, isTableMain } from '@/lib/table-staff';
 import type { Language } from '@/lib/i18n/languages';
 import { usePosSettingsStore } from '@/store/pos-settings';
@@ -605,6 +611,7 @@ export default function ServerStandalonePage() {
   }, []);
   const [guestDeviceToken, setGuestDeviceToken] = useState<string | null>(null);
   const [guestOrder, setGuestOrder] = useState<GuestOrder | null>(null);
+  const [guestOrderAccess, setGuestOrderAccess] = useState<GuestOrderAccess | null>(null);
   const [guestOrderLoaded, setGuestOrderLoaded] = useState(false);
   const [guestOrderAsOf, setGuestOrderAsOf] = useState<string | null>(null);
   const [guestHistoryOpen, setGuestHistoryOpen] = useState(false);
@@ -1171,13 +1178,14 @@ export default function ServerStandalonePage() {
     let cancelled = false;
     const load = () =>
       api
-        .get<{ order: GuestOrder | null; as_of: string }>('/api/guest/order', {
+        .get<{ order: GuestOrder | null; as_of: string; order_access?: unknown }>('/api/guest/order', {
           params: { table_id: guestTable.id, d: guestDeviceToken },
         })
         .then((res) => {
           if (cancelled) return;
           setGuestOrder(res.data.order);
           setGuestOrderAsOf(res.data.as_of);
+          setGuestOrderAccess(readGuestOrderAccess(res.data.order_access));
         })
         .catch(() => {})
         .finally(() => {
@@ -2420,7 +2428,13 @@ export default function ServerStandalonePage() {
       } else if (code === 'order_rejected') {
         guestAttemptRef.current = null;
         showError(t('guestOrderRejected'));
-      } else if (code === 'qr_expired') {
+      } else if (
+        isGuestOrderAccessCode(code) &&
+        guestOrderAccessMessage({ state: '', code }) !== 'orderAccessSessionExpired'
+      ) {
+        setGuestOrderAccess({ state: '', code });
+        showError(t(guestOrderAccessMessage({ state: '', code }) ?? 'orderAccessClosed'));
+      } else if (code === 'qr_expired' || isGuestOrderAccessCode(code)) {
         // The party's session ended; a sticker can join the next one after another tap.
         removeGuestDevice(guestDeviceStorageKey(guestTable.id));
         if (guestSticker) {
@@ -2650,8 +2664,11 @@ export default function ServerStandalonePage() {
   }, [activeServeConfirmFlag, selectedTableId]);
   // A guest's table stops taking orders once anyone has asked for its bill, as the server enforces.
   const guestBillLocked = !user && Boolean(guestOrder?.bill_requested_at);
+  // The store, POS or table may stop guest orders; the server refuses them either way.
+  const guestAccessMessage = user ? null : guestOrderAccessMessage(guestOrderAccess);
   const orderingLocked =
     guestBillLocked ||
+    guestAccessMessage !== null ||
     awaitingPayment(currentOrder) ||
     awaitingPayment(activeTable?.activeOrder || activeTable?.current_order);
   const headerTableText = activeTable
@@ -3719,7 +3736,11 @@ export default function ServerStandalonePage() {
                 className="mb-3 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800"
               >
                 <Clock size={17} className="shrink-0 text-amber-600" />
-                {guestBillLocked ? t('guestBillLockedNotice') : t('tableAwaitingPaymentLocked')}
+                {guestAccessMessage
+                  ? t(guestAccessMessage)
+                  : guestBillLocked
+                    ? t('guestBillLockedNotice')
+                    : t('tableAwaitingPaymentLocked')}
               </div>
             )}
             {guestPriceAlerts.length > 0 && (

@@ -5,6 +5,13 @@ import { getHttpRequestSignal } from '../shutdown';
 import { requirePermission } from '../services/authorization';
 import { rateLimit } from '../middleware/security';
 import {
+  OrderAccessConfigError,
+  orderAccessAudit,
+  storeOrderAccess,
+  updateOrderAccessConfig,
+} from '../services/guest-order-access';
+import { nudgeQrCloudHeartbeat } from '../services/qr-cloud/heartbeat';
+import {
   QR_CLOUD_SETTING_KEYS,
   QrCloudConfigError,
   hasConnectorToken,
@@ -429,6 +436,42 @@ function sanitizedConfig() {
     paired_branch: getSettingValue(QR_CLOUD_SETTING_KEYS.pairedBranch) || null,
   };
 }
+
+router.get('/order-access', requirePermission('settings.view'), (_req, res) => {
+  res.json({ access: storeOrderAccess(), audit: orderAccessAudit() });
+});
+
+const ORDER_ACCESS_FIELDS = [
+  'manual_state',
+  'hours_enabled',
+  'timezone',
+  'days',
+  'cutoff_minutes',
+  'max_order_age_s',
+] as const;
+
+router.put('/order-access', requirePermission('settings.manage'), (req, res) => {
+  const actor = (req as Request & { user?: { userId?: string } }).user?.userId;
+  if (!actor) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const input = Object.fromEntries(
+    ORDER_ACCESS_FIELDS.filter((key) => key in body).map((key) => [key, body[key]]),
+  );
+  try {
+    const access = updateOrderAccessConfig(input, actor);
+    nudgeQrCloudHeartbeat();
+    res.json({ access, audit: orderAccessAudit() });
+  } catch (error) {
+    if (error instanceof OrderAccessConfigError) {
+      res.status(400).json({ error: error.message, code: 'invalid_order_access' });
+      return;
+    }
+    throw error;
+  }
+});
 
 router.get('/', requirePermission('settings.view'), (_req: Request, res: Response) => {
   res.json({ config: sanitizedConfig(), status: getQrCloudStatus() });

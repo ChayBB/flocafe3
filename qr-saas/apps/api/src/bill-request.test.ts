@@ -91,6 +91,14 @@ test.skipIf(!databaseUrl || !redisUrl)(
           tables: [{ ...table, active: true, awaiting_payment: false, ...tableExtra }],
           ...extra,
         }, connector);
+      // Public QR orders need a live POS heartbeat.
+      expect((await fetch(`${base}/api/v1/connectors/heartbeat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${connector}` },
+        body: JSON.stringify({ v: 1, sent_at: new Date().toISOString(), app_version: 'test', device: { os: 'test' },
+          health: { cpu_percent: null, ram_used_percent: null, ram_total_mb: null, disk_used_percent: null, disk_free_mb: null },
+          business_open: true, services: {} }),
+      })).status).toBe(200);
       const opened = await post('/api/v1/connectors/table-qr', { ...table, action: 'open', awaiting_payment: false }, connector);
       expect(opened.status).toBe(200);
       const tableKey = new URLSearchParams(new URL((await opened.json()).url).hash.slice(1)).get('table');

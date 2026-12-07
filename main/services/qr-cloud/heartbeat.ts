@@ -11,6 +11,7 @@ import { lastOwnerReportSuccessAt } from './owner-report';
 import { printHealth } from './print-health';
 import { portalOutboxStats } from './event-outbox';
 import { readApprovedCa } from './tls';
+import { orderAccessSnapshot } from '../guest-order-access';
 
 type ServiceState = 'ok' | 'warning' | 'error' | 'unknown' | 'off';
 interface Service {
@@ -32,6 +33,8 @@ export interface HeartbeatPayload {
     disk_free_mb: number | null;
   };
   business_open: boolean | null;
+  /** What the Cloud enforces for public QR orders between beats. */
+  order_access?: ReturnType<typeof orderAccessSnapshot>;
   services: Record<string, Service>;
   sync: {
     report_last_success_at: string | null;
@@ -179,6 +182,7 @@ export function buildHeartbeat(
       disk_free_mb: disk.freeMb,
     },
     business_open: businessOpen(),
+    ...orderAccessField(),
     services: {
       local_api: running(activeProbes.localApiRunning(), 'local API'),
       database: databaseService(),
@@ -195,6 +199,15 @@ export function buildHeartbeat(
     sync: { report_last_success_at: lastOwnerReportSuccessAt(), ...outboxSync() },
     kitchen_standard_minutes: KITCHEN_ON_TIME_MINUTES,
   };
+}
+
+function orderAccessField(): { order_access?: ReturnType<typeof orderAccessSnapshot> } {
+  try {
+    return { order_access: orderAccessSnapshot() };
+  } catch {
+    // Without a snapshot the Cloud refuses public QR orders, which is the safe side.
+    return {};
+  }
 }
 
 function outboxSync(): { outbox_pending?: number; outbox_oldest_s?: number } {
@@ -258,6 +271,12 @@ export function startQrCloudHeartbeat(activeProbes: HeartbeatProbes): void {
   probes = activeProbes;
   failures = 0;
   schedule(generation, 5_000);
+}
+
+/** Sends a beat now so an ordering pause or close reaches the Cloud without waiting a full interval. */
+export function nudgeQrCloudHeartbeat(): void {
+  if (!probes || !timer) return;
+  schedule(generation, 1_000);
 }
 
 export function stopQrCloudHeartbeat(): void {

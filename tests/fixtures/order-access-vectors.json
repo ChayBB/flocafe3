@@ -1,0 +1,99 @@
+{
+  "configs": {
+    "overnight": {
+      "v": 1,
+      "manual_state": "OPEN",
+      "hours_enabled": true,
+      "timezone": "Asia/Bangkok",
+      "days": [{ "opens": "16:00", "closes": "04:00" }, null, null, null, null, null, null],
+      "cutoff_minutes": 30,
+      "max_order_age_s": 600
+    },
+    "daytime": {
+      "v": 1,
+      "manual_state": "OPEN",
+      "hours_enabled": true,
+      "timezone": "Asia/Bangkok",
+      "days": [
+        { "opens": "08:00", "closes": "22:00" },
+        { "opens": "08:00", "closes": "22:00" },
+        { "opens": "08:00", "closes": "22:00" },
+        { "opens": "08:00", "closes": "22:00" },
+        { "opens": "08:00", "closes": "22:00" },
+        { "opens": "08:00", "closes": "22:00" },
+        { "opens": "08:00", "closes": "22:00" }
+      ],
+      "cutoff_minutes": 15,
+      "max_order_age_s": 600
+    },
+    "paused": {
+      "v": 1,
+      "manual_state": "PAUSED",
+      "hours_enabled": false,
+      "timezone": "Asia/Bangkok",
+      "days": [null, null, null, null, null, null, null],
+      "cutoff_minutes": 0,
+      "max_order_age_s": 600
+    },
+    "closed": {
+      "v": 1,
+      "manual_state": "CLOSED",
+      "hours_enabled": false,
+      "timezone": "Asia/Bangkok",
+      "days": [null, null, null, null, null, null, null],
+      "cutoff_minutes": 0,
+      "max_order_age_s": 600
+    },
+    "badZone": {
+      "v": 1,
+      "manual_state": "OPEN",
+      "hours_enabled": true,
+      "timezone": "not/a-zone",
+      "days": [{ "opens": "16:00", "closes": "04:00" }, null, null, null, null, null, null],
+      "cutoff_minutes": 0,
+      "max_order_age_s": 600
+    },
+    "cutoffSwallowsWindow": {
+      "v": 1,
+      "manual_state": "OPEN",
+      "hours_enabled": true,
+      "timezone": "Asia/Bangkok",
+      "days": [{ "opens": "10:00", "closes": "11:00" }, null, null, null, null, null, null],
+      "cutoff_minutes": 60,
+      "max_order_age_s": 600
+    }
+  },
+  "store": [
+    { "name": "unconfigured store is open", "config": null, "now": "2026-12-07T03:00:00Z", "closed": false, "state": "OPEN", "code": null },
+    { "name": "Monday 15:59 Bangkok is before opening", "config": "overnight", "now": "2026-12-07T08:59:59Z", "closed": false, "state": "CLOSED", "code": "OUTSIDE_BUSINESS_HOURS" },
+    { "name": "Monday 16:00 Bangkok opens", "config": "overnight", "now": "2026-12-07T09:00:00Z", "closed": false, "state": "OPEN", "code": null },
+    { "name": "Tuesday 03:29 Bangkok still Monday's overnight window", "config": "overnight", "now": "2026-12-07T20:29:59Z", "closed": false, "state": "OPEN", "code": null },
+    { "name": "Tuesday 03:30 Bangkok is in the 30-minute cutoff", "config": "overnight", "now": "2026-12-07T20:30:00Z", "closed": false, "state": "CLOSING", "code": "OUTSIDE_BUSINESS_HOURS" },
+    { "name": "Tuesday 04:00 Bangkok is closed", "config": "overnight", "now": "2026-12-07T21:00:00Z", "closed": false, "state": "CLOSED", "code": "OUTSIDE_BUSINESS_HOURS" },
+    { "name": "Tuesday 16:30 Bangkok has no window", "config": "overnight", "now": "2026-12-08T09:30:00Z", "closed": false, "state": "CLOSED", "code": "OUTSIDE_BUSINESS_HOURS" },
+    { "name": "21:44 Bangkok open before a 15-minute cutoff", "config": "daytime", "now": "2026-12-09T14:44:59Z", "closed": false, "state": "OPEN", "code": null },
+    { "name": "21:45 Bangkok closing", "config": "daytime", "now": "2026-12-09T14:45:00Z", "closed": false, "state": "CLOSING", "code": "OUTSIDE_BUSINESS_HOURS" },
+    { "name": "day close wins over open hours", "config": "daytime", "now": "2026-12-09T05:00:00Z", "closed": true, "state": "CLOSED", "code": "BUSINESS_SESSION_CLOSED" },
+    { "name": "day close wins for an unconfigured store", "config": null, "now": "2026-12-09T05:00:00Z", "closed": true, "state": "CLOSED", "code": "BUSINESS_SESSION_CLOSED" },
+    { "name": "manual pause", "config": "paused", "now": "2026-12-09T05:00:00Z", "closed": false, "state": "PAUSED", "code": "STORE_PAUSED" },
+    { "name": "manual close", "config": "closed", "now": "2026-12-09T05:00:00Z", "closed": false, "state": "CLOSED", "code": "STORE_CLOSED" },
+    { "name": "invalid timezone fails closed", "config": "badZone", "now": "2026-12-07T10:00:00Z", "closed": false, "state": "UNKNOWN", "code": "STORE_STATUS_UNKNOWN" },
+    { "name": "cutoff longer than the window fails closed", "config": "cutoffSwallowsWindow", "now": "2026-12-07T03:30:00Z", "closed": false, "state": "UNKNOWN", "code": "STORE_STATUS_UNKNOWN" },
+    { "name": "garbage config fails closed", "config": "garbage", "now": "2026-12-07T03:30:00Z", "closed": false, "state": "UNKNOWN", "code": "STORE_STATUS_UNKNOWN" }
+  ],
+  "decisions": [
+    { "name": "open store, open table", "store": "OPEN", "table": "open", "ok": true },
+    { "name": "POS never seen", "store": "OPEN", "table": "open", "pos": { "lastSeenAgoS": null, "offlineAfterS": 120 }, "code": "POS_UNAVAILABLE" },
+    { "name": "POS heartbeat stale", "store": "OPEN", "table": "open", "pos": { "lastSeenAgoS": 121, "offlineAfterS": 120 }, "code": "POS_UNAVAILABLE" },
+    { "name": "POS heartbeat fresh", "store": "OPEN", "table": "open", "pos": { "lastSeenAgoS": 30, "offlineAfterS": 120 }, "ok": true },
+    { "name": "POS offline beats a paused store", "store": "PAUSED", "table": "open", "pos": { "lastSeenAgoS": 500, "offlineAfterS": 120 }, "code": "POS_UNAVAILABLE" },
+    { "name": "paused store beats a closed table", "store": "PAUSED", "table": "not_open", "code": "STORE_PAUSED" },
+    { "name": "table not open", "store": "OPEN", "table": "not_open", "code": "TABLE_NOT_OPEN" },
+    { "name": "table session expired", "store": "OPEN", "table": "session_expired", "code": "TABLE_SESSION_EXPIRED" },
+    { "name": "invalid session", "store": "OPEN", "table": "invalid_session", "code": "INVALID_TABLE_SESSION" },
+    { "name": "ordering token expired", "store": "OPEN", "table": "token_expired", "code": "ORDERING_TOKEN_EXPIRED" },
+    { "name": "table not authorized", "store": "OPEN", "table": "not_authorized", "code": "TABLE_ACCESS_NOT_AUTHORIZED" },
+    { "name": "order within age", "store": "OPEN", "table": "open", "order": { "ageS": 599, "maxAgeS": 600 }, "ok": true },
+    { "name": "order past age", "store": "OPEN", "table": "open", "order": { "ageS": 601, "maxAgeS": 600 }, "code": "ORDER_EXPIRED" }
+  ]
+}

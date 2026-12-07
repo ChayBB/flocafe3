@@ -34,13 +34,14 @@ export const POS_EVENT_TYPES: Record<string, { severity: Severity; keys: readonl
   'printer.job_failed': { severity: 'error', keys: ['kind', 'failure_class'] },
   'qr.order_acked': { severity: 'info', keys: ['latency_s'] },
   'qr.order_failed': { severity: 'error', keys: ['reason_code'] },
+  'security.order_access_denied': { severity: 'warning', keys: ['reason_code', 'channel', 'repeat_count'] },
   'sync.failed': { severity: 'warning', keys: ['reason_code', 'http_status'] },
   'sync.recovered': { severity: 'info', keys: ['down_s'] },
   'sync.outbox_rejected': { severity: 'warning', keys: ['rejected'] },
   'sync.outbox_dropped': { severity: 'warning', keys: ['dropped'] },
 };
 
-export const CLOUD_EVENT_TYPES = ['pos.status_changed', 'security.pos_revoked', 'security.pairing_used'] as const;
+export const CLOUD_EVENT_TYPES = ['pos.status_changed', 'security.pos_revoked', 'security.pairing_used', 'security.order_access_denied'] as const;
 
 const SECRET_LIKE = [
   /bearer\s+\S+/i,

@@ -12,7 +12,7 @@ import * as path from 'node:path';
  * `poll_log`) so existing rows import with their Cloud event ids intact and deduplicate.
  */
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 9;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS inbox_events (
@@ -50,12 +50,23 @@ CREATE TABLE IF NOT EXISTS order_ack_jobs (
   acknowledged_at TEXT,
   last_error TEXT
 );
+CREATE TABLE IF NOT EXISTS order_reject_jobs (
+  event_id TEXT PRIMARY KEY REFERENCES inbox_events(event_id),
+  cloud_url TEXT NOT NULL,
+  cloud_order_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  retry_at INTEGER NOT NULL DEFAULT 0,
+  reported_at TEXT,
+  last_error TEXT
+);
 CREATE TABLE IF NOT EXISTS order_status_sync (
   event_id TEXT PRIMARY KEY,
   cloud_url TEXT NOT NULL,
   cloud_order_id TEXT NOT NULL,
   pos_item_ids TEXT NOT NULL,
   last_payload TEXT,
+  last_revision INTEGER NOT NULL DEFAULT 0,
   done INTEGER NOT NULL DEFAULT 0,
   attempts INTEGER NOT NULL DEFAULT 0,
   retry_at INTEGER NOT NULL DEFAULT 0,
@@ -177,6 +188,9 @@ export function openInbox(): Database.Database {
     if (version < SCHEMA_VERSION) {
       opened.transaction(() => {
         opened.exec(SCHEMA);
+        if (!opened.prepare("SELECT 1 FROM pragma_table_info('order_status_sync') WHERE name = 'last_revision'").get()) {
+          opened.exec('ALTER TABLE order_status_sync ADD COLUMN last_revision INTEGER NOT NULL DEFAULT 0');
+        }
         opened.pragma(`user_version = ${SCHEMA_VERSION}`);
       })();
     }

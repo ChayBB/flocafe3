@@ -53,6 +53,15 @@ export function stageCounts(items: { status: string }[]): Record<KitchenStage, n
   return counts;
 }
 
+/** Cloud orders before the kitchen has them: still on the way, or never taken (and why). */
+const CLOUD_LABELS: Record<string, { key: ServerAppKey; cancelled?: boolean }> = {
+  cloud_waiting_for_ack: { key: 'statusCloudWaitingForAck' },
+  cloud_pos_accepted: { key: 'statusCloudAccepted' },
+  cloud_delivery_unknown: { key: 'statusCloudDeliveryUnknown' },
+  cloud_expired: { key: 'statusCloudExpired', cancelled: true },
+  cloud_rejected: { key: 'statusCloudRejected', cancelled: true },
+};
+
 /** The kitchen status of a sent item, spelled out. */
 export function ItemStatusBadge({
   status,
@@ -62,13 +71,16 @@ export function ItemStatusBadge({
   className?: string;
 }) {
   const t = useTranslations('serverApp');
-  const style = isCancelledItem(status) ? CANCELLED_STYLE : STAGE_STYLES[stageOf(status)];
+  const cloud = CLOUD_LABELS[status];
+  const style =
+    isCancelledItem(status) || cloud?.cancelled ? CANCELLED_STYLE : STAGE_STYLES[stageOf(status)];
+  const label = t(cloud?.key ?? style.key);
   return (
     <span
       data-testid="server-app-item-status"
       className={`shrink-0 whitespace-nowrap rounded-full font-medium ${className} ${style.className}`}
     >
-      {t(style.key)}
+      {label}
     </span>
   );
 }

@@ -19,6 +19,8 @@ const MAX_HEARTBEAT_BYTES = 8_192;
 const STATE_TTL_S = 7 * 86_400;
 const SETTINGS_CACHE_MS = 30_000;
 
+export const LEGACY_INSTALLATION = 'legacy';
+
 export const stateKey = (scope: { tenantId: string; branchId: string; installationId: string }) =>
   `pos:state:${scope.tenantId}:${scope.branchId}:${scope.installationId}`;
 
@@ -109,6 +111,13 @@ export const HeartbeatBody = t.Object({
     report_last_success_at: t.Optional(t.Union([t.Null(), t.String({ maxLength: 40 })])),
   })),
   kitchen_standard_minutes: t.Optional(t.Integer({ minimum: 1, maximum: 240 })),
+  order_access: t.Optional(t.Object({
+    state: t.String({ maxLength: 20 }),
+    code: t.Union([t.Null(), t.String({ maxLength: 40 })]),
+    business_date: t.String({ maxLength: 10 }),
+    business_day_closed: t.Boolean(),
+    config: t.Unknown(),
+  })),
 });
 
 const json = (body: unknown, status = 200) =>
@@ -125,6 +134,8 @@ export function connectorHeartbeat(options: {
   recordHistory(row: HistoryRow): Promise<void>;
   recordDevice(scope: { tenantId: string; branchId: string; installationId: string }, appVersion: string, device: Heartbeat['device']): Promise<void>;
   now?: () => number;
+  /** A single-shop legacy token has no installation; its beats still gate public QR orders. */
+  allowLegacy?: boolean;
 }) {
   const now = options.now ?? Date.now;
   const limiter = attemptLimiter(6, 60_000, now);
@@ -132,14 +143,15 @@ export function connectorHeartbeat(options: {
   return new Elysia().post('/api/v1/connectors/heartbeat', async ({ request }) => {
     const identity = await options.authorize(request);
     if (!identity) return json({ code: 'unauthorized' }, 401);
-    if (!identity.installationId) return json({ code: 'installation_required' }, 403);
+    const legacy = !identity.installationId;
+    if (legacy && !options.allowLegacy) return json({ code: 'installation_required' }, 403);
     const payload = await readConnectorJson(request, MAX_HEARTBEAT_BYTES);
     if (payload.kind === 'too_large') return json({ code: 'too_large' }, 413);
     if (payload.kind === 'invalid') return json({ code: 'invalid_heartbeat' }, 422);
     const body = payload.value;
     if (!Value.Check(HeartbeatBody, body)) return json({ code: 'invalid_heartbeat' }, 422);
-    if (!limiter.allow(identity.installationId)) return json({ code: 'too_many_heartbeats' }, 429);
-    const scope = { tenantId: identity.tenantId, branchId: identity.branchId, installationId: identity.installationId };
+    if (!limiter.allow(identity.installationId ?? LEGACY_INSTALLATION)) return json({ code: 'too_many_heartbeats' }, 429);
+    const scope = { tenantId: identity.tenantId, branchId: identity.branchId, installationId: identity.installationId ?? LEGACY_INSTALLATION };
     const settings = await options.settings.get();
     const at = now();
     const heartbeat = Value.Clean(HeartbeatBody, body) as Heartbeat;
@@ -154,7 +166,7 @@ export function connectorHeartbeat(options: {
     }
     const before = deriveStatus({ paired: true, state: previous, now: at }, settings);
     const after = deriveStatus({ paired: true, state: next, now: at }, settings);
-    if (statusFingerprint(before) !== statusFingerprint(after)) {
+    if (!legacy && statusFingerprint(before) !== statusFingerprint(after)) {
       await options.recordHistory({
         ...scope,
         status: after.status,
@@ -164,7 +176,7 @@ export function connectorHeartbeat(options: {
       }).catch(() => {});
     }
     const prior = previous?.heartbeat;
-    if (!prior || prior.app_version !== heartbeat.app_version || JSON.stringify(prior.device) !== JSON.stringify(heartbeat.device)) {
+    if (!legacy && (!prior || prior.app_version !== heartbeat.app_version || JSON.stringify(prior.device) !== JSON.stringify(heartbeat.device))) {
       await options.recordDevice(scope, heartbeat.app_version, heartbeat.device).catch(() => {});
     }
     return json({

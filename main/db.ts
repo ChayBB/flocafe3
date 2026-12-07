@@ -11464,6 +11464,26 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       `);
     },
   },
+  {
+    version: 170,
+    name: 'add_order_access_audit',
+    up: () => {
+      // Who opened, paused or closed QR ordering, or changed its hours, and when.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS order_access_audit (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+          action TEXT NOT NULL CHECK (action IN ('state_changed', 'settings_changed')),
+          from_state TEXT,
+          to_state TEXT,
+          details_json TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_order_access_audit_created
+          ON order_access_audit(created_at);
+      `);
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [

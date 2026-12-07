@@ -14,7 +14,8 @@ test.skipIf(!testUrl)('Cloud order reads enforce tenant, branch and pending deli
   try {
     await db.begin(async (tx) => {
       await tx`CREATE TEMP TABLE orders (id uuid, tenant_id uuid, branch_id uuid, table_session_id uuid,
-        status text, created_at timestamptz DEFAULT now(), total_satang int, note text) ON COMMIT DROP`;
+        status text, created_at timestamptz DEFAULT now(), total_satang int, note text,
+        pos_fetched_at timestamptz) ON COMMIT DROP`;
       await tx`CREATE TEMP TABLE outbox_events (id uuid, tenant_id uuid, branch_id uuid, kind text,
         payload jsonb, created_at timestamptz DEFAULT now()) ON COMMIT DROP`;
       await tx`CREATE TEMP TABLE connector_deliveries (event_id uuid, tenant_id uuid, branch_id uuid,
@@ -72,6 +73,8 @@ test.skipIf(!testUrl)('Cloud order reads enforce tenant, branch and pending deli
         order_id: order, table_name: 'Table 08', total_satang: 8800,
         items: [{ external_id: 'pos-coffee-id', name: 'Coffee', quantity: 2, unit_price_satang: 3900, note: 'Iced', addons }],
       });
+      const [fetched] = await tx`SELECT pos_fetched_at FROM orders WHERE id = ${order}`;
+      expect(fetched.pos_fetched_at).toBeInstanceOf(Date);
       expect(await readConnectorOrder(tx, otherTenant, event)).toBeNull();
       expect(await readConnectorOrder(tx, otherBranch, event)).toBeNull();
       expect(await readConnectorOrder(tx, scope, wrongDelivery)).toBeNull();

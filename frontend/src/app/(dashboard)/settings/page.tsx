@@ -90,6 +90,7 @@ import toast from 'react-hot-toast';
 import { formatPhoneLocal, normalizeOptionalPhone } from '@/lib/phone';
 import { useConfirm } from '@/hooks/use-confirm';
 import { CloudConnectorSettings } from '@/components/settings/CloudConnectorSettings';
+import { OrderAccessControl } from '@/components/settings/OrderAccessControl';
 import { MasterPinPrompt } from '@/components/settings/MasterPinPrompt';
 import AutoUpdateCheckToggle from '@/components/settings/AutoUpdateCheckToggle';
 import BetaChannelToggle from '@/components/settings/BetaChannelToggle';
@@ -7668,6 +7669,7 @@ export default function SettingsPage() {
           <TabsContent value="orderflow">
             <SettingsTabShell title={t('tabOrderflow')}>
               <CloudConnectorSettings guestQrEnabled={guestQrOrderingEnabled} canManage={isAdmin} />
+              <OrderAccessControl canManage={isAdmin} />
               {/* OrderFlow — online orders */}
               <div
                 data-setting-section="orderflow-online-orders"

@@ -672,6 +672,15 @@ receipt permission. Only new events for an open, linked table with matching POS 
 qualify. Older or blocked events stay available for staff review. After POS commit, the inbox saves
 a receipt and retries `POST /api/v1/connectors/ack-receipt` independently of POS placement. The
 Cloud commits delivery and order status together and replays the same receipt safely.
+If the POS recorded the order before the inbox saved its receipt, acceptance rebuilds the ACK
+from the guest's committed idempotency record. Recovery can run after the table session closes
+and does not place the order or print a ticket again.
+
+The connector sends kitchen snapshots after acknowledgement. The Cloud accepts positional
+snapshots only when their line count matches the order. The connector persists a revision
+before sending each snapshot and supplies it in `X-Flo-Kitchen-Revision`. Once an order has a
+revision, an older, repeated or unversioned snapshot leaves that order and its lines unchanged.
+An older connector can still update orders that have never received a versioned snapshot.
 
 **Cloud table stickers.** Settings → OrderFlow → Cloud QR Ordering lists every POS table and shows
 which tables are inactive. Staff create a reusable sticker once; active POS tables accept orders
@@ -683,6 +692,48 @@ tables and previously closed stickers. Inactive tables reject sessions and revok
 Resetting guest sessions revokes current tokens; active tables resume after POS synchronization.
 The customer page renews a revoked cached session automatically when no submission has an unknown
 outcome. Cloud orders for mapped tables can only be accepted into their linked POS table.
+
+**Order access control.** Settings → OrderFlow → Order access control stores one
+`order_access_config` setting: a manual state (`OPEN`, `PAUSED`, `CLOSED`), optional weekly hours
+(seven entries from Monday, a closing time at or before the opening time runs past midnight and
+belongs to its opening day), a cutoff of 0–240 minutes before closing, a timezone (default the store
+timezone, else `Asia/Bangkok`) and the oldest order accepted (60–3600 seconds, default 600).
+`GET /api/qr-cloud/order-access` needs `settings.view` and `PUT` needs `settings.manage`; every
+state or settings change is written to `order_access_audit` with the actor. An unconfigured store is
+open with no hours limit. Closing the business day (a `day` cash closure for the current business
+date) refuses QR orders with `BUSINESS_SESSION_CLOSED` until the next business date.
+
+The rules live in `shared/order-access-rules.ts`, copied byte-identical to
+`qr-saas/apps/api/src/order-access-rules.ts` and pinned by `tests/order-access-rules.test.ts` and
+the shared vectors in `tests/fixtures/order-access-vectors.json`. A guest order is checked for POS
+availability, then store state, then the table session, then age. Refusals carry `POS_UNAVAILABLE`
+or `STORE_STATUS_UNKNOWN` (503), `ORDER_EXPIRED` (410), `INVALID_TABLE_SESSION` or
+`TABLE_ACCESS_NOT_AUTHORIZED` (403), and otherwise 409 (`STORE_PAUSED`, `STORE_CLOSED`,
+`OUTSIDE_BUSINESS_HOURS`, `BUSINESS_SESSION_CLOSED`, `TABLE_NOT_OPEN`, `TABLE_SESSION_EXPIRED`,
+`ORDERING_TOKEN_EXPIRED`); the local Server App answers table-session codes with 410 and the Cloud answers an unknown
+session token with 401. An invalid
+stored config is `UNKNOWN` and refuses. The POS applies the check inside `placeGuestOrder`, after the
+idempotent replay check, so a replay of an accepted order still answers and nothing new is placed or
+printed. Staff accepting a held order by hand skip every check except order age.
+
+The Cloud has no copy of the settings: each heartbeat carries `order_access` with the stored config
+and the day-close flag, and a settings change sends a beat within a second. The Cloud refuses a new
+submission when no installation of the branch has beaten within `offline_after_s`, and otherwise
+evaluates the same rules against the last snapshot; a heartbeat store error fails closed and a POS
+too old to send the snapshot counts as unconfigured. The heartbeat route is always mounted, and
+beats from the legacy connector token are kept under a `legacy` installation. Menu and order
+history responses expose `order_access` (`state`, `code`) for the customer page.
+
+Cloud migration `033_order_delivery_expiry.sql` adds the `expired`, `delivery_unknown` and
+`rejected` order states, `pos_fetched_at` and `reject_reason`. Before the connector reads events or
+an order, and before order history, an order still `created` or `sent_to_pos` past the oldest-order
+limit becomes `expired` if the connector never fetched it, and `delivery_unknown` if it did. A late
+ACK settles `delivery_unknown` under the same receipt. The POS checks the order again at ingestion,
+judging hours at the order's creation time; a refusal marks the inbox event failed and queues an
+`order_reject_jobs` row that the delivery loop sends to `POST /api/v1/connectors/order-reject`, which
+sets the order `expired` (`ORDER_EXPIRED`) or `rejected` and refuses it once acknowledged. Refused
+orders emit `security.order_access_denied` at most once per reason and table in 5 minutes and 60 per
+reason per hour, with the folded `repeat_count`; the throttle is in memory per process.
 The connector also synchronizes the numbers of unpaid active dine-in orders for each table.
 Cloud history retains unacknowledged submissions and acknowledged orders still in that snapshot,
 including fully served but unpaid orders. Orders from completed visits remain stored but are
@@ -797,6 +848,7 @@ API and KDS server running flags, a `SELECT 1` on the database, the connector st
 last successful owner report (warning after 15 minutes), and the last print outcome per kind
 (`print-health.ts`). A print success means the job was sent, never that it printed. The `sync`
 block adds the event outbox backlog (`outbox_pending`, `outbox_oldest_s`) once the outbox is open.
+`order_access` carries the order access snapshot described under Order access control.
 
 **Control Center events.** `main/services/qr-cloud/event-outbox.ts` keeps operational events in its
 own SQLite file, `portal-outbox.db`, beside the inbox. Enqueue is synchronous inside a try/catch and

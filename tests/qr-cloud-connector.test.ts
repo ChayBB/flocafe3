@@ -167,7 +167,7 @@ async function verifyOrderAcceptance() {
   inbox.storeEvents([{ id: eventId, kind: 'order.created', payload: { order_id: orderId } }]);
   inbox.openInbox().exec('DROP TABLE order_acceptances; PRAGMA user_version = 1');
   inbox.closeInbox();
-  assert.equal(inbox.openInbox().pragma('user_version', { simple: true }), 7);
+  assert.equal(inbox.openInbox().pragma('user_version', { simple: true }), 9);
   assert.ok(
     inbox.openInbox().prepare("SELECT 1 FROM sqlite_master WHERE name = 'open_table_qr'").get(),
     'an upgraded inbox gains the open table QR ledger',
@@ -177,6 +177,17 @@ async function verifyOrderAcceptance() {
       .status,
     'received',
   );
+  const upgradeDb = inbox.openInbox();
+  upgradeDb.exec('ALTER TABLE order_status_sync DROP COLUMN last_revision; PRAGMA user_version = 7');
+  upgradeDb.prepare(`INSERT INTO order_status_sync
+    (event_id, cloud_url, cloud_order_id, pos_item_ids, last_payload)
+    VALUES (?, ?, ?, '[]', '["ready"]')`).run(eventId, 'https://cloud.example.test', orderId);
+  inbox.closeInbox();
+  const upgraded = inbox.openInbox();
+  assert.deepEqual(upgraded.prepare(
+    'SELECT last_revision, last_payload FROM order_status_sync WHERE event_id = ?',
+  ).get(eventId), { last_revision: 0, last_payload: '["ready"]' });
+  upgraded.prepare('DELETE FROM order_status_sync WHERE event_id = ?').run(eventId);
 
   const app = express();
   app.use(express.json(), requireAuth);
@@ -197,6 +208,8 @@ async function verifyOrderAcceptance() {
   let pageBody: unknown = order;
   const acknowledgements: { pos_receipt_id: string }[] = [];
   const kitchenReports: { order_id: string; statuses: string[] }[] = [];
+  const kitchenRevisions: number[] = [];
+  const rejections: { event_id: string; cloud_order_id: string; reason: string }[] = [];
   const tableStates: {
     pos_table_id: string;
     active: boolean;
@@ -239,6 +252,7 @@ async function verifyOrderAcceptance() {
       }
       if (options.path.endsWith('/order-status')) {
         kitchenReports.push(JSON.parse(body!));
+        kitchenRevisions.push(Number(options.headers?.['X-Flo-Kitchen-Revision']));
         response.statusCode = 200;
         callback(response);
         response.end(JSON.stringify({ ok: true }));
@@ -261,6 +275,13 @@ async function verifyOrderAcceptance() {
                 },
           ),
         );
+        return;
+      }
+      if (options.path.endsWith('/order-reject')) {
+        rejections.push(JSON.parse(body!));
+        response.statusCode = 200;
+        callback(response);
+        response.end(JSON.stringify({ ok: true }));
         return;
       }
       if (receipt) acknowledgements.push(receipt);
@@ -436,7 +457,9 @@ async function verifyOrderAcceptance() {
       .openInbox()
       .prepare("UPDATE inbox_events SET status = 'received' WHERE event_id = ?")
       .run(eventId);
+    pageBody = { ...order, table_session_current: false };
     assert.deepEqual(await (await accept('cloud-table-a')).json(), receipt);
+    pageBody = order;
     assert.equal(orders().length, 1);
     assert.equal(lines().length, 1);
     await waitFor(() => tickets === 1);
@@ -502,6 +525,9 @@ async function verifyOrderAcceptance() {
     db.prepare("UPDATE order_items SET status = 'served' WHERE order_id = ?").run(placed.id);
     await processCloudOrderDelivery(config.readConfig(), signal);
     assert.deepEqual(kitchenReports.at(-1), { order_id: orderId, statuses: ['served'] });
+    assert.equal(kitchenRevisions.length, 3);
+    assert.ok(kitchenRevisions.every((revision, index) =>
+      Number.isSafeInteger(revision) && revision > (kitchenRevisions[index - 1] ?? 0)));
     assert.deepEqual(sync(), { done: 1, last_payload: '["served"]' });
     const { kitchenStatusOf } = require('../main/services/qr-cloud/order-delivery');
     assert.deepEqual(
@@ -519,6 +545,7 @@ async function verifyOrderAcceptance() {
     ).run(placed.id);
     const { placeGuestOrder } = require('../main/lib/guest-order-placement');
     const guestInput = {
+      access: { table: 'open' as const },
       source: 'cloud',
       key: 'payment-lock-fixture',
       tableId: 'cloud-table-a',
@@ -551,6 +578,54 @@ async function verifyOrderAcceptance() {
     assert.equal((await heldAcceptance.json()).code, 'bill_awaiting_payment');
     assert.equal(orders().length, 1);
     jobDb.prepare('DELETE FROM inbox_events WHERE event_id = ?').run(heldEventId);
+    const ticketsBeforeRefusals = tickets;
+    const refuse = async (body: object, expected: string, status: number) => {
+      const refusedEventId = crypto.randomUUID();
+      const refusedOrderId = crypto.randomUUID();
+      inbox.storeEvents([
+        { id: refusedEventId, kind: 'order.created', payload: { order_id: refusedOrderId } },
+      ]);
+      pageBody = { ...order, ...body, order_id: refusedOrderId };
+      const response = await fetch(
+        `http://127.0.0.1:${port}/api/qr-cloud/inbox/orders/${refusedEventId}/accept`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ table_id: 'cloud-table-a', confirmed: true }),
+        },
+      );
+      assert.equal(response.status, status, expected);
+      assert.equal((await response.json()).code, expected);
+      assert.deepEqual(
+        jobDb.prepare('SELECT status, last_error FROM inbox_events WHERE event_id = ?').get(refusedEventId),
+        { status: 'failed', last_error: expected },
+      );
+      assert.equal(
+        jobDb.prepare('SELECT reason FROM order_reject_jobs WHERE event_id = ?').get(refusedEventId).reason,
+        expected,
+      );
+      return { refusedEventId, refusedOrderId };
+    };
+    const stale = await refuse(
+      { created_at: new Date(Date.now() - 11 * 60_000).toISOString() },
+      'ORDER_EXPIRED',
+      410,
+    );
+    assert.equal(orders().length, 1, 'a stale Cloud order never reaches the bill');
+    await processCloudOrderDelivery(config.readConfig(), signal);
+    assert.deepEqual(rejections.at(-1), {
+      event_id: stale.refusedEventId,
+      cloud_order_id: stale.refusedOrderId,
+      reason: 'ORDER_EXPIRED',
+    });
+    assert.ok(
+      jobDb.prepare('SELECT reported_at FROM order_reject_jobs WHERE event_id = ?').get(stale.refusedEventId).reported_at,
+    );
+    const reported = rejections.length;
+    await processCloudOrderDelivery(config.readConfig(), signal);
+    assert.equal(rejections.length, reported, 'a reported rejection is not sent again');
+    assert.equal(tickets, ticketsBeforeRefusals, 'a refused Cloud order prints no kitchen ticket');
+    assertOrThrow(true, 'Stale Cloud orders are refused at ingestion and reported once');
     const latestTable = () =>
       tableStates.at(-1)?.find((table) => table.pos_table_id === 'cloud-table-a');
     await processCloudOrderDelivery(config.readConfig(), signal);
@@ -736,6 +811,7 @@ async function verifyOrderAcceptance() {
     ).run();
     const topUp = (key: string, source?: 'cloud') =>
       placeGuestOrder(undefined, {
+        access: { table: 'open' },
         tableId: 'cloud-table-b',
         key,
         source,
@@ -819,6 +895,7 @@ async function verifyOrderAcceptance() {
       "INSERT INTO addon_group_product (product_id, addon_group_id) VALUES ('cloud-fish', 'cloud-weight')",
     ).run();
     const weighedOrder = await placeGuestOrder(undefined, {
+      access: { table: 'open' },
       tableId: 'cloud-table-b',
       key: 'weighed-fish',
       source: 'cloud',
@@ -843,6 +920,7 @@ async function verifyOrderAcceptance() {
       "INSERT INTO addon_group_product (product_id, addon_group_id) VALUES ('cloud-chef', 'cloud-chef-price')",
     ).run();
     const chefOrder = await placeGuestOrder(undefined, {
+      access: { table: 'open' },
       tableId: 'cloud-table-b',
       key: 'chef-choice',
       source: 'cloud',
