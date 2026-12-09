@@ -167,7 +167,7 @@ async function verifyOrderAcceptance() {
   inbox.storeEvents([{ id: eventId, kind: 'order.created', payload: { order_id: orderId } }]);
   inbox.openInbox().exec('DROP TABLE order_acceptances; PRAGMA user_version = 1');
   inbox.closeInbox();
-  assert.equal(inbox.openInbox().pragma('user_version', { simple: true }), 7);
+  assert.equal(inbox.openInbox().pragma('user_version', { simple: true }), 8);
   assert.ok(
     inbox.openInbox().prepare("SELECT 1 FROM sqlite_master WHERE name = 'open_table_qr'").get(),
     'an upgraded inbox gains the open table QR ledger',
@@ -177,6 +177,24 @@ async function verifyOrderAcceptance() {
       .status,
     'received',
   );
+  const upgradeDb = inbox.openInbox();
+  upgradeDb.exec(
+    'ALTER TABLE order_status_sync DROP COLUMN last_revision; PRAGMA user_version = 7',
+  );
+  upgradeDb
+    .prepare(`INSERT INTO order_status_sync
+    (event_id, cloud_url, cloud_order_id, pos_item_ids, last_payload)
+    VALUES (?, ?, ?, '[]', '["ready"]')`)
+    .run(eventId, 'https://cloud.example.test', orderId);
+  inbox.closeInbox();
+  const upgraded = inbox.openInbox();
+  assert.deepEqual(
+    upgraded
+      .prepare('SELECT last_revision, last_payload FROM order_status_sync WHERE event_id = ?')
+      .get(eventId),
+    { last_revision: 0, last_payload: '["ready"]' },
+  );
+  upgraded.prepare('DELETE FROM order_status_sync WHERE event_id = ?').run(eventId);
 
   const app = express();
   app.use(express.json(), requireAuth);
@@ -197,6 +215,7 @@ async function verifyOrderAcceptance() {
   let pageBody: unknown = order;
   const acknowledgements: { pos_receipt_id: string }[] = [];
   const kitchenReports: { order_id: string; statuses: string[] }[] = [];
+  const kitchenRevisions: number[] = [];
   const tableStates: {
     pos_table_id: string;
     active: boolean;
@@ -239,6 +258,7 @@ async function verifyOrderAcceptance() {
       }
       if (options.path.endsWith('/order-status')) {
         kitchenReports.push(JSON.parse(body!));
+        kitchenRevisions.push(Number(options.headers?.['X-Flo-Kitchen-Revision']));
         response.statusCode = 200;
         callback(response);
         response.end(JSON.stringify({ ok: true }));
@@ -436,7 +456,9 @@ async function verifyOrderAcceptance() {
       .openInbox()
       .prepare("UPDATE inbox_events SET status = 'received' WHERE event_id = ?")
       .run(eventId);
+    pageBody = { ...order, table_session_current: false };
     assert.deepEqual(await (await accept('cloud-table-a')).json(), receipt);
+    pageBody = order;
     assert.equal(orders().length, 1);
     assert.equal(lines().length, 1);
     await waitFor(() => tickets === 1);
@@ -502,6 +524,13 @@ async function verifyOrderAcceptance() {
     db.prepare("UPDATE order_items SET status = 'served' WHERE order_id = ?").run(placed.id);
     await processCloudOrderDelivery(config.readConfig(), signal);
     assert.deepEqual(kitchenReports.at(-1), { order_id: orderId, statuses: ['served'] });
+    assert.equal(kitchenRevisions.length, 3);
+    assert.ok(
+      kitchenRevisions.every(
+        (revision, index) =>
+          Number.isSafeInteger(revision) && revision > (kitchenRevisions[index - 1] ?? 0),
+      ),
+    );
     assert.deepEqual(sync(), { done: 1, last_payload: '["served"]' });
     const { kitchenStatusOf } = require('../main/services/qr-cloud/order-delivery');
     assert.deepEqual(

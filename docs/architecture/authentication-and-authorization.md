@@ -214,6 +214,29 @@ All three HTTP listeners (`:3001` Main API, `:3002` Standalone KDS, and `:3003` 
 3. **Reset on success (`resetSuccessfulLogin` and `resetLoginAuthRateLimitForIp`):** A successful login from any listener immediately clears the failed-attempt count for that client IP once role and permission checks pass. Completing either [owner password recovery](#owner-password-recovery) path calls both `resetSuccessfulLogin` and `resetLoginAuthRateLimitForIp` for the client IP, clearing the failed-login lockout and resetting that client IP's shared `loginAuthRateLimit` volume budget (restoring the full default 10-request / 15-minute window across `:3001`, `:3002`, and `:3003`) so a locked-out owner can sign in immediately with the new password even if failed logins and locked retries exhausted the volume window. Failed recovery attempts leave both the failed-login lockout and the shared login volume budget untouched, and Master PIN throttling remains unchanged.
 4. **Role and permission decoupling:** Non-credential rejections (such as HTTP `403` when valid credentials lack `kitchen.use` on `:3002` or `server-app.use` on `:3003`) do not count as credential failures and do not clear previously accumulated failed-login attempts.
 
+### Trusted staff devices
+
+Staff names and PIN sign-in are offered only to trusted devices, because guests share the shop
+network with staff devices (`main/services/trusted-devices.ts`).
+
+- **The POS PC** is always trusted: a direct loopback connection with no `X-Forwarded-For` or
+  `Forwarded` header, while the QR relay is not running. The relay reaches `:3003` over loopback on
+  behalf of internet guests, so loopback is not trusted while it runs.
+- **Other devices** are trusted when they carry a `flo_device` cookie whose SHA-256 hash is in
+  `trusted_devices`. The cookie is random, `HttpOnly`, `SameSite=Strict`, valid for 400 days, and
+  `Secure` only on HTTPS. Cookies are scoped to the host, not the port, so one pairing covers `:3001`,
+  `:3002`, and `:3003` on the same address.
+- **Pairing:** a successful email or name plus password sign-in on any port pairs the device. A
+  manager can also create a one-time 8-character code in **Settings > Trusted staff devices**
+  (`POST /api/trusted-devices/pairing-code`, `settings.manage`); `POST /api/auth/pair-device` on any
+  port redeems it once within 10 minutes. Codes live only in memory, so a restart discards them.
+- **Gated actions on untrusted devices:** `GET /api/auth/pin-users` returns no users,
+  `POST /api/auth/pin-login` returns `403 device_not_paired`, and the Server App's code-only
+  `POST /api/auth/login` (`staff_code`) returns `403 device_not_paired`. Password sign-in still works.
+- **Removal:** managers remove one device or all devices in settings. Removing a device does not end
+  sessions already signed in; it stops PIN and staff-code sign-in until the device is paired again.
+  Restoring a backup clears `trusted_devices`, so every device pairs again after a restore.
+
 ### PIN quick user switch and terminal lock
 
 Any active user in any staff role (`owner`, `manager`, `cashier`, `server`, `chef`) may set or change their own 4-6 digit PIN via `POST /api/auth/pin/change` (verifying `current_pin` when a PIN is already set, or `current_password` when setting a PIN for the first time), and owners (or managers granted `staff.credentials.reset` for operational staff) may set, reset, or clear a 4-6 digit PIN
@@ -221,7 +244,9 @@ Any active user in any staff role (`owner`, `manager`, `cashier`, `server`, `che
 terminals, while approval authority stays restricted to active `owner` and `manager` accounts:
 
 1. **Quick-switch tile directory (`GET /api/auth/pin-users`):** Served on `:3001`, `:3002`, and
-   `:3003`. Returns active users who have a `pin_hash` set, exposing only `{ id, name, role }`. On
+   `:3003`. On a device that is not [trusted](#trusted-staff-devices) it returns
+   `{ users: [], device_trusted: false }`, so the sign-in screens show only password sign-in and a
+   pairing-code form. On a trusted device it returns active users who have a `pin_hash` set, exposing only `{ id, name, role }`. On
    `:3001` with `?scope=kds` and on `:3002`, the list is narrowed to accounts holding `kitchen.use`
    with at least one active kitchen station when station assignments are configured (`:3001` returns
    `{ users: [] }` and `:3002` returns `404` when KDS is disabled); on `:3003`, it is narrowed to
@@ -231,7 +256,7 @@ terminals, while approval authority stays restricted to active `owner` and `mana
    (`/server-standalone`) show a segmented toggle between **Quick Sign-In** (default) and password
    sign-in.
 2. **Selected-user PIN sign-in (`POST /api/auth/pin-login`):** Served on `:3001`, `:3002`, and
-   `:3003`. Accepts `{ user_id, pin, rememberMe }` (or `remember_me` on `:3002` and `:3003`)
+   `:3003`. Refused with `403 device_not_paired` on a device that is not trusted. Accepts `{ user_id, pin, rememberMe }` (or `remember_me` on `:3002` and `:3003`)
    and verifies the PIN strictly against the selected `user_id` via `verifyPinAsync` without
    scanning other users, so two staff members may share the same PIN. On `:3002` and `:3003`, it
    also enforces the surface's permission and station gates (`kitchen.use` and active station check

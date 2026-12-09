@@ -284,6 +284,8 @@ export interface UseKdsConnectionResult {
   loginLoading: boolean;
   rememberMe: boolean;
   pinUsers: KdsPinUser[];
+  deviceTrusted?: boolean;
+  pairDevice?: (code: string) => Promise<boolean>;
   setLoginEmail: (v: string) => void;
   setLoginPassword: (v: string) => void;
   setLoginError: (v: string) => void;
@@ -380,6 +382,9 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
   const pinLoginPath =
     endpoints?.pinLogin ??
     (loginPath.startsWith('/api/') ? '/api/auth/pin-login' : '/auth/pin-login');
+  const pairDevicePath = loginPath.startsWith('/api/')
+    ? '/api/auth/pair-device'
+    : '/auth/pair-device';
   const mePath = endpoints?.me ?? ME_ENDPOINT;
   const logoutPath = endpoints?.logout ?? '/auth/logout';
   const passwordChangePath = loginPath.startsWith('/api/')
@@ -424,6 +429,8 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
     setOrdersState(next);
   };
   const [pinUsers, setPinUsers] = useState<KdsPinUser[]>([]);
+  const [deviceTrusted, setDeviceTrusted] = useState(true);
+  const [pairRevision, setPairRevision] = useState(0);
 
   const wsRef = useRef<WebSocket | null>(null);
   const restIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -1180,10 +1187,7 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
   const [stations, setStations] = useState<KdsStation[]>([]);
   const userId = user?.id;
   useEffect(() => {
-    if (!enabled || !userId) {
-      setStations([]);
-      return;
-    }
+    if (!enabled || !userId) return;
     let cancelled = false;
     api
       .get(stationsPath)
@@ -1248,6 +1252,7 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
       .then((res) => {
         if (!cancelled && Array.isArray(res.data?.users)) {
           setPinUsers(res.data.users);
+          setDeviceTrusted(res.data.device_trusted !== false);
         }
       })
       .catch(() => {
@@ -1256,7 +1261,20 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
     return () => {
       cancelled = true;
     };
-  }, [api, pinUsersPath, enabled, user, loading]);
+  }, [api, pinUsersPath, enabled, user, loading, pairRevision]);
+
+  const pairDevice = useCallback(
+    async (code: string) => {
+      try {
+        await api.post(pairDevicePath, { code });
+        setPairRevision((value) => value + 1);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [api, pairDevicePath],
+  );
 
   return {
     user,
@@ -1264,7 +1282,7 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
     ordersSynced,
     serverNow,
     alerts,
-    stations,
+    stations: enabled && userId ? stations : [],
     selectedStation,
     selectStation,
     counts,
@@ -1278,6 +1296,8 @@ export function useKdsConnection(options: UseKdsConnectionOptions): UseKdsConnec
     loginLoading,
     rememberMe,
     pinUsers,
+    deviceTrusted,
+    pairDevice,
     setLoginEmail,
     setLoginPassword,
     setLoginError,

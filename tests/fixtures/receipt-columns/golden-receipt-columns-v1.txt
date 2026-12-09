@@ -21,7 +21,7 @@ rule=32 maxFontA=32 max=32
 010 32A |Item              Qty     Amount|
 011 32A |--------------------------------|
 012 32A |Espresso Doppio    2    Rs500.00|
-013 32A |  + Oat milk x2         Rs160.00|
+013 32A |+ Oat milk x2|
 014 18A |  Note: Less sugar|
 015 32A |Extra Long         1    Rs420.00|
 016 11A |Caramelized|
@@ -53,7 +53,7 @@ rule=42 maxFontA=42 max=42
 009 42A |Item                        Qty     Amount|
 010 42A |------------------------------------------|
 011 42A |Espresso Doppio              2    Rs500.00|
-012 42A |  + Oat milk x2                   Rs160.00|
+012 42A |+ Oat milk x2|
 013 18A |  Note: Less sugar|
 014 42A |Extra Long Caramelized       1    Rs420.00|
 015 18A |Vanilla Bean Creme|
@@ -83,7 +83,7 @@ rule=48 maxFontA=48 max=48
 009 48A |Item                              Qty     Amount|
 010 48A |------------------------------------------------|
 011 48A |Espresso Doppio                    2    Rs500.00|
-012 48A |  + Oat milk x2                         Rs160.00|
+012 48A |+ Oat milk x2|
 013 18A |  Note: Less sugar|
 014 48A |Extra Long Caramelized Vanilla     1    Rs420.00|
 015 33A |Bean Creme Frappuccino With Extra|
@@ -109,7 +109,7 @@ rule=32 maxFontA=32 max=32
 007 32A |Item              Qty     Amount|
 008 32A |--------------------------------|
 009 32A |Espresso Doppio   2     Rs500.00|
-010 32A |  + Oat milk x2         Rs160.00|
+010 32A |+ Oat milk x2|
 011 18A |  Note: Less sugar|
 012 32A |Extra Long        1     Rs420.00|
 013 11A |Caramelized|
@@ -143,7 +143,7 @@ rule=42 maxFontA=42 max=42
 006 42A |Item                        Qty     Amount|
 007 42A |------------------------------------------|
 008 42A |Espresso Doppio             2     Rs500.00|
-009 42A |  + Oat milk x2                   Rs160.00|
+009 42A |+ Oat milk x2|
 010 18A |  Note: Less sugar|
 011 42A |Extra Long Caramelized      1     Rs420.00|
 012 18A |Vanilla Bean Creme|
@@ -175,7 +175,7 @@ rule=48 maxFontA=48 max=48
 006 48A |Item                              Qty     Amount|
 007 48A |------------------------------------------------|
 008 48A |Espresso Doppio                   2     Rs500.00|
-009 48A |  + Oat milk x2                         Rs160.00|
+009 48A |+ Oat milk x2|
 010 18A |  Note: Less sugar|
 011 48A |Extra Long Caramelized Vanilla    1     Rs420.00|
 012 33A |Bean Creme Frappuccino With Extra|
@@ -209,7 +209,7 @@ rule=32 maxFontA=32 max=33
 010 32A |Espresso Doppio 2|
 011 14A |Rate: Rs250.00|
 012 16A |Amount: Rs500.00|
-013 32A |  + Oat milk x2         Rs160.00|
+013 15A |  + Oat milk x2|
 014 15A |  >> Less sugar|
 015 32A |Extra Long Caramelized Vanill. 1|
 016 14A |Rate: Rs420.00|
@@ -244,7 +244,7 @@ rule=42 maxFontA=42 max=42
 008 42A |Item                   Qty    Rate     Amt|
 009 42A |──────────────────────────────────────────|
 010 42A |Espresso Doppio          2Rs250.00Rs500.00|
-011 42A |  + Oat milk x2                   Rs160.00|
+011 15A |  + Oat milk x2|
 012 15A |  >> Less sugar|
 013 42A |Extra Long Caramelized Vanilla Bean Cre. 1|
 014 14A |Rate: Rs420.00|
@@ -279,7 +279,7 @@ rule=32 maxFontA=32 max=42
 008 32A |────────────────────────────────|
 009 32A |Espresso Doppio         Rs500.00|
 010 42  |                              2 x Rs250.00|
-011 32A |  + Oat milk x2         Rs160.00|
+011 15A |  + Oat milk x2|
 012 16A |Note: Less sugar|
 013 32A |Extra Long Caramelized. Rs420.00|
 014 23A |  + No-price extra shot|
@@ -309,7 +309,7 @@ rule=42 maxFontA=42 max=56
 008 42A |──────────────────────────────────────────|
 009 42A |Espresso Doppio                   Rs500.00|
 010 56  |                                            2 x Rs250.00|
-011 42A |  + Oat milk x2                   Rs160.00|
+011 15A |  + Oat milk x2|
 012 16A |Note: Less sugar|
 013 42A |Extra Long Caramelized Vanilla B. Rs420.00|
 014 23A |  + No-price extra shot|

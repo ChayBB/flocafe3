@@ -5,6 +5,7 @@ import { ChefHat, Delete, KeyRound, Mail, UserRound } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { ROLE_LABEL_KEYS } from '@/lib/i18n-enums';
 import type { KdsPinUser, UseKdsConnectionResult } from '@/hooks/useKdsConnection';
+import { PairDeviceForm } from '@/components/auth/PairDeviceForm';
 
 const EMPTY_PIN_USERS: KdsPinUser[] = [];
 
@@ -348,6 +349,12 @@ export function KdsLoginForm({ conn }: { conn: UseKdsConnectionResult }) {
               {conn.loginLoading ? tAuth('signingIn') : tAuth('signIn')}
             </button>
           </form>
+        )}
+
+        {conn.deviceTrusted === false && conn.pairDevice && (
+          <div className="mt-6">
+            <PairDeviceForm onSubmit={conn.pairDevice} />
+          </div>
         )}
 
         <p className="text-xs text-slate-700 dark:text-slate-300 text-center mt-6">

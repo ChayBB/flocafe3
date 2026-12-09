@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { cloudSync } from '../services/cloud-sync';
+import { cloudDayCloseReview } from '../services/qr-cloud/day-close-review';
 import { serializeOperationFailure } from '../lib/operation-failure';
 import Decimal from 'decimal.js';
 import {
@@ -1534,6 +1535,8 @@ router.get('/x-report', requirePermission('reports.view'), (req: Request, res: R
         zNumber: closedRow?.z_number,
         session: null,
         openShifts,
+        qrOrderReview:
+          date === today && !closedRow ? cloudDayCloseReview(periodStart, periodEnd) : null,
         blockingOpenShift: blockingSession
           ? {
               id: blockingSession.id,

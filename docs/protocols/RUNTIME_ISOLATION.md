@@ -9,9 +9,11 @@ depends on effective account permissions and host network policy. Use a
 dedicated non-administrator `FloCafeQA` account. Before running candidate code,
 record effective read and write denials under that account for the protected
 checkout, live database, production settings, credentials and backup vault.
-Keep the account outside privileged groups. Wide inherited read access on
-the protected checkout blocks native QA. Production ACL changes require
-separate approval.
+Keep the account outside privileged groups. Effective read or write access for
+the QA account on any protected path blocks native QA; wide inherited grants on
+the protected checkout are acceptable only while an explicit effective denial
+for the QA account is verified. Production ACL changes require separate
+approval.
 
 Run `preflight.ps1 -RuntimePreflight -RunId <run>` to inspect canonical paths,
 account resolution and current listeners. Keep source within the approved

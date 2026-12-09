@@ -12,7 +12,7 @@ import * as path from 'node:path';
  * `poll_log`) so existing rows import with their Cloud event ids intact and deduplicate.
  */
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS inbox_events (
@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS order_status_sync (
   cloud_order_id TEXT NOT NULL,
   pos_item_ids TEXT NOT NULL,
   last_payload TEXT,
+  last_revision INTEGER NOT NULL DEFAULT 0,
   done INTEGER NOT NULL DEFAULT 0,
   attempts INTEGER NOT NULL DEFAULT 0,
   retry_at INTEGER NOT NULL DEFAULT 0,
@@ -78,6 +79,24 @@ CREATE TABLE IF NOT EXISTS table_qr_links (
   url TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   PRIMARY KEY (cloud_url, pos_table_id)
+);
+CREATE TABLE IF NOT EXISTS cloud_menu_ids (
+  cloud_url TEXT PRIMARY KEY,
+  revision TEXT NOT NULL,
+  revision_hash TEXT NOT NULL,
+  ids TEXT NOT NULL,
+  fetched_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS local_order_sync (
+  cloud_url TEXT NOT NULL,
+  client_key TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  retry_at INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (cloud_url, client_key)
 );
 CREATE TABLE IF NOT EXISTS deleted_pos_tables (
   pos_table_id TEXT PRIMARY KEY,
@@ -177,6 +196,17 @@ export function openInbox(): Database.Database {
     if (version < SCHEMA_VERSION) {
       opened.transaction(() => {
         opened.exec(SCHEMA);
+        if (
+          !opened
+            .prepare(
+              "SELECT 1 FROM pragma_table_info('order_status_sync') WHERE name = 'last_revision'",
+            )
+            .get()
+        ) {
+          opened.exec(
+            'ALTER TABLE order_status_sync ADD COLUMN last_revision INTEGER NOT NULL DEFAULT 0',
+          );
+        }
         opened.pragma(`user_version = ${SCHEMA_VERSION}`);
       })();
     }

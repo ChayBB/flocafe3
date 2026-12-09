@@ -30,6 +30,8 @@ import { parseDbTimestamp } from '@/lib/utils';
 import { StaffAllTables } from './StaffAllTables';
 import { StaffTableRangeForm } from './StaffTableRangeForm';
 import { StaffWorkCalendar, type WorkCalendarData } from './StaffWorkCalendar';
+import { OrderingLayoutSettings } from './OrderingLayoutSettings';
+import type { StaffOrderingFeatures, StaffOrderingPrefs } from '@shared/staff-ordering';
 
 type ProfileData = {
   business_date: string;
@@ -97,6 +99,9 @@ export function StaffProfile({
   fontScale,
   onFontScale,
   formatMoney,
+  orderingPrefs,
+  orderingFeatures,
+  onOrderingPrefs,
   onClose,
   onOrders,
   onTable,
@@ -114,6 +119,9 @@ export function StaffProfile({
   fontScale: number;
   onFontScale: (scale: number) => void;
   formatMoney: (amount: number) => string;
+  orderingPrefs: StaffOrderingPrefs;
+  orderingFeatures: StaffOrderingFeatures;
+  onOrderingPrefs: (prefs: StaffOrderingPrefs) => void;
   onClose: () => void;
   onOrders: () => void;
   onTable: (id?: string) => void;
@@ -615,6 +623,17 @@ export function StaffProfile({
                 </div>
               </div>
             </section>
+          )}
+          {panel === 'preferences' && (
+            <OrderingLayoutSettings
+              prefs={orderingPrefs}
+              features={orderingFeatures}
+              cardClassName={`mt-4 ${card}`}
+              onSave={(prefs) => {
+                onOrderingPrefs(prefs);
+                toast.success(t('orderingSaved'));
+              }}
+            />
           )}
         </main>
         {panel === 'profile' && (

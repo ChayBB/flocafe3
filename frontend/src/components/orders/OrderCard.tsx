@@ -50,6 +50,7 @@ import { useFormatCurrency } from '@/hooks/useFormatCurrency';
 import { useFormatDate } from '@/hooks/useFormatDate';
 import { parseDbTimestamp } from '@/lib/utils';
 import { kdsItemLine } from '@/lib/item-options-note';
+import { mergeRepeatedBillLines } from '@/lib/merge-bill-lines';
 import { isTerminalItemStatus } from '../../../../shared/order-item-status';
 import {
   canCheckoutOrder,
@@ -110,6 +111,21 @@ export const itemStatusDot: Record<OrderItem['status'], { dot: string; labelKey:
 
 export function itemAwaitingWeight(item: OrderItem): boolean {
   return Boolean(item.weight_pending) && !isTerminalItemStatus(item.status);
+}
+
+/** One row per dish: repeated rounds with the same name, options, note and price add up. */
+export function mergeOrderItemLines(items: readonly OrderItem[]) {
+  return mergeRepeatedBillLines(items, (item) => {
+    const line = kdsItemLine(item);
+    const total = Number(item.total);
+    return {
+      label: JSON.stringify([line.name, line.instructions ?? '']),
+      quantity: Number(item.quantity) || 0,
+      unitPrice: Number(item.unit_price) || 0,
+      total: Number.isFinite(total) ? total : Number(item.subtotal) || 0,
+      mergeable: !itemAwaitingWeight(item) && item.weight == null,
+    };
+  });
 }
 
 export function orderAwaitingWeight(order: Order): boolean {

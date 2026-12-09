@@ -4,6 +4,7 @@ import { getDatabase, getSettingValue } from '../db';
 import { getHttpRequestSignal } from '../shutdown';
 import { requirePermission } from '../services/authorization';
 import { rateLimit } from '../middleware/security';
+import { guestOrderAccess, setGuestOrderAccess } from '../services/guest-order-access';
 import {
   QR_CLOUD_SETTING_KEYS,
   QrCloudConfigError,
@@ -33,6 +34,7 @@ import {
 import { buildCloudCatalog, uploadCatalogImages } from '../services/qr-cloud/catalog';
 import { markBestsellersUnsynced } from '../services/qr-cloud/bestsellers';
 import { markSmartMenuUnsynced } from '../services/qr-cloud/smart-menu';
+import { refreshCloudMenuIds } from '../services/qr-cloud/local-order-sync';
 import {
   acceptCloudOrder,
   CloudOrderError,
@@ -241,6 +243,7 @@ router.post(
       }
       markBestsellersUnsynced();
       markSmartMenuUnsynced();
+      void refreshCloudMenuIds().catch(() => false);
       return res.json({
         revision: published.revision,
         count: published.count,
@@ -429,6 +432,24 @@ function sanitizedConfig() {
     paired_branch: getSettingValue(QR_CLOUD_SETTING_KEYS.pairedBranch) || null,
   };
 }
+
+router.get('/order-access', requirePermission('settings.view'), (_req, res) => {
+  res.json({ access: guestOrderAccess() });
+});
+
+router.post('/order-access', requirePermission('settings.manage'), (req, res) => {
+  const state = req.body?.state;
+  if (state !== 'OPEN' && state !== 'PAUSED' && state !== 'CLOSED') {
+    res.status(400).json({ error: 'Invalid ordering state' });
+    return;
+  }
+  const actor = String((req as Request & { user?: { userId: string } }).user?.userId ?? '');
+  if (!actor) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  res.json({ access: setGuestOrderAccess(state, actor) });
+});
 
 router.get('/', requirePermission('settings.view'), (_req: Request, res: Response) => {
   res.json({ config: sanitizedConfig(), status: getQrCloudStatus() });

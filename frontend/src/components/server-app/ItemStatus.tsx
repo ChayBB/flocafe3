@@ -63,12 +63,18 @@ export function ItemStatusBadge({
 }) {
   const t = useTranslations('serverApp');
   const style = isCancelledItem(status) ? CANCELLED_STYLE : STAGE_STYLES[stageOf(status)];
+  const label =
+    status === 'cloud_waiting_for_ack'
+      ? t('statusCloudWaitingForAck')
+      : status === 'cloud_pos_accepted'
+        ? t('statusCloudAccepted')
+        : t(style.key);
   return (
     <span
       data-testid="server-app-item-status"
       className={`shrink-0 whitespace-nowrap rounded-full font-medium ${className} ${style.className}`}
     >
-      {t(style.key)}
+      {label}
     </span>
   );
 }

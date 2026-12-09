@@ -1,4 +1,10 @@
 import { selectedKdsStationIds, selectableKdsStations } from './services/kds-station-selection';
+import {
+  deviceNotPaired,
+  handlePairDevice,
+  isTrustedDevice,
+  trustDevice,
+} from './services/trusted-devices';
 import express, { Express, Request, Response, NextFunction } from 'express';
 import expressRateLimit from 'express-rate-limit';
 import cors from 'cors';
@@ -384,6 +390,7 @@ export function startKdsServer(): Promise<void> {
           getJWTSecret(),
         );
 
+        trustDevice(req, res, user.id, 'password');
         res.json({
           access_token: token,
           user: {
@@ -405,11 +412,17 @@ export function startKdsServer(): Promise<void> {
       }
     });
 
-    app.get('/api/auth/pin-users', authRateLimit({ max: 600 }), (_req: Request, res: Response) => {
+    app.post('/api/auth/pair-device', authRateLimit(), (req: Request, res: Response) => {
+      if (!isKdsEnabled()) return res.status(404).json({ error: 'Not found' });
+      handlePairDevice(req, res);
+    });
+
+    app.get('/api/auth/pin-users', authRateLimit({ max: 600 }), (req: Request, res: Response) => {
       if (!isKdsEnabled()) {
         return res.status(404).json({ error: 'Not found' });
       }
       try {
+        if (!isTrustedDevice(req)) return res.json({ users: [], device_trusted: false });
         const db = getDatabase();
         const rows = db
           .prepare(
@@ -437,6 +450,7 @@ export function startKdsServer(): Promise<void> {
         });
 
         res.json({
+          device_trusted: true,
           users: eligible.map((row) => ({
             id: String(row.id),
             name: String(row.name),
@@ -472,6 +486,7 @@ export function startKdsServer(): Promise<void> {
         if (!isKdsEnabled()) {
           return res.status(404).json({ error: 'Not found' });
         }
+        if (!isTrustedDevice(req)) return deviceNotPaired(res);
         try {
           const ip = req.ip || req.socket.remoteAddress || 'unknown';
           const { user_id, pin, rememberMe, remember_me } = req.body || {};

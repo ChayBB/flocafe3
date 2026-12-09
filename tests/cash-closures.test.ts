@@ -41,6 +41,7 @@ const request = require('supertest');
 const {
   initDatabase,
   getDatabase,
+  upsertSettings,
   closeDatabase,
   now,
   dayBoundsInTimezone,
@@ -50,6 +51,8 @@ const {
 } = require('../main/db');
 const { getJWTSecret } = require('../main/routes/auth');
 const { cloudSync } = require('../main/services/cloud-sync');
+const { guestOrderAccess, setGuestOrderAccess } = require('../main/services/guest-order-access');
+const { closeInbox, openInbox } = require('../main/services/qr-cloud/inbox');
 const { cashClosureRoutes } = require('../main/routes/cash-closures');
 const { reportRoutes } = require('../main/routes/reports');
 const { getCurrencyFractionDigits, resolveTenantCurrency } = require('../main/countries');
@@ -438,6 +441,56 @@ async function main() {
       // UTC date — the regression we care about is the path that uses
       // localDateInTimezone(...) instead of new Date().toISOString().slice(0,10).
       const todayLocal = new Date().toISOString().slice(0, 10);
+      setGuestOrderAccess('OPEN', ownerId);
+      const cloudUrl = 'https://ordering.example.test';
+      upsertSettings({ qr_cloud_enabled: '1', qr_cloud_url: cloudUrl });
+      const inbox = openInbox();
+      const insertEvent = inbox.prepare(`
+        INSERT INTO inbox_events (event_id, kind, payload_json, cloud_created_at, status, last_error)
+        VALUES (?, 'order.created', '{}', ?, ?, ?)
+      `);
+      insertEvent.run('review-pending', `${todayLocal}T09:00:00Z`, 'received', null);
+      insertEvent.run(
+        'review-unknown',
+        `${todayLocal}T09:00:00Z`,
+        'received',
+        'pos_retry_required',
+      );
+      insertEvent.run('review-accepted', `${todayLocal}T09:00:00Z`, 'applied', null);
+      insertEvent.run('review-old', '2000-01-01T09:00:00Z', 'received', null);
+      inbox
+        .prepare(`
+        INSERT INTO order_acceptances (event_id, actor_id, pos_order_number, accepted_at)
+        VALUES ('review-accepted', ?, 'ORD-REVIEW', ?)
+      `)
+        .run(ownerId, `${todayLocal} 09:00:00`);
+      inbox
+        .prepare(`
+        INSERT INTO order_ack_jobs (event_id, cloud_url, cloud_order_id, pos_receipt_id)
+        VALUES ('review-accepted', ?, 'review-cloud-order', 'review-receipt')
+      `)
+        .run(cloudUrl);
+      const review = await request(app)
+        .get(`/api/reports/x-report?date=${todayLocal}`)
+        .set('Authorization', `Bearer ${ownerToken}`);
+      assertEqual(
+        review.body.xReport?.qrOrderReview?.pending,
+        1,
+        'preflight counts current pending QR orders',
+      );
+      assertEqual(
+        review.body.xReport?.qrOrderReview?.unresolved,
+        1,
+        'preflight counts uncertain QR deliveries',
+      );
+      assertEqual(
+        review.body.xReport?.qrOrderReview?.unacknowledged,
+        1,
+        'preflight counts receipts awaiting ACK',
+      );
+      inbox
+        .prepare('UPDATE order_ack_jobs SET acknowledged_at = ? WHERE event_id = ?')
+        .run(`${todayLocal} 09:01:00`, 'review-accepted');
       // Seed zero-value bills + refunds on today so the close actually stores
       // a snapshot (otherwise 409 from the prior section would fire).
       seedPaidBill({
@@ -455,6 +508,19 @@ async function main() {
         201,
         `tenant-local today is accepted regardless of host clock (got ${today.status}, body=${JSON.stringify(today.body)})`,
       );
+      assertEqual(guestOrderAccess()?.state, 'CLOSED', 'a successful day close stops QR ordering');
+      assertEqual(
+        today.body.qrOrderReview?.unacknowledged,
+        0,
+        'day close reads the latest receipt state',
+      );
+      assertEqual(
+        today.body.qrOrderReview?.pending,
+        1,
+        'pending deliveries remain for staff review',
+      );
+      upsertSettings({ qr_cloud_enabled: '0', qr_cloud_url: '' });
+      closeInbox();
     }
 
     console.log('\n3. Snapshot math: 1 cash bill + 1 card bill, no refunds');
@@ -2142,6 +2208,7 @@ async function main() {
           )
           .run(cashierId);
         const staleShiftId = Number(staleShiftInsert.lastInsertRowid);
+        setGuestOrderAccess('OPEN', ownerId);
 
         const blockedSameDay = await request(app)
           .post('/api/cash-closures')
@@ -2161,6 +2228,11 @@ async function main() {
           'open_shift_blocks_day_close',
           'same-day open shift returns open_shift_blocks_day_close',
         );
+        assertEqual(
+          guestOrderAccess()?.state,
+          'OPEN',
+          'closing a past day does not pause current QR ordering',
+        );
 
         const blockedNextDay = await request(app)
           .post('/api/cash-closures')
@@ -2179,6 +2251,11 @@ async function main() {
           blockedNextDay.body?.display_code,
           'open_shift_blocks_day_close',
           'multi-day stale open shift returns open_shift_blocks_day_close',
+        );
+        assertEqual(
+          guestOrderAccess()?.state,
+          'CLOSING',
+          'a rejected day close keeps QR orders paused',
         );
         assertEqual(
           Number(blockedNextDay.body?.blocking_shift?.id),

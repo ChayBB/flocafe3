@@ -84,6 +84,10 @@ interface XReport {
     opened_by_name: string;
     opened_at: string;
   } | null;
+  qrOrderReview?:
+    | { available: true; pending: number; unacknowledged: number; unresolved: number }
+    | { available: false }
+    | null;
 }
 
 /** Immutable close-of-day snapshot returned by POST /api/cash-closures and
@@ -607,6 +611,7 @@ export function useCashClose() {
         counted_cash_cents: countedCashCents,
       });
       setClosedZ(res.data.zReport);
+      setXReport((previous) => previous && { ...previous, qrOrderReview: res.data.qrOrderReview });
       setHydratedZ(false);
       setCloseStep(3);
     } catch (err: unknown) {

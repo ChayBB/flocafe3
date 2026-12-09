@@ -1,4 +1,11 @@
 import express, { Express, Request, Response, NextFunction } from 'express';
+import { serverAppGuestRoutesGate } from './lib/server-app-guest-routes';
+import {
+  deviceNotPaired,
+  handlePairDevice,
+  isTrustedDevice,
+  trustDevice,
+} from './services/trusted-devices';
 import cors from 'cors';
 import expressRateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
@@ -101,7 +108,8 @@ import {
   SERVER_APP_API_RATE_LIMIT_KEY,
   resolveServerAppApiRateLimit,
 } from './lib/server-app-rate-limit';
-import { callMainApiAsGuest, ensureGuestUser, placeGuestOrder } from './lib/guest-order-placement';
+import { callMainApiAsGuest, ensureGuestUser } from './lib/guest-order-placement';
+import { submitGuestTableOrder } from './lib/guest-order-submit';
 import { staffDaySummary } from './lib/staff-profile-summary';
 import { recordClientError, recordRateLimited } from './lib/client-error-log';
 import { requestOrderBill } from './services/orders';
@@ -111,10 +119,8 @@ import {
   addGuestDevice,
   currentGuestTableSession,
   findGuestDevice,
-  gateGuestOrder,
   openGuestTableSession,
   requestGuestUnlock,
-  releaseGuestOrderQuota,
 } from './lib/guest-table-session';
 import { startQrRelay, stopQrRelay } from './services/qr-relay';
 import {
@@ -326,6 +332,7 @@ export function startServerApp(): Promise<void> {
       res.setHeader('Referrer-Policy', 'no-referrer');
       next();
     });
+    app.use(serverAppGuestRoutesGate);
     // Guests send a few order lines; parsed first, so the larger staff limit never applies to them.
     app.use('/api/guest', express.json({ limit: GUEST_JSON_BODY_LIMIT }));
     app.use(express.json({ limit: API_JSON_BODY_LIMIT }));
@@ -481,6 +488,7 @@ export function startServerApp(): Promise<void> {
           return res
             .status(400)
             .json({ error: 'Staff name or email and code or password required' });
+        if (codeOnly && !isTrustedDevice(req)) return deviceNotPaired(res);
         const secret = String(password);
 
         const db = getDatabase();
@@ -594,6 +602,7 @@ export function startServerApp(): Promise<void> {
         );
 
         recordClockIn(db, user.id, 'server_app');
+        trustDevice(req, res, user.id, 'password');
         res.json({
           access_token: token,
           user: {
@@ -612,9 +621,15 @@ export function startServerApp(): Promise<void> {
       }
     });
 
-    app.get('/api/auth/pin-users', authRateLimit({ max: 600 }), (_req: Request, res: Response) => {
+    app.post('/api/auth/pair-device', authRateLimit(), (req: Request, res: Response) => {
+      if (!isServerAppEnabled()) return res.status(404).json({ error: 'Not found' });
+      handlePairDevice(req, res);
+    });
+
+    app.get('/api/auth/pin-users', authRateLimit({ max: 600 }), (req: Request, res: Response) => {
       if (!isServerAppEnabled()) return res.status(404).json({ error: 'Not found' });
       try {
+        if (!isTrustedDevice(req)) return res.json({ users: [], device_trusted: false });
         const db = getDatabase();
         const rows = db
           .prepare(
@@ -635,6 +650,7 @@ export function startServerApp(): Promise<void> {
         const eligible = rows.filter((row) => hasPermission(row.id, 'server-app.use'));
 
         res.json({
+          device_trusted: true,
           users: eligible.map((row) => ({
             id: String(row.id),
             name: String(row.name),
@@ -668,6 +684,7 @@ export function startServerApp(): Promise<void> {
       }),
       async (req: Request, res: Response) => {
         if (!isServerAppEnabled()) return res.status(404).json({ error: 'Not found' });
+        if (!isTrustedDevice(req)) return deviceNotPaired(res);
         try {
           const ip = req.ip || req.socket.remoteAddress || 'unknown';
           const { user_id, pin, remember_me, rememberMe } = req.body || {};
@@ -1160,43 +1177,13 @@ export function startServerApp(): Promise<void> {
               .status(400)
               .json({ error: 'An order key is required', code: 'idempotency_key_required' });
           }
-          const items = sanitized.items;
-          const quantity = items.reduce((sum, item) => sum + item.quantity, 0);
-          let counted = false;
-          const outcome = await placeGuestOrder(req, { tableId: row.id, items, note, key }, () => {
-            const gate = gateGuestOrder(db, found, {
-              quantity,
-              key,
-              payload: { items, note, device_id: found.device.id },
-            });
-            if (gate.kind === 'cooldown') {
-              return {
-                status: 429,
-                body: {
-                  code: 'order_cooldown',
-                  error: 'Please wait a moment before ordering again',
-                  retry_after: gate.retryAfter,
-                },
-              };
-            }
-            if (gate.kind === 'held') {
-              return gate.rejected
-                ? {
-                    status: 409,
-                    body: { code: 'order_rejected', error: 'Staff did not accept this order' },
-                  }
-                : { status: 202, body: { code: 'order_held', held: true } };
-            }
-            counted = true;
-            return null;
+          const outcome = await submitGuestTableOrder(req, db, found, {
+            tableId: row.id,
+            items: sanitized.items,
+            note,
+            key,
           });
-          if (outcome.kind === 'held') return res.status(outcome.status).json(outcome.body);
-          if (outcome.kind === 'failed') {
-            if (counted) releaseGuestOrderQuota(db, found.session.id, quantity);
-            return res
-              .status(outcome.status)
-              .json({ error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}) });
-          }
+          if (outcome.kind === 'refused') return res.status(outcome.status).json(outcome.body);
           res
             .status(201)
             .json({ success: true, order_number: outcome.orderNumber, idempotency_key: key });
@@ -1237,6 +1224,9 @@ export function startServerApp(): Promise<void> {
     );
     app.put('/api/quick-order/prefs', serverAppApiRateLimit, requireServerAppAuth, (req, res) =>
       forwardToMainApi(req, res, '/quick-order/prefs'),
+    );
+    app.get('/api/staff-ordering', serverAppApiRateLimit, requireServerAppAuth, (req, res) =>
+      forwardToMainApi(req, res, '/staff-ordering'),
     );
     app.put(
       '/api/quick-order/store-pins',

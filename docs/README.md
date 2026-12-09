@@ -64,6 +64,7 @@ Recurring procedures with an outcome.
 | Page | Subject |
 | --- | --- |
 | [adding-a-tax-pack.md](guides/adding-a-tax-pack.md) | Authoring and shipping a country tax pack. |
+| [local-qr-gateway-network.md](guides/local-qr-gateway-network.md) | Preparing the router, DNS, firewall, and certificate so guests on the shop Wi-Fi order through the local QR gateway. |
 | [code-search.md](guides/code-search.md) | Setting up optional local indexed code search for agents and contributors. |
 | [showcase-recording.md](guides/showcase-recording.md) | Capturing and transcoding automated visual feature showcase assets. |
 | [testing-printers.md](guides/testing-printers.md) | Validating a physical printer against the print pipeline. |

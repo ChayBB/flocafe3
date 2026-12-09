@@ -204,6 +204,24 @@ function toPem(der: Buffer): string {
   return `-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----\n`;
 }
 
+/** PKCS#10 request for one DNS name (CN and SAN), for a publicly trusted CA to sign. */
+export function createCertificateRequest(host: string, key: KeyPair): Buffer {
+  const subject = sequence(set(sequence(oid(OID.commonName), utf8(host))));
+  const san = sequence(tlv(0x82, Buffer.from(host, 'ascii')));
+  const extensionRequest = sequence(
+    oid('1.2.840.113549.1.9.14'),
+    set(sequence(extension(OID.subjectAltName, false, san))),
+  );
+  const info = sequence(
+    integerFromNumber(0),
+    subject,
+    spkiDer(key.publicKey),
+    tlv(0xa0, extensionRequest),
+  );
+  const signature = crypto.sign('sha256', info, key.privateKey);
+  return sequence(info, sequence(oid(OID.ecdsaWithSha256)), bitString(signature));
+}
+
 export interface IssuedCertificate {
   der: Buffer;
   pem: string;

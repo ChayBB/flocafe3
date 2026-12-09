@@ -70,6 +70,13 @@ import {
 } from '../services/posthog-identity';
 import { recordClockIn, recordClockOut } from '../services/attendance';
 
+import {
+  deviceNotPaired,
+  handlePairDevice,
+  isTrustedDevice,
+  trustDevice,
+} from '../services/trusted-devices';
+
 const router = Router();
 
 const JWT_EXPIRES_IN_SECONDS = 24 * 60 * 60;
@@ -381,6 +388,7 @@ router.post(
 
       resetSuccessfulLogin(ip);
       recordClockIn(db, user.id, 'pos');
+      trustDevice(req, res, currentUser.id, 'password');
 
       const remember = !!rememberMe;
       const iat = nextTokenIatSeconds();
@@ -428,6 +436,7 @@ router.post(
 
 router.get('/pin-users', authRateLimit({ max: 600 }), (req: Request, res: Response) => {
   try {
+    if (!isTrustedDevice(req)) return res.json({ users: [], device_trusted: false });
     const scope = typeof req.query.scope === 'string' ? req.query.scope : '';
     if (scope === 'kds' && !isKdsEnabled()) {
       return res.json({ users: [] });
@@ -462,6 +471,7 @@ router.get('/pin-users', authRateLimit({ max: 600 }), (req: Request, res: Respon
         : rows;
 
     res.json({
+      device_trusted: true,
       users: filteredRows.map((row) => ({
         id: String(row.id),
         name: String(row.name),
@@ -728,6 +738,7 @@ router.post(
   }),
   asyncHandler(async (req: Request, res: Response) => {
     try {
+      if (!isTrustedDevice(req)) return deviceNotPaired(res);
       const ip = req.ip || req.socket.remoteAddress || 'unknown';
       const { user_id, pin, rememberMe } = req.body || {};
       const userId = typeof user_id === 'string' ? user_id.trim() : '';
@@ -791,6 +802,8 @@ router.post(
     }
   }),
 );
+
+router.post('/pair-device', authRateLimit(), handlePairDevice);
 
 // ── POST /api/auth/tenants/select ─────────────────────────────────────────────
 // Frontend calls this after login (even when auto-selecting the single tenant).

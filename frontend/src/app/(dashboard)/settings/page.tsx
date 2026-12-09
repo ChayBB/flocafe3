@@ -90,6 +90,8 @@ import toast from 'react-hot-toast';
 import { formatPhoneLocal, normalizeOptionalPhone } from '@/lib/phone';
 import { useConfirm } from '@/hooks/use-confirm';
 import { CloudConnectorSettings } from '@/components/settings/CloudConnectorSettings';
+import { LocalOfflineModeSettings } from '@/components/settings/LocalOfflineModeSettings';
+import { TrustedDevicesSettings } from '@/components/settings/TrustedDevicesSettings';
 import { MasterPinPrompt } from '@/components/settings/MasterPinPrompt';
 import AutoUpdateCheckToggle from '@/components/settings/AutoUpdateCheckToggle';
 import BetaChannelToggle from '@/components/settings/BetaChannelToggle';
@@ -129,6 +131,7 @@ import { SettingsTabShell } from '@/components/settings/SettingsTabShell';
 import { MarketingMembersCard } from '@/components/settings/MarketingMembersCard';
 import { QrMenuSettingsTab } from '@/components/settings/QrMenuSettingsTab';
 import { BestsellerSettingsCard } from '@/components/settings/BestsellerSettingsCard';
+import { StaffOrderingSettingsCard } from '@/components/settings/StaffOrderingSettingsCard';
 import { SmartMenuSettingsCard } from '@/components/settings/SmartMenuSettingsCard';
 import { CountersSettingsTab } from '@/components/settings/CountersSettingsTab';
 import { CustomersSettingsTab } from '@/components/settings/CustomersSettingsTab';
@@ -6338,6 +6341,8 @@ export default function SettingsPage() {
             <SettingsTabShell>
               <SecureNetworkCard canManage={isAdmin} />
 
+              <StaffOrderingSettingsCard />
+
               <div
                 data-setting-section="server-app-enable"
                 className="bg-card rounded-xl border border-border p-6"
@@ -7668,6 +7673,8 @@ export default function SettingsPage() {
           <TabsContent value="orderflow">
             <SettingsTabShell title={t('tabOrderflow')}>
               <CloudConnectorSettings guestQrEnabled={guestQrOrderingEnabled} canManage={isAdmin} />
+              <LocalOfflineModeSettings canManage={isAdmin} />
+              {isAdmin && <TrustedDevicesSettings />}
               {/* OrderFlow — online orders */}
               <div
                 data-setting-section="orderflow-online-orders"

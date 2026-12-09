@@ -11,6 +11,7 @@ import { lastOwnerReportSuccessAt } from './owner-report';
 import { printHealth } from './print-health';
 import { portalOutboxStats } from './event-outbox';
 import { readApprovedCa } from './tls';
+import { guestOrderAccess } from '../guest-order-access';
 
 type ServiceState = 'ok' | 'warning' | 'error' | 'unknown' | 'off';
 interface Service {
@@ -32,6 +33,7 @@ export interface HeartbeatPayload {
     disk_free_mb: number | null;
   };
   business_open: boolean | null;
+  order_admission?: NonNullable<ReturnType<typeof guestOrderAccess>>;
   services: Record<string, Service>;
   sync: {
     report_last_success_at: string | null;
@@ -160,6 +162,7 @@ export function buildHeartbeat(
   const disk = diskUsage();
   const state = activeProbes.connectorState();
   const connector = connectorService(state);
+  const admission = guestOrderAccess();
   return {
     v: 1,
     sent_at: new Date().toISOString(),
@@ -179,6 +182,7 @@ export function buildHeartbeat(
       disk_free_mb: disk.freeMb,
     },
     business_open: businessOpen(),
+    ...(admission ? { order_admission: admission } : {}),
     services: {
       local_api: running(activeProbes.localApiRunning(), 'local API'),
       database: databaseService(),

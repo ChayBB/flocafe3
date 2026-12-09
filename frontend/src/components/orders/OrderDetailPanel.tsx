@@ -84,6 +84,7 @@ import {
   itemStatusDot,
   whatsappReceiptStatusBadge,
   itemAwaitingWeight,
+  mergeOrderItemLines,
   orderAwaitingWeight,
   orderPendingLabelKey,
   pendingPriceLabelKey,
@@ -225,6 +226,7 @@ function OrderDetailContent({
   const [showVoidedItems, setShowVoidedItems] = useState(false);
   const [showPrintActivity, setShowPrintActivity] = useState(false);
   const [pendingResolveIds, setPendingResolveIds] = useState<number[]>([]);
+  const [openLine, setOpenLine] = useState<string | null>(null);
   const [foodFilter, setFoodFilter] = useState<{ orderId: number; stage: FoodStage } | null>(null);
   const itemEditBlocked = (itemId: number) => pendingResolveIds.includes(itemId);
 
@@ -356,6 +358,126 @@ function OrderDetailContent({
         return <ShoppingBag size={13} className="shrink-0 text-muted-foreground" />;
     }
   })();
+
+  const renderItemRow = (item: OrderItem, nested = false) => {
+    const dotConfig = itemStatusDot[item.status] || itemStatusDot.pending;
+    const { name: heading, instructions } = kdsItemLine(item);
+    return (
+      <div
+        key={item.id}
+        data-testid={nested ? 'order-detail-item-round' : 'order-detail-item'}
+        className={nested ? 'text-sm ps-3 border-s-2 border-border' : 'text-sm'}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${dotConfig.dot}`}
+              title={tOrders(dotConfig.labelKey)}
+            />
+            <span className="font-semibold text-foreground shrink-0">{item.quantity}x</span>
+            <span className="text-foreground truncate" title={heading}>
+              {heading}
+            </span>
+            {item.weight != null && (
+              <span className="text-xs text-muted-foreground shrink-0 tabular-nums">
+                {tOrders('weightAmount', { weight: Number(item.weight).toFixed(2) })}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {itemAwaitingWeight(item) ? (
+              onWeighItem && !isPaid && order.status !== 'completed' ? (
+                <button
+                  type="button"
+                  onClick={() => onWeighItem(order, item)}
+                  className="font-semibold text-orange-600 dark:text-orange-400 underline underline-offset-2 hover:text-orange-700 dark:hover:text-orange-300"
+                >
+                  {tPos(pendingPriceLabelKey(item))}
+                </button>
+              ) : (
+                <span className="font-semibold text-orange-600 dark:text-orange-400">
+                  {tPos(pendingPriceLabelKey(item))}
+                </span>
+              )
+            ) : (
+              <span className="text-muted-foreground font-medium">{fmt(Number(item.total))}</span>
+            )}
+            {canEditItems &&
+              onEditItem &&
+              !isPaid &&
+              !itemEditLocked &&
+              !['completed', 'cancelled'].includes(order.status) &&
+              !itemEditBlocked(item.id) && (
+                <button
+                  type="button"
+                  onClick={() => onEditItem(order, item)}
+                  className="size-8 flex items-center justify-center text-muted-foreground hover:text-foreground rounded-md hover:bg-muted transition-colors"
+                  title={tOrders('editItem')}
+                >
+                  <Pencil size={14} />
+                </button>
+              )}
+            {canOverridePrice &&
+              onOverridePrice &&
+              !isPaid &&
+              !itemEditLocked &&
+              !['completed', 'cancelled'].includes(order.status) &&
+              !['cancelled', 'voided', 'void_adjustment'].includes(item.status) &&
+              !itemEditBlocked(item.id) && (
+                <button
+                  type="button"
+                  onClick={() => onOverridePrice(order, item)}
+                  className="size-8 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 rounded-md hover:bg-muted transition-colors touch-manipulation"
+                  title={tOrders('overridePrice')}
+                >
+                  <Tag size={14} />
+                </button>
+              )}
+            {canCancelItems &&
+              !isPaid &&
+              !itemEditLocked &&
+              !['completed', 'cancelled'].includes(order.status) &&
+              !itemEditBlocked(item.id) && (
+                <div className="flex items-center gap-1 ms-1">
+                  {(item.status === 'pending' || item.status === 'preparing') && onDeleteItem && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteItem(order.id, item.id)}
+                      className="size-8 flex items-center justify-center text-red-400 hover:text-red-600 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                      title={tCommon('removeItem')}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                  {item.status === 'ready' && onVoidItem && (
+                    <button
+                      type="button"
+                      onClick={() => onVoidItem(order.id, item.id, heading)}
+                      className="size-8 flex items-center justify-center text-red-400 hover:text-red-600 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                      title={tOrders('voidItem')}
+                    >
+                      <Ban size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+          </div>
+        </div>
+        {Boolean(item.price_overridden) && (
+          <div className="ps-6 mt-0.5 text-xs text-amber-600 dark:text-amber-400">
+            {tOrders('priceOverriddenMenu', {
+              price: fmt(Number(item.original_unit_price ?? 0)),
+            })}
+          </div>
+        )}
+        {instructions && (
+          <div className="ps-6 mt-0.5 text-xs text-red-500/90 italic">
+            &quot;{instructions}&quot;
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-card">
@@ -708,121 +830,45 @@ function OrderDetailContent({
             onPendingItemsChanged={setPendingResolveIds}
             onItemEditResolved={onItemEditResolved}
           />
-          {shownItems.map((item: OrderItem) => {
-            const dotConfig = itemStatusDot[item.status] || itemStatusDot.pending;
-            const { name: heading, instructions } = kdsItemLine(item);
+          {mergeOrderItemLines(shownItems).map((line) => {
+            if (line.items.length === 1) return renderItemRow(line.items[0]);
+            const first = line.items[0];
+            const open = openLine === line.key;
+            const dotConfig =
+              itemStatusDot[
+                line.items.find((item) => item.status !== first.status) ? 'pending' : first.status
+              ] || itemStatusDot.pending;
             return (
-              <div key={item.id} data-testid="order-detail-item" className="text-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${dotConfig.dot}`}
-                      title={tOrders(dotConfig.labelKey)}
-                    />
-                    <span className="font-semibold text-foreground shrink-0">{item.quantity}x</span>
-                    <span className="text-foreground truncate" title={heading}>
-                      {heading}
+              <div key={line.key} className="space-y-1.5">
+                <button
+                  type="button"
+                  data-testid="order-detail-item"
+                  aria-expanded={open}
+                  onClick={() => setOpenLine(open ? null : line.key)}
+                  className="w-full flex items-center justify-between gap-2 text-sm text-start min-h-8"
+                >
+                  <span className="flex items-center gap-2 min-w-0 flex-1">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${dotConfig.dot}`} />
+                    <span className="font-semibold text-foreground shrink-0">{line.quantity}x</span>
+                    <span className="text-foreground truncate">{kdsItemLine(first).name}</span>
+                    <span className="text-xs text-muted-foreground shrink-0">
+                      {tPos('billLineRounds', { count: line.items.length })}
                     </span>
-                    {item.weight != null && (
-                      <span className="text-xs text-muted-foreground shrink-0 tabular-nums">
-                        {tOrders('weightAmount', { weight: Number(item.weight).toFixed(2) })}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {itemAwaitingWeight(item) ? (
-                      onWeighItem && !isPaid && order.status !== 'completed' ? (
-                        <button
-                          type="button"
-                          onClick={() => onWeighItem(order, item)}
-                          className="font-semibold text-orange-600 dark:text-orange-400 underline underline-offset-2 hover:text-orange-700 dark:hover:text-orange-300"
-                        >
-                          {tPos(pendingPriceLabelKey(item))}
-                        </button>
-                      ) : (
-                        <span className="font-semibold text-orange-600 dark:text-orange-400">
-                          {tPos(pendingPriceLabelKey(item))}
-                        </span>
-                      )
-                    ) : (
-                      <span className="text-muted-foreground font-medium">
-                        {fmt(Number(item.total))}
-                      </span>
-                    )}
-                    {canEditItems &&
-                      onEditItem &&
-                      !isPaid &&
-                      !itemEditLocked &&
-                      !['completed', 'cancelled'].includes(order.status) &&
-                      !itemEditBlocked(item.id) && (
-                        <button
-                          type="button"
-                          onClick={() => onEditItem(order, item)}
-                          className="size-8 flex items-center justify-center text-muted-foreground hover:text-foreground rounded-md hover:bg-muted transition-colors"
-                          title={tOrders('editItem')}
-                        >
-                          <Pencil size={14} />
-                        </button>
-                      )}
-                    {canOverridePrice &&
-                      onOverridePrice &&
-                      !isPaid &&
-                      !itemEditLocked &&
-                      !['completed', 'cancelled'].includes(order.status) &&
-                      !['cancelled', 'voided', 'void_adjustment'].includes(item.status) &&
-                      !itemEditBlocked(item.id) && (
-                        <button
-                          type="button"
-                          onClick={() => onOverridePrice(order, item)}
-                          className="size-8 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 rounded-md hover:bg-muted transition-colors touch-manipulation"
-                          title={tOrders('overridePrice')}
-                        >
-                          <Tag size={14} />
-                        </button>
-                      )}
-                    {canCancelItems &&
-                      !isPaid &&
-                      !itemEditLocked &&
-                      !['completed', 'cancelled'].includes(order.status) &&
-                      !itemEditBlocked(item.id) && (
-                        <div className="flex items-center gap-1 ms-1">
-                          {(item.status === 'pending' || item.status === 'preparing') &&
-                            onDeleteItem && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteItem(order.id, item.id)}
-                                className="size-8 flex items-center justify-center text-red-400 hover:text-red-600 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
-                                title={tCommon('removeItem')}
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            )}
-                          {item.status === 'ready' && onVoidItem && (
-                            <button
-                              type="button"
-                              onClick={() => onVoidItem(order.id, item.id, heading)}
-                              className="size-8 flex items-center justify-center text-red-400 hover:text-red-600 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
-                              title={tOrders('voidItem')}
-                            >
-                              <Ban size={14} />
-                            </button>
-                          )}
-                        </div>
-                      )}
-                  </div>
-                </div>
-                {Boolean(item.price_overridden) && (
-                  <div className="ps-6 mt-0.5 text-xs text-amber-600 dark:text-amber-400">
-                    {tOrders('priceOverriddenMenu', {
-                      price: fmt(Number(item.original_unit_price ?? 0)),
-                    })}
+                  </span>
+                  <span className="flex items-center gap-1 shrink-0 text-muted-foreground font-medium">
+                    {fmt(line.total)}
+                    <ChevronDown
+                      size={14}
+                      className={`transition-transform ${open ? 'rotate-180' : ''}`}
+                    />
+                  </span>
+                </button>
+                {!open && kdsItemLine(first).instructions && (
+                  <div className="ps-6 text-xs text-red-500/90 italic">
+                    &quot;{kdsItemLine(first).instructions}&quot;
                   </div>
                 )}
-                {instructions && (
-                  <div className="ps-6 mt-0.5 text-xs text-red-500/90 italic">
-                    &quot;{instructions}&quot;
-                  </div>
-                )}
+                {open && line.items.map((item) => renderItemRow(item, true))}
               </div>
             );
           })}

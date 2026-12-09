@@ -29,6 +29,25 @@ interface CloudSentOrder {
   items: CloudSentItem[];
 }
 
+export function cloudGuestItemStatus(orderStatus: string, itemStatus?: string | null) {
+  if (orderStatus === 'cancelled' || orderStatus === 'rejected') return 'cancelled';
+  if (
+    orderStatus !== 'pos_accepted' &&
+    orderStatus !== 'preparing' &&
+    orderStatus !== 'ready' &&
+    orderStatus !== 'served'
+  )
+    return 'cloud_waiting_for_ack';
+  if (
+    itemStatus === 'preparing' ||
+    itemStatus === 'ready' ||
+    itemStatus === 'served' ||
+    itemStatus === 'cancelled'
+  )
+    return itemStatus;
+  return 'cloud_pos_accepted';
+}
+
 const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
 const BILL_KEYS = [
   'subtotal',
@@ -115,9 +134,7 @@ export function cloudGuestOrder(
         product_id: '',
         product_name: cloudSentItemLine(item).name,
         quantity: item.quantity,
-        status:
-          item.status ??
-          (order.status === 'cancelled' || order.status === 'rejected' ? 'cancelled' : 'pending'),
+        status: cloudGuestItemStatus(order.status, item.status),
         total: finite(item.total_satang) ? (item.total_satang as number) / 100 : 0,
         ordered_by: null,
         ordered_by_guest: true,

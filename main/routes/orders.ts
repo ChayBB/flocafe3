@@ -57,6 +57,7 @@ import {
   recomputeOrderTotals,
   reconcileActiveOrderStatusFromItems,
 } from '../services/orders';
+import { assertGuestOrderingOpen } from '../services/guest-order-access';
 import {
   collectProjectedCompletedOrderIds,
   parseBoardOrderTypes,
@@ -2500,6 +2501,7 @@ router.post(
             }
           }
         }
+        assertGuestOrderingOpen(idempotencyUserId);
         if (type === 'dine_in' && table_id) {
           assertTableNotAwaitingPayment(
             db
@@ -3092,6 +3094,7 @@ router.post(
               : undefined,
         ),
         ...(error.code === 'bill_awaiting_payment' ||
+        error.code === 'STORE_ORDERING_CLOSED' ||
         error.code === 'MULTI_COUNTER_DISABLED' ||
         error.code === 'SCHEDULED_ORDERS_DISABLED' ||
         error.code === 'weight_pending'
@@ -3364,6 +3367,7 @@ router.post(
             statusCode: 400,
           });
         }
+        assertGuestOrderingOpen(idempotencyUserId);
         assertTableNotAwaitingPayment(currentOrder, idempotencyUserId);
         const refundedBill = db
           .prepare(

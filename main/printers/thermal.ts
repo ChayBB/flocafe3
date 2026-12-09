@@ -139,6 +139,7 @@ import {
 import {
   bilingualLabelLines,
   buildZReportDocument,
+  zReportPayOutItems,
   containsRtlScript,
   layoutStyledUnit,
   optionalPaymentAmount,
@@ -5429,6 +5430,7 @@ function buildZReportDocumentLines(
     openingFloatCents: Number(z?.opening_float_cents) || 0,
     payInCents: Number(z?.pay_in_cents) || 0,
     payOutCents: Number(z?.pay_out_cents) || 0,
+    payOutItems: zReportPayOutItems(z?.cash_movements),
     safeDropCents: Number(z?.safe_drop_cents) || 0,
     paymentMethods: (Array.isArray(z?.payment_methods) ? z.payment_methods : []).map(
       (row: any) => ({
@@ -5538,6 +5540,16 @@ function buildZReportDocumentLines(
     true,
     rasterGroups,
   );
+  for (const item of zDocument.cashMovements.payOut.items) {
+    pushZReportLabelValue(
+      sections,
+      { ...item.label, primary: `  - ${item.label.primary}` },
+      formatAmount(item.amount),
+      zContext,
+      true,
+      rasterGroups,
+    );
+  }
   pushZReportLabelValue(
     sections,
     zDocument.cashMovements.safeDrop.label,

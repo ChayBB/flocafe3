@@ -13,6 +13,8 @@ const out = process.env.FLO_CLOUD_OUTPUT_DIR
   ? path.resolve(process.env.FLO_CLOUD_OUTPUT_DIR)
   : path.join(root, 'dist', 'cloud-ordering');
 const site = path.join(root, 'flocafe-ordering');
+// The POS's own copy for the local QR gateway: no shop data is baked in, the gateway serves it live.
+const offline = process.argv.includes('--offline');
 
 function configuredStaffUrl() {
   const address = process.env.FLO_CLOUD_STAFF_URL?.trim();
@@ -178,7 +180,7 @@ function precompress(dir) {
       precompress(file);
       continue;
     }
-    if (!/\.(?:js|css|html|json)$/.test(entry.name)) continue;
+    if (!/\.(?:js|css|html|json|ttf)$/.test(entry.name)) continue;
     const bytes = fs.readFileSync(file);
     fs.writeFileSync(
       `${file}.br`,
@@ -191,6 +193,25 @@ function precompress(dir) {
     );
     fs.writeFileSync(`${file}.gz`, zlib.gzipSync(bytes, { level: 9 }));
   }
+}
+
+const GUEST_FONTS = [
+  ['SukhumvitSet-Text.ttf', 400],
+  ['SukhumvitSet-Medium.ttf', 500],
+  ['SukhumvitSet-SemiBold.ttf', 600],
+  ['SukhumvitSet-Bold.ttf', 700],
+];
+
+/** Ships Sukhumvit Set next to styles.css and makes it the guest page's face (font-src 'self'). */
+function guestFontCss(css) {
+  const fonts = path.join(frontend, 'public', 'fonts', 'sukhumvit-set');
+  fs.mkdirSync(path.join(out, 'fonts'), { recursive: true });
+  const faces = GUEST_FONTS.map(([file, weight]) => {
+    fs.copyFileSync(path.join(fonts, file), path.join(out, 'fonts', file));
+    return `@font-face{font-family:"Sukhumvit Set Guest";src:url("fonts/${file}") format("truetype");font-weight:${weight};font-style:normal;font-display:swap}`;
+  }).join('\n');
+  const relinked = css.replaceAll('../../public/fonts/sukhumvit-set/', 'fonts/');
+  return `${relinked}\n${faces}\n:root{--font-sans:"Sukhumvit Set Guest","Tahoma",system-ui,sans-serif}\n`;
 }
 
 async function main() {
@@ -219,7 +240,7 @@ async function main() {
   const css = await fromFrontend('postcss')([
     fromFrontend('@tailwindcss/postcss')({ base: frontend, optimize: true }),
   ]).process(cssInput, { from: cssPath, to: path.join(out, 'styles.css') });
-  fs.writeFileSync(path.join(out, 'styles.css'), css.css);
+  fs.writeFileSync(path.join(out, 'styles.css'), guestFontCss(css.css));
   const preloadLinks = preload
     .map((file) => `  <link rel="modulepreload" href="${file}">\n`)
     .join('');
@@ -231,7 +252,7 @@ async function main() {
   );
   fs.copyFileSync(path.join(site, 'menu-loader.js'), path.join(out, 'menu-loader.js'));
   fs.copyFileSync(path.join(site, '_redirects'), path.join(out, '_redirects'));
-  console.log(JSON.stringify(exportPresentation()));
+  if (!offline) console.log(JSON.stringify(exportPresentation()));
   precompress(out);
 }
 

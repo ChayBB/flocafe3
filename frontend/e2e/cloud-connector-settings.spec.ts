@@ -5,6 +5,36 @@ import { E2E_BASE_URL } from './helpers/urls';
 
 const connectorApi = `${E2E_BASE_URL}/api/qr-cloud`;
 
+test('the owner pauses and resumes QR ordering from Order Flow settings', async ({ page }) => {
+  await page.goto(`${E2E_BASE_URL}/auth/login`);
+  await page.getByLabel('Email').fill('owner@flo.local');
+  await page.getByLabel('Password').fill(E2E_PASSWORD);
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await page.waitForURL((url) => !url.pathname.includes('/auth/login'));
+  await setLanguage(page, 'en');
+
+  let access: { state: 'OPEN' | 'PAUSED'; business_date: string } | null = null;
+  const changes: string[] = [];
+  await page.route(`${connectorApi}/order-access`, (route) => {
+    if (route.request().method() === 'POST') {
+      const { state } = route.request().postDataJSON();
+      changes.push(state);
+      access = { state, business_date: '2026-12-07' };
+    }
+    return route.fulfill({ json: { access } });
+  });
+  await page.goto(`${E2E_BASE_URL}/settings?tab=orderflow`);
+  const controls = page.getByRole('region', { name: 'Order acceptance', exact: true });
+  await expect(controls.getByRole('status')).toHaveText('Using the existing QR ordering rules');
+  await controls.getByRole('button', { name: 'Open ordering', exact: true }).click();
+  await expect(controls.getByRole('status')).toContainText('Accepting orders');
+  await controls.getByRole('button', { name: 'Pause ordering', exact: true }).click();
+  await expect(controls.getByRole('status')).toContainText('Orders paused');
+  await controls.getByRole('button', { name: 'Resume ordering', exact: true }).click();
+  await expect(controls.getByRole('status')).toContainText('Accepting orders');
+  expect(changes).toEqual(['OPEN', 'PAUSED', 'OPEN']);
+});
+
 test('a new branch connects with a one-time pairing code', async ({ page }) => {
   await page.goto(`${E2E_BASE_URL}/auth/login`);
   await page.getByLabel('Email').fill('owner@flo.local');
@@ -389,6 +419,11 @@ test('connector mutations require settings management and a permitted Origin', a
     data: { enabled: true },
   });
   expect(denied.status()).toBe(403);
+  const deniedPause = await request.post(`${connectorApi}/order-access`, {
+    headers: { Authorization: `Bearer ${server}` },
+    data: { state: 'PAUSED' },
+  });
+  expect(deniedPause.status()).toBe(403);
   const foreignOrigin = await request.put(`${connectorApi}/settings`, {
     headers: { Authorization: `Bearer ${getE2eToken()}`, Origin: 'https://another-pos.local' },
     data: { enabled: true },

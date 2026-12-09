@@ -121,6 +121,7 @@ async function requestConnectorJson(
   endpoint: string,
   json?: string,
   anonymous = false,
+  kitchenRevision?: number,
 ): Promise<unknown> {
   const { config, token, caPem, signal } = options;
   if (!config.cloudUrl) throw new QrCloudClientError('not_configured');
@@ -156,6 +157,9 @@ async function requestConnectorJson(
           ...(anonymous ? {} : { Authorization: `Bearer ${token}` }),
           Accept: 'application/json',
           'User-Agent': 'FloCafe-CloudConnector/1',
+          ...(kitchenRevision === undefined
+            ? {}
+            : { 'X-Flo-Kitchen-Revision': String(kitchenRevision) }),
           ...(json === undefined
             ? {}
             : {
@@ -306,8 +310,15 @@ export function acknowledgeConnectorOrder(
 export function reportConnectorKitchenStatus(
   options: FetchEventsOptions,
   report: { order_id: string; statuses: string[] },
+  revision: number,
 ): Promise<unknown> {
-  return requestConnectorJson(options, '/api/v1/connectors/order-status', JSON.stringify(report));
+  return requestConnectorJson(
+    options,
+    '/api/v1/connectors/order-status',
+    JSON.stringify(report),
+    false,
+    revision,
+  );
 }
 
 export function connectorGuestSettings(
@@ -382,6 +393,36 @@ export function postConnectorHeartbeat(
 
 export function postConnectorEvents(options: FetchEventsOptions, batch: unknown): Promise<unknown> {
   return requestConnectorJson(options, '/api/v1/connectors/events', JSON.stringify(batch));
+}
+
+export function readConnectorGatewayCertificate(options: FetchEventsOptions): Promise<unknown> {
+  return requestConnectorJson(options, '/api/v1/connectors/gateway-certificate');
+}
+
+export function requestConnectorGatewayCertificate(
+  options: FetchEventsOptions,
+  csr: Buffer,
+): Promise<unknown> {
+  return requestConnectorJson(
+    options,
+    '/api/v1/connectors/gateway-certificate',
+    JSON.stringify({ csr: csr.toString('base64') }),
+  );
+}
+
+export function readConnectorMenuIds(options: FetchEventsOptions): Promise<unknown> {
+  return requestConnectorJson(options, '/api/v1/connectors/menu-ids');
+}
+
+export function postConnectorLocalOrders(
+  options: FetchEventsOptions,
+  orders: unknown[],
+): Promise<unknown> {
+  return requestConnectorJson(
+    options,
+    '/api/v1/connectors/local-orders',
+    JSON.stringify({ orders }),
+  );
 }
 
 export function readConnectorCapabilities(options: FetchEventsOptions): Promise<unknown> {

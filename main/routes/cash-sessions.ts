@@ -39,6 +39,7 @@ import {
   cashOperationFailurePayload,
 } from './cash-closures';
 import { clockNow } from '../lib/clock';
+import { zReportPayOutItems } from '../../shared/print/z-report';
 
 const router = Router();
 
@@ -114,6 +115,7 @@ function closeSessionTxn(
   variance_cents: number;
   expected_cash_cents: number;
   counted_cash_cents: number;
+  pay_outs: { reason: string; cents: number }[];
 } {
   const closedAt = now();
   const aggregates = computeSessionAggregates(db, session, closedAt);
@@ -182,6 +184,7 @@ function closeSessionTxn(
     variance_cents: varianceCents,
     expected_cash_cents: expectedCashCents,
     counted_cash_cents: countedCashCents,
+    pay_outs: zReportPayOutItems(aggregates.cashMovements),
   };
 }
 

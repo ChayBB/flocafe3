@@ -5,6 +5,7 @@ import {
   type SurfaceDefinition,
 } from '../security/lan-tls/secure-network';
 import { readWindowsFirewallState } from '../security/lan-tls/windows-firewall';
+import { readLocalQrGatewaySettings } from '../local-qr-gateway';
 import { getHttpServer as getMainHttpServer } from '../server';
 import { getHttpServer as getKdsHttpServer, getKdsPort } from '../kds-server';
 import { getHttpServer as getServerAppHttpServer, getServerAppPort } from '../server-app';
@@ -25,6 +26,11 @@ function ladder(start: number): number[] {
   return Array.from({ length: LADDER_LENGTH }, (_, i) => start + i);
 }
 
+function gatewayWantsPreferredPort(): boolean {
+  const gateway = readLocalQrGatewaySettings();
+  return gateway.enabled && gateway.port === PREFERRED_MAIN_HTTPS_PORT;
+}
+
 function productionSurfaces(): SurfaceDefinition[] {
   return [
     {
@@ -32,7 +38,11 @@ function productionSurfaces(): SurfaceDefinition[] {
       label: 'POS',
       getHttpServer: getMainHttpServer,
       getHttpPort: getServerPort,
-      getCandidatePorts: () => [PREFERRED_MAIN_HTTPS_PORT, ...ladder(MAIN_LADDER_START)],
+      // Port 443 goes to the local QR gateway when the owner set it there.
+      getCandidatePorts: () =>
+        gatewayWantsPreferredPort()
+          ? ladder(MAIN_LADDER_START)
+          : [PREFERRED_MAIN_HTTPS_PORT, ...ladder(MAIN_LADDER_START)],
       setHttpsPort,
     },
     {

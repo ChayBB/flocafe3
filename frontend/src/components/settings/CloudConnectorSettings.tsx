@@ -12,6 +12,7 @@ import { CloudInboxOrders } from '@/components/settings/CloudInboxOrders';
 import { CloudTableQr } from '@/components/settings/CloudTableQr';
 import { CloudCatalogPublish } from '@/components/settings/CloudCatalogPublish';
 import { CloudGuestScroll } from './CloudGuestScroll';
+import { CloudOrderAccess } from './CloudOrderAccess';
 import { downloadBlob } from '@/lib/download';
 
 const DEFAULT_CLOUD_URL = 'https://order.aiwittaya.com';
@@ -556,6 +557,8 @@ export function CloudConnectorSettings({
           {status ? t(STATE_LABEL[currentState]) : t('qcUnchecked')}
         </span>
       </div>
+
+      <CloudOrderAccess canManage={canManage} />
 
       {loadFailed && (
         <p role="status" className="rounded-md border border-border bg-muted p-3 text-sm">

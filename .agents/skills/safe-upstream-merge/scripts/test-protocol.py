@@ -9,6 +9,7 @@ import unittest
 
 
 SCRIPTS = Path(__file__).resolve().parent
+PWSH = shutil.which("pwsh") or shutil.which("powershell")
 
 
 def digest(path):
@@ -88,7 +89,7 @@ class ProtocolTest(unittest.TestCase):
                  "-c", "commit.gpgSign=false", "commit", "-m", message)
 
     def script(self, name, *args, error=None):
-        command = ["pwsh", "-NoProfile", "-File", str(self.scripts / f"{name}.ps1")]
+        command = [PWSH, "-NoProfile", "-File", str(self.scripts / f"{name}.ps1")]
         result = subprocess.run(
             [*command, *map(str, args)],
             capture_output=True, text=True, encoding="utf-8",
@@ -185,6 +186,111 @@ class ProtocolTest(unittest.TestCase):
         self.script("rollback-integration", "-RunId", self.run_id, "-Apply", "-Approval", approval)
         self.assertFalse(repo.exists())
         self.assertTrue((self.integration / (self.run_id + "-quarantine")).is_dir())
+        self.script("verify-original-integrity", "-RunId", self.run_id)
+
+    def resolve_conflicts(self):
+        repo = self.prepare_workspace()
+        self.script("invoke-safe-merge", "-RunId", self.run_id)
+        approval = self.approval("C", "integrate", fingerprint([digest(self.run_dir / "backup.json"),
+                                                                digest(self.run_dir / "workspace.json")]))
+        self.script("invoke-safe-merge", "-RunId", self.run_id, "-Mode", "Approved",
+                    "-Approval", approval, error="Merge conflicts recorded")
+        approval = self.approval("D", "resolve-conflicts", digest(self.run_dir / "conflicts.json"))
+        self.script("assert-safe-workspace", "-RunId", self.run_id, "-ResolveConflicts",
+                    "-Approval", approval)
+        self.write(repo / "order.txt", "reviewed resolution\n")
+        self.git(repo, "add", "order.txt")
+        return repo
+
+    def native_evidence(self, repo, provider, tree=None):
+        runtime = self.test_data / self.run_id
+        runtime.mkdir(parents=True, exist_ok=True)
+        keys = ["workspace", "database", "user-data", "environment", "ports", "filesystem", "network",
+                "printer-mock", "payment-mock", "side-effects", "startup-scripts"]
+        keys.append("effective-non-admin-account" if provider == "native-isolated-qa"
+                    else "offline-guest-no-host-integration")
+        checks = {}
+        for key in keys:
+            rel = f"artifacts/{key}.txt"
+            path = runtime / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.write(path, f"pass {key}\n")
+            checks[key] = {"status": "PASS", "artifact": rel, "sha256": digest(path)}
+        record = {
+            "provider": provider, "run_id": self.run_id,
+            "candidate_tree": tree if tree else self.git(repo, "write-tree"),
+            "reviewer": "synthetic reviewer in isolated protocol fixture",
+            "account_sid": "S-1-5-21-1004336348-1380448595-2341474138-1017", "checks": checks,
+        }
+        return self.write_json(runtime / "provider-evidence.json", record), runtime
+
+    def test_native_isolation_evidence_gates(self):
+        repo = self.resolve_conflicts()
+        self.script("verify-runtime-isolation", "-RunId", self.run_id, "-Provider",
+                    "native-isolated-qa", "-PlanOnly",
+                    error="requires independently reviewed isolation evidence")
+        evidence, runtime = self.native_evidence(repo, "native-isolated-qa", tree="0" * 40)
+        self.script("verify-runtime-isolation", "-RunId", self.run_id, "-Provider",
+                    "native-isolated-qa", "-ProviderEvidence", evidence, "-PlanOnly",
+                    error="Wrong provider evidence")
+        # The fixture host has no FloCafeQA account, so the native preflight must block.
+        self.write(runtime / "provider-evidence.json", json.dumps({
+            **json.loads(Path(evidence).read_text(encoding="utf-8")),
+            "candidate_tree": self.git(repo, "write-tree"),
+        }))
+        self.script("verify-runtime-isolation", "-RunId", self.run_id, "-Provider",
+                    "native-isolated-qa", "-ProviderEvidence", evidence, "-PlanOnly",
+                    error="BLOCKED: native account")
+
+    def test_provider_evidence_positive_path(self):
+        repo = self.resolve_conflicts()
+        evidence, runtime = self.native_evidence(repo, "virtual-machine")
+        output = self.script("verify-runtime-isolation", "-RunId", self.run_id, "-Provider",
+                             "virtual-machine", "-ProviderEvidence", evidence, "-PlanOnly")
+        self.assertIn("evidence_hash", output)
+        self.write(runtime / "artifacts" / "network.txt", "tampered\n")
+        self.script("verify-runtime-isolation", "-RunId", self.run_id, "-Provider",
+                    "virtual-machine", "-ProviderEvidence", evidence, "-PlanOnly",
+                    error="Isolation artifact changed")
+        self.write(runtime / "artifacts" / "network.txt", "pass network\n")
+        record = json.loads(Path(evidence).read_text(encoding="utf-8"))
+        del record["checks"]["offline-guest-no-host-integration"]
+        self.write(runtime / "provider-evidence.json", json.dumps(record))
+        self.script("verify-runtime-isolation", "-RunId", self.run_id, "-Provider",
+                    "virtual-machine", "-ProviderEvidence", evidence, "-PlanOnly",
+                    error="missing isolation evidence")
+
+    def test_protocol_amendment_continues_run(self):
+        self.prepare_backup()
+        self.script("verify-original-integrity", "-RunId", self.run_id)
+        docs = self.source / "docs" / "protocols"
+        docs.mkdir(parents=True)
+        notes = docs / "NOTES.md"
+        self.write(notes, "amended protocol note\n")
+        self.script("verify-original-integrity", "-RunId", self.run_id,
+                    error="differs from approved baseline")
+        policy_file = self.scripts.parent / "policy.json"
+
+        def amendment(record_policy_hash):
+            return self.write_json(self.run_dir / "protocol-amendment.json", {
+                "run_id": self.run_id,
+                "plan_hash": digest(self.run_dir / "plan.json"),
+                "prior_policy_hash": self.plan["policy_hash"],
+                "policy_hash": record_policy_hash,
+                "user_reference": "synthetic amendment in isolated protocol fixture",
+                "files": {"docs/protocols/NOTES.md": digest(notes)},
+            })
+
+        amendment(digest(policy_file))
+        self.script("verify-original-integrity", "-RunId", self.run_id)
+        (self.run_dir / "protocol-amendment.json").unlink()
+        self.script("verify-original-integrity", "-RunId", self.run_id,
+                    error="differs from approved baseline")
+        policy = json.loads(policy_file.read_text(encoding="utf-8"))
+        policy["forbidden_operations"].append("synthetic forbidden operation")
+        self.write_json(policy_file, policy)
+        self.script("verify-original-integrity", "-RunId", self.run_id, error="Stale run")
+        amendment(digest(policy_file))
         self.script("verify-original-integrity", "-RunId", self.run_id)
 
     def test_reject_traversal_overlap_and_junction(self):

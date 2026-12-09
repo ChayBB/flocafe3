@@ -30,6 +30,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { ROLE_LABEL_KEYS } from '@/lib/i18n-enums';
+import { PairDeviceForm } from '@/components/auth/PairDeviceForm';
 import {
   SupportTicketForm,
   PRE_LOGIN_SUPPORT_ENDPOINTS,
@@ -71,6 +72,7 @@ function LoginContent() {
   const [showPassword, setShowPassword] = useState(false);
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const [pinUsers, setPinUsers] = useState<PinPickerUser[]>([]);
+  const [deviceTrusted, setDeviceTrusted] = useState(true);
   const [selectedPinUser, setSelectedPinUser] = useState<PinPickerUser | null>(null);
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
@@ -121,6 +123,7 @@ function LoginContent() {
       .then((data) => {
         if (active && Array.isArray(data?.users)) {
           setPinUsers(data.users);
+          setDeviceTrusted(data.device_trusted !== false);
         }
       })
       .catch(() => {});
@@ -135,6 +138,25 @@ function LoginContent() {
   useEffect(() => {
     loadFromStorage();
   }, [loadFromStorage]);
+
+  const pairThisDevice = useCallback(async (code: string) => {
+    try {
+      const paired = await fetch('/api/auth/pair-device', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      if (!paired.ok) return false;
+      const data = await fetch('/api/auth/pin-users').then((r) => (r.ok ? r.json() : null));
+      if (Array.isArray(data?.users)) {
+        setPinUsers(data.users);
+        setDeviceTrusted(data.device_trusted !== false);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
 
   const handleTenantSelect = useCallback(
     async (tenantId: number) => {
@@ -587,6 +609,12 @@ function LoginContent() {
               </form>
             </CardContent>
           </Card>
+        )}
+
+        {!deviceTrusted && (
+          <div className="mt-4">
+            <PairDeviceForm onSubmit={pairThisDevice} />
+          </div>
         )}
 
         <div className="mt-4 flex justify-center">

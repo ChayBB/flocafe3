@@ -206,6 +206,30 @@ export function ShiftCloseModal({ model }: { model: CashSessionModel }) {
                   <Ltr>{fmt(closedResult.counted_cash_cents / minorFactor)}</Ltr>
                 </span>
               </div>
+              {(closedResult.pay_outs?.length ?? 0) > 0 && (
+                <div data-testid="shift-close-pay-outs" className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">{t('payOut')}</span>
+                    <span className="font-semibold text-foreground">
+                      <Ltr>
+                        {fmt(
+                          (closedResult.pay_outs ?? []).reduce((sum, item) => sum + item.cents, 0) /
+                            minorFactor,
+                        )}
+                      </Ltr>
+                    </span>
+                  </div>
+                  {closedResult.pay_outs?.map((item, index) => (
+                    <div
+                      key={index}
+                      className="flex items-center justify-between gap-3 ps-3 text-xs text-muted-foreground"
+                    >
+                      <span className="min-w-0 break-words">{item.reason}</span>
+                      <Ltr>{fmt(item.cents / minorFactor)}</Ltr>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">{t('variance')}</span>
                 <span className="font-semibold text-foreground">

@@ -91,6 +91,8 @@ import {
 } from '../services/payment-method-breakdown';
 import { cloudSync } from '../services/cloud-sync';
 import { clockNow } from '../lib/clock';
+import { beginGuestOrderDayClose } from '../services/guest-order-access';
+import { cloudDayCloseReview } from '../services/qr-cloud/day-close-review';
 
 export { paymentMethodBreakdown, type PaymentMethodBreakdownOptions };
 
@@ -1452,6 +1454,7 @@ router.post('/', requirePermission('cash.day-close'), (req: Request, res: Respon
   let operationCommitted = false;
   let transactionBodyCompleted = false;
   let claimedZReport: whatsapp.ClaimedDayCloseZReportAttempt | null = null;
+  let qrOrderReview: ReturnType<typeof cloudDayCloseReview> = null;
   try {
     const body = req.body || {};
     const requestedOpeningFloatCents = validateCents(
@@ -1467,9 +1470,11 @@ router.post('/', requirePermission('cash.day-close'), (req: Request, res: Respon
     if (!closedBy) throw httpError('Authentication required', 401);
 
     const db = getDatabase();
+    const businessDate = validateBusinessDate(body.business_date);
+    // Keep admission closed if the financial transaction rejects or rolls back.
+    beginGuestOrderDayClose(businessDate, closedBy);
     // Lock out other writers before checking eligibility and taking the snapshot.
     const closeDayTxn = db.transaction(() => {
-      const businessDate = validateBusinessDate(body.business_date);
       const blockingSessions = openSessionsBlockingDayClose(db, businessDate);
       const blockingSession = blockingSessions[0];
       if (blockingSession) {
@@ -1561,6 +1566,8 @@ router.post('/', requirePermission('cash.day-close'), (req: Request, res: Respon
       }
 
       const aggregates = computeDayAggregates(db, businessDate);
+      qrOrderReview =
+        businessDate === currentBusinessDate ? cloudDayCloseReview(periodStart, periodEnd) : null;
 
       // Snapshot math keeps every cash movement explicit (see
       // expectedCashFromAggregates); variance = counted − expected
@@ -1690,7 +1697,7 @@ router.post('/', requirePermission('cash.day-close'), (req: Request, res: Respon
     const result = closeDayTxn.immediate();
     operationCommitted = true;
 
-    res.status(201).json({ zReport: result });
+    res.status(201).json({ zReport: result, qrOrderReview });
 
     const activeClaim = claimedZReport as whatsapp.ClaimedDayCloseZReportAttempt | null;
     const preclaimedMessageId = activeClaim?.messageId;

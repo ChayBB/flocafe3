@@ -5,7 +5,9 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 
 // The Cloud QR page as `scripts/build-cloud-ordering.cjs` emits it, with the Cloud API mocked.
-const bundle = path.resolve(__dirname, '../../dist/cloud-ordering');
+const bundle = process.env.FLO_CLOUD_OUTPUT_DIR
+  ? path.resolve(process.env.FLO_CLOUD_OUTPUT_DIR)
+  : path.resolve(__dirname, '../../dist/cloud-ordering');
 const TABLE = '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b';
 const TOKEN = 'T'.repeat(43);
 const types: Record<string, string> = {
@@ -68,7 +70,7 @@ test('a Cloud QR guest sees the POS bill, asks for it and can no longer order', 
               id: '9b1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
               name: 'ตามใจฉัน',
               price_satang: 0,
-              category: 'Noodles',
+              category: 'ตามใจฉัน',
               addon_groups: [
                 {
                   name: 'เมนูตามใจฉัน',
@@ -150,7 +152,7 @@ test('a Cloud QR guest sees the POS bill, asks for it and can no longer order', 
   });
 
   await page.goto(`${origin}/#table=${TABLE}`);
-  await page.getByRole('heading', { name: 'ตามใจฉัน', exact: true }).click();
+  await page.getByRole('heading', { name: 'ตามใจฉัน', exact: true, level: 2 }).click();
   const request = page.getByTestId('kitchen-request-input');
   await expect(request).toHaveAttribute('placeholder', 'สั่งได้ตามใจ ทำให้หรอยๆ แค่รอครัวระบุราคา');
   await request.fill('ข้าวผัดปู');
@@ -159,7 +161,7 @@ test('a Cloud QR guest sees the POS bill, asks for it and can no longer order', 
   await page.getByRole('button', { name: 'เพิ่มลงตะกร้า' }).click();
   await expect(request).toBeHidden();
   // Every tap on a kitchen-priced dish asks again; it never adds silently.
-  await page.getByRole('heading', { name: 'ตามใจฉัน', exact: true }).click();
+  await page.getByRole('heading', { name: 'ตามใจฉัน', exact: true, level: 3 }).click();
   await expect(request).toBeVisible();
   await expect(request).toHaveValue('');
   await page.getByRole('button', { name: 'ปิด', exact: true }).click();

@@ -35,6 +35,8 @@ export interface ZReportPrintData {
   readonly openingFloatCents: number;
   readonly payInCents: number;
   readonly payOutCents: number;
+  /** Each cash pay-out of the period, such as an expense paid from the drawer. */
+  readonly payOutItems?: readonly { readonly reason: string; readonly cents: number }[];
   readonly safeDropCents: number;
   readonly paymentMethods: readonly ZReportPaymentSnapshot[];
   readonly refundCount: number;
@@ -49,6 +51,24 @@ export interface ZReportPrintData {
   readonly businessAddress: string;
   readonly taxRegistrationNumber: string;
   readonly isReprint: boolean;
+}
+
+const EXPENSE_PAYMENT_PREFIX = /^Expense payment:\s*/;
+
+/** Cash pay-outs of a stored Z report, each named by what it paid for. */
+export function zReportPayOutItems(
+  movements: unknown,
+): { readonly reason: string; readonly cents: number }[] {
+  if (!Array.isArray(movements)) return [];
+  return movements
+    .filter((movement) => movement?.movement_type === 'pay_out' && !movement?.voided_at)
+    .map((movement) => ({
+      reason:
+        String(movement.reason ?? '')
+          .replace(EXPENSE_PAYMENT_PREFIX, '')
+          .trim() || '-',
+      cents: Number(movement.amount_cents) || 0,
+    }));
 }
 
 export interface ZReportContext {
@@ -106,7 +126,11 @@ export interface ZReportDocument {
   readonly cashMovements: {
     readonly heading: SemanticLabel;
     readonly payIn: { readonly label: SemanticLabel; readonly cents: number };
-    readonly payOut: { readonly label: SemanticLabel; readonly cents: number };
+    readonly payOut: {
+      readonly label: SemanticLabel;
+      readonly cents: number;
+      readonly items: readonly ZReportAmountRow[];
+    };
     readonly safeDrop: { readonly label: SemanticLabel; readonly cents: number };
   };
   readonly payments: ZReportSection<ZReportPaymentRow>;
@@ -161,30 +185,40 @@ function numberOrZero(value: unknown): number {
 }
 
 /** Build a typed, localized Z-report document from stored closure truth. */
-export function buildZReportDocument(data: ZReportPrintData, context: ZReportContext): ZReportDocument {
+export function buildZReportDocument(
+  data: ZReportPrintData,
+  context: ZReportContext,
+): ZReportDocument {
   const direction = context.baseDirection;
-  const periodLabel = (conceptId: LabelConceptId, value: string): ZReportPeriodRow => Object.freeze({
-    label: label(context, conceptId),
-    value: directionalText(value, direction),
-  });
-  const paymentRows = data.paymentMethods.map((row) => Object.freeze({
-    method: row.method,
-    label: paymentLabel(context, row.method),
-    countLabel: label(context, 'print.zReport.paymentCount'),
-    count: numberOrZero(row.count),
-    totalCents: numberOrZero(row.totalCents ?? row.total),
-  }));
-  const taxRows = data.taxComponents.map((row) => Object.freeze({
-    label: literalLabel(String(row.title ?? row.label ?? '')),
-    amount: numberOrZero(row.amount),
-  }));
-  const staffRows = data.staffSales.map((row) => Object.freeze({
-    method: String(row.name ?? row.userId ?? ''),
-    label: literalLabel(String(row.name ?? row.userId ?? '')),
-    countLabel: label(context, 'print.zReport.paymentCount'),
-    count: numberOrZero(row.orderCount ?? row.orders),
-    totalCents: numberOrZero(row.revenueCents ?? row.revenue),
-  }));
+  const periodLabel = (conceptId: LabelConceptId, value: string): ZReportPeriodRow =>
+    Object.freeze({
+      label: label(context, conceptId),
+      value: directionalText(value, direction),
+    });
+  const paymentRows = data.paymentMethods.map((row) =>
+    Object.freeze({
+      method: row.method,
+      label: paymentLabel(context, row.method),
+      countLabel: label(context, 'print.zReport.paymentCount'),
+      count: numberOrZero(row.count),
+      totalCents: numberOrZero(row.totalCents ?? row.total),
+    }),
+  );
+  const taxRows = data.taxComponents.map((row) =>
+    Object.freeze({
+      label: literalLabel(String(row.title ?? row.label ?? '')),
+      amount: numberOrZero(row.amount),
+    }),
+  );
+  const staffRows = data.staffSales.map((row) =>
+    Object.freeze({
+      method: String(row.name ?? row.userId ?? ''),
+      label: literalLabel(String(row.name ?? row.userId ?? '')),
+      countLabel: label(context, 'print.zReport.paymentCount'),
+      count: numberOrZero(row.orderCount ?? row.orders),
+      totalCents: numberOrZero(row.revenueCents ?? row.revenue),
+    }),
+  );
 
   return Object.freeze({
     version: 1 as const,
@@ -203,12 +237,29 @@ export function buildZReportDocument(data: ZReportPrintData, context: ZReportCon
       periodLabel('print.zReport.periodStart', data.periodStart),
       periodLabel('print.zReport.periodEnd', data.periodEnd),
     ]),
-    openingFloat: Object.freeze({ label: label(context, 'print.zReport.openingFloat'), cents: numberOrZero(data.openingFloatCents) }),
+    openingFloat: Object.freeze({
+      label: label(context, 'print.zReport.openingFloat'),
+      cents: numberOrZero(data.openingFloatCents),
+    }),
     cashMovements: Object.freeze({
       heading: label(context, 'print.zReport.cashMovements'),
-      payIn: Object.freeze({ label: label(context, 'print.zReport.payIn'), cents: numberOrZero(data.payInCents) }),
-      payOut: Object.freeze({ label: label(context, 'print.zReport.payOut'), cents: numberOrZero(data.payOutCents) }),
-      safeDrop: Object.freeze({ label: label(context, 'print.zReport.safeDrop'), cents: numberOrZero(data.safeDropCents) }),
+      payIn: Object.freeze({
+        label: label(context, 'print.zReport.payIn'),
+        cents: numberOrZero(data.payInCents),
+      }),
+      payOut: Object.freeze({
+        label: label(context, 'print.zReport.payOut'),
+        cents: numberOrZero(data.payOutCents),
+        items: Object.freeze(
+          (data.payOutItems ?? []).map((item) =>
+            Object.freeze({ label: literalLabel(item.reason), amount: numberOrZero(item.cents) }),
+          ),
+        ),
+      }),
+      safeDrop: Object.freeze({
+        label: label(context, 'print.zReport.safeDrop'),
+        cents: numberOrZero(data.safeDropCents),
+      }),
     }),
     payments: Object.freeze({
       heading: label(context, 'print.zReport.payments'),
@@ -233,9 +284,18 @@ export function buildZReportDocument(data: ZReportPrintData, context: ZReportCon
       rows: Object.freeze(staffRows),
     }),
     cash: Object.freeze({
-      expected: Object.freeze({ label: label(context, 'print.zReport.expectedCash'), cents: numberOrZero(data.expectedCashCents) }),
-      counted: Object.freeze({ label: label(context, 'print.zReport.countedCash'), cents: numberOrZero(data.countedCashCents) }),
-      variance: Object.freeze({ label: label(context, 'print.zReport.variance'), cents: numberOrZero(data.varianceCents) }),
+      expected: Object.freeze({
+        label: label(context, 'print.zReport.expectedCash'),
+        cents: numberOrZero(data.expectedCashCents),
+      }),
+      counted: Object.freeze({
+        label: label(context, 'print.zReport.countedCash'),
+        cents: numberOrZero(data.countedCashCents),
+      }),
+      variance: Object.freeze({
+        label: label(context, 'print.zReport.variance'),
+        cents: numberOrZero(data.varianceCents),
+      }),
     }),
     operator: Object.freeze({
       label: label(context, 'print.zReport.closedBy'),

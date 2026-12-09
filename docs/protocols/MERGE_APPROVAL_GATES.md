@@ -22,10 +22,15 @@ Each JSON record has string fields `gate`, `scope`, `run_id`, `local_sha`,
 | ROLLBACK | `quarantine` | SHA-256 of `workspace.json`. |
 
 For composite evidence use `Fingerprint` from `scripts/common.ps1` in a fresh
-PowerShell process. Gate D's final proof is
+PowerShell process. Gate D's final proof depends on the selected isolation
+provider. For Windows Sandbox it is
 `Fingerprint @($candidateTree,$sandboxConfigHash,$reviewedInputs)`, where
-`reviewedInputs` is the ordered map produced by the sandbox check. Run the
-check in plan mode to review the proof before recording the final approval.
+`reviewedInputs` is the ordered map produced by the sandbox check. For the
+Native QA and offline VM providers it is
+`Fingerprint @($candidateTree,$provider,$providerEvidence)`, where
+`providerEvidence` is the ordered map of the reviewed evidence record hash and
+its artifact hashes. Run the check in plan mode to review the proof before
+recording the final approval.
 Bind both the initial resolution permission and the final proof to the same
 run and pinned SHAs. Repeat approval after a changed scope or relevant input.
 

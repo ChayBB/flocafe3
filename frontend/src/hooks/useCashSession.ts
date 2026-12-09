@@ -30,6 +30,7 @@ export interface ShiftCloseResult {
   variance_cents: number;
   expected_cash_cents: number;
   counted_cash_cents: number;
+  pay_outs?: { reason: string; cents: number }[];
 }
 
 export interface CashSessionClosePreviewOrder {

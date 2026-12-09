@@ -672,6 +672,15 @@ receipt permission. Only new events for an open, linked table with matching POS 
 qualify. Older or blocked events stay available for staff review. After POS commit, the inbox saves
 a receipt and retries `POST /api/v1/connectors/ack-receipt` independently of POS placement. The
 Cloud commits delivery and order status together and replays the same receipt safely.
+If the POS recorded the order before the inbox saved its receipt, acceptance rebuilds the ACK
+from the guest's committed idempotency record. Recovery can run after the table session closes
+and does not place the order or print a ticket again.
+
+The connector sends kitchen snapshots after acknowledgement. The Cloud accepts positional
+snapshots only when their line count matches the order. The connector persists a revision
+before sending each snapshot and supplies it in `X-Flo-Kitchen-Revision`. Once an order has a
+revision, an older, repeated or unversioned snapshot leaves that order and its lines unchanged.
+An older connector can still update orders that have never received a versioned snapshot.
 
 **Cloud table stickers.** Settings → OrderFlow → Cloud QR Ordering lists every POS table and shows
 which tables are inactive. Staff create a reusable sticker once; active POS tables accept orders
@@ -683,6 +692,43 @@ tables and previously closed stickers. Inactive tables reject sessions and revok
 Resetting guest sessions revokes current tokens; active tables resume after POS synchronization.
 The customer page renews a revoked cached session automatically when no submission has an unknown
 outcome. Cloud orders for mapped tables can only be accepted into their linked POS table.
+
+Cloud ordering hours are enabled per branch through
+`POST /api/v1/admin/branches/ordering-hours`, using the bootstrap administrator credential.
+The weekly schedule has seven entries starting Monday, in a branch timezone. A null day has no
+new window. An overnight window belongs to its opening day. New submissions are accepted from the
+order opening time up to, but excluding, the earlier of the explicit stop and the closing cutoff.
+Outside that window, customers can browse the menu and recover the result of an existing
+submission. New submissions receive `409 OUTSIDE_BUSINESS_HOURS` before the order or outbox entry
+is created. Menu and order history responses expose `outside_business_hours` for the customer UI.
+
+When Cloud POS heartbeat monitoring is enabled, a paired POS can report its branch's guest
+ordering state through `order_admission`. Cloud stores the latest reported state in Postgres
+using migration `034_branch_order_admission.sql`. A paused, closing, or closed branch refuses new
+submissions with `409 STORE_ORDERING_CLOSED` before creating an order or outbox entry. The menu
+and order history expose `store_ordering_closed`. Customers can still browse and recover the
+result of an existing submission. Branches without an admission report use their other ordering
+checks, and a heartbeat without admission data leaves the last reported state in place.
+Once a branch reports admission, a new QR order also needs a fresh readiness heartbeat from the
+POS installation linked to that table. The heartbeat must report an open business and healthy
+local API, database, connector and QR ordering services. Readiness expires according to
+`offline_after_s` and is stored by Cloud migration `035_connector_ordering_readiness.sql`.
+If readiness is missing or expired, new submissions receive `409 POS_UNAVAILABLE`. Customers
+can browse the menu and recover an existing submission. Menu and order history responses expose
+`pos_unavailable`.
+In POS Settings → Order Flow → Cloud QR Ordering, Order acceptance shows the POS state and
+business date after a setting has been saved. Staff with settings management permission can open,
+pause, or resume QR orders. The pause takes effect for new orders at the POS immediately and is
+reported to Cloud through the heartbeat. Submitting a day close for the active business date
+puts configured QR ordering into `CLOSING` before the financial checks run. If any check fails,
+ordering stays paused until an authorized operator resumes ordering or finishes the day close.
+A completed day-level cash closure exposes `CLOSED` for that business date. Closing a past
+business date leaves the active day's ordering state in place.
+For integrated Cloud QR, the current day's close review shows counts from the local inbox for
+orders awaiting acceptance, accepted orders awaiting Cloud confirmation, and deliveries needing
+review. The POS checks the inbox again when closing the day. These counts are advisory and
+cover events already visible to this POS. A failed inbox read is reported as unavailable.
+
 The connector also synchronizes the numbers of unpaid active dine-in orders for each table.
 Cloud history retains unacknowledged submissions and acknowledged orders still in that snapshot,
 including fully served but unpaid orders. Orders from completed visits remain stored but are

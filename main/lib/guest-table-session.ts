@@ -149,6 +149,7 @@ export function addGuestDevice(
   db: Database.Database,
   sessionId: string,
   joinedBy: 'slip' | 'sticker',
+  tokenBytes = 24,
 ): string | null {
   const count = (
     db
@@ -158,7 +159,7 @@ export function addGuestDevice(
     }
   ).n;
   if (count >= GUEST_DEVICES_PER_SESSION) return null;
-  const token = randomBytes(24).toString('base64url');
+  const token = randomBytes(tokenBytes).toString('base64url');
   db.prepare(
     `INSERT INTO guest_session_devices (id, session_id, token_hash, joined_by, created_at)
      VALUES (?, ?, ?, ?, ?)`,

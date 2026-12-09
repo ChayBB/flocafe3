@@ -1,6 +1,18 @@
 /** Cloud table-QR guests: the order history and bill read the POS bill the Cloud relays. */
 import assert from 'node:assert/strict';
-import { cloudGuestOrder, cloudSentItemLine } from '../frontend/src/lib/cloud-guest-order';
+import {
+  cloudGuestItemStatus,
+  cloudGuestOrder,
+  cloudSentItemLine,
+} from '../frontend/src/lib/cloud-guest-order';
+
+assert.equal(cloudGuestItemStatus('created', 'preparing'), 'cloud_waiting_for_ack');
+assert.equal(cloudGuestItemStatus('sent_to_pos', 'ready'), 'cloud_waiting_for_ack');
+assert.equal(cloudGuestItemStatus('pos_accepted', 'pending'), 'cloud_pos_accepted');
+assert.equal(cloudGuestItemStatus('ready', null), 'cloud_pos_accepted');
+assert.equal(cloudGuestItemStatus('pos_accepted', 'preparing'), 'preparing');
+assert.equal(cloudGuestItemStatus('pos_accepted', 'served'), 'served');
+assert.equal(cloudGuestItemStatus('cancelled', 'preparing'), 'cancelled');
 
 const posBill = {
   order_number: 'ORD-26',
@@ -58,7 +70,7 @@ assert.equal(
 const fallback = cloudGuestOrder({ bill: null }, sent);
 assert.deepEqual(
   fallback?.items.map((item) => `${item.product_name}:${item.status}:${item.total}`),
-  ['Rice:preparing:50', 'Soup:cancelled:30', 'Water:pending:0'],
+  ['Rice:preparing:50', 'Soup:cancelled:30', 'Water:cloud_waiting_for_ack:0'],
   'before the POS shares a bill, the guest sees its own Cloud orders, oldest first',
 );
 assert.equal(fallback?.bill.total, 50, 'and a total without cancelled dishes');
@@ -85,8 +97,14 @@ const variants = cloudGuestOrder({ bill: null }, [
 assert.deepEqual(
   variants?.items.map((item) => item.product_name),
   [
-    cloudSentItemLine({ name: 'ข้าวไข่เจียว หมู/กุ้ง/ไก่ – หมู', has_variant: true, note: 'หมู', quantity: 1 }).name,
-    cloudSentItemLine({ name: 'Ice – Medium', has_variant: true, note: 'Medium', quantity: 1 }).name,
+    cloudSentItemLine({
+      name: 'ข้าวไข่เจียว หมู/กุ้ง/ไก่ – หมู',
+      has_variant: true,
+      note: 'หมู',
+      quantity: 1,
+    }).name,
+    cloudSentItemLine({ name: 'Ice – Medium', has_variant: true, note: 'Medium', quantity: 1 })
+      .name,
     'Tea – Cold brew',
   ],
   'Cloud-only orders name variants the way the KDS does; a dash in a plain name stays',

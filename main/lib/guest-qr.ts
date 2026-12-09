@@ -60,6 +60,10 @@ export function setRelayLoopbackTrusted(trusted: boolean): void {
   relayLoopbackTrusted = trusted;
 }
 
+export function isRelayLoopbackActive(): boolean {
+  return relayLoopbackTrusted;
+}
+
 /** Express `trust proxy` test: only the configured proxy, so nobody else can choose their rate-limit key. */
 export function isTrustedGuestProxy(address: string): boolean {
   const bare = address.toLowerCase().replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/, '');

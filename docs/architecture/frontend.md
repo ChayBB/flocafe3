@@ -259,6 +259,54 @@ already loaded and stores only product ids. The backend still prices every order
 `ProductGrid` takes the toolbar buttons, the two strip positions, and the sticky backdrop as
 optional props. The POS and Cloud QR menus pass none of them and render as before.
 
+### The Server App's smart search and vertical menu
+
+Four store switches, saved in the `staff_ordering_features` setting and read through
+`/api/staff-ordering`, change the staff menu: `smartSearch`, `verticalLayout`, `foodDictionary`, and
+`verticalSmartToolbar`, plus `defaultLayout` (`standard` or `vertical`). All are off by default. With a switch off, or when
+the index fails to build, the page uses the plain name filter and the category row above the menu.
+A manager sets them in Settings, Server App tab (`StaffOrderingSettingsCard`).
+
+Smart search runs in the page. `useSmartMenuSearch` builds an index from the loaded menu with
+`buildSearchIndex` in `shared/smart-search.ts` (one document per product and one per active variant)
+and `searchMenu` ranks hits in fixed bands from `SEARCH_SCORES`: exact name with variant 100, exact
+name 95, dictionary alias 90, all words found in name, description, or options 85, option 80,
+prefix or partial 70, and typo match 50. Pinned, frequent, and recent dishes only break ties inside
+a band. Text is normalized to NFC and lower case, zero-width characters are removed, and Thai is
+split into words with `Intl.Segmenter`, so `ข้าว ผัด หมู` and `ข้าวผัดหมู` match the same dish. A
+result that names an option opens the options dialog with that variant chosen; no priced add-on is
+chosen for the staff member, and nothing is added until they confirm. Enter adds the top hit only
+when its score is 95 or higher.
+
+The dictionary is the built-in `GLOBAL_SEARCH_DICTIONARY` in `shared/smart-search-dictionary.ts`
+plus the store's words in the `staff_search_dictionary` setting, which apply only while
+`foodDictionary` is on. Each entry has a `kind`. `misspelling` and `abbreviation` rewrite the listed
+words into the term only; the other kinds also match the other way. Store entries are limited to
+500, with at most 20 words each. Every create, update, and delete is written to
+`staff_search_dictionary_history` with the actor, keeping the latest 200.
+
+With `verticalLayout` on, each staff member chooses the standard or vertical menu, and which Quick
+Order groups show, in their profile (`OrderingLayoutSettings`). The choice is saved in the browser
+under `flo.staffOrdering.prefs.<userId>`; a staff member who has not chosen gets `defaultLayout`.
+The vertical menu lists categories down the left (`CategorySidebar`) and puts the table list at the
+top of that column, folded to the chosen table, instead of in its own column. Switching layouts
+keeps the ticket and the table.
+
+With `verticalSmartToolbar` on, the vertical menu replaces that table list with a fixed toolbar
+(`VerticalSmartToolbar`) above the categories, which scroll on their own, and a compact one-row
+header. The toolbar holds the current table with its status, Search, and Quick menu. Each opens a
+panel in the menu's place (view modes `category`, `table-selector`, `smart-search`, `quick-menu`),
+and picking a category returns to the menu. Every mode shares the one ticket, table, and staff
+session; the menu stays mounted underneath, so its scroll position survives. The table panel reuses
+`renderTablePicker` with the existing group tabs, tones, and `selectTable`. It opens on the current
+table's group, closing it returns to the previous mode, and picking a table returns to the menu.
+While the ticket holds unsent items, picking another table asks first: stay, review the ticket, or
+move the items to the new table. Nothing moves or sends on its own. Search keeps its words for the
+session when closed. Each staff member can turn the table, search, and quick menu buttons and the
+compact header off in their profile (`toolbarTable`, `toolbarSearch`, `toolbarQuickMenu`,
+`compactHeader`, all on by default); a button turned off returns to its standard place. No
+microphone control or permission request exists.
+
 ## The permission model
 
 ### Two catalogs, and which one you are looking at

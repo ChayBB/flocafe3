@@ -5,6 +5,7 @@ import {
   Suspense,
   type ReactNode,
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -39,6 +40,10 @@ import {
   type PosItemSort,
 } from '@/lib/pos-sort';
 import CollapsiblePosChoices from './CollapsiblePosChoices';
+import { SmartSearchResults, type ResolvedHit } from './SmartSearchResults';
+import { CategorySidebar } from './CategorySidebar';
+import { SEARCH_SCORES } from '@shared/smart-search';
+import type { SmartSearchFn } from '@/hooks/useSmartMenuSearch';
 import { useDampedFlingScroll } from '@/hooks/useDampedFlingScroll';
 
 const FLAT_TAB =
@@ -218,6 +223,32 @@ function CategoryRow({
       />
     </div>
   );
+}
+
+/** On a phone the page around the menu scrolls; the catalog box only scrolls once the layout gives it a height. */
+function catalogScrollsItself(container: HTMLElement): boolean {
+  return container.scrollHeight > container.clientHeight + 1;
+}
+
+/** The nearest ancestor that actually scrolls; null means the window. */
+function scrollParentOf(node: HTMLElement): HTMLElement | null {
+  for (let el = node.parentElement; el; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el);
+    if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 1) {
+      return el;
+    }
+  }
+  return null;
+}
+
+function outerScrollTop(container: HTMLElement): number {
+  return scrollParentOf(container)?.scrollTop ?? window.scrollY;
+}
+
+function setOuterScrollTop(container: HTMLElement, top: number, behavior: ScrollBehavior = 'auto') {
+  const parent = scrollParentOf(container);
+  if (parent) parent.scrollTo({ top, behavior });
+  else window.scrollTo({ top, behavior });
 }
 
 function isValidProductQuantity(product: Product, quantity: number): boolean {
@@ -408,6 +439,8 @@ interface Props {
    * follows the scroll position and choosing a category scrolls to it, instead of filtering.
    */
   scrollSpy?: boolean;
+  /** Let a section named after its only kitchen-priced item open that item's customizer. */
+  openKitchenRequestFromHeading?: boolean;
   /** With scrollSpy: scrolling past the last category carries on into the first, and back. */
   loopSections?: boolean;
   /** A light, borderless look for the Server App on a phone: text category tabs and edge-to-edge photos. */
@@ -428,6 +461,24 @@ interface Props {
   catalogHeader?: ReactNode;
   /** Keeps the toolbar and pinned header at the top of an outer scroll container too; the classes give it a backdrop. */
   stickyToolbarClassName?: string;
+  /** Staff smart search; without it, or when it returns null, the plain name filter applies. */
+  smartSearch?: SmartSearchFn | null;
+  /** A result naming an option opens the customizer with that option chosen; nothing is added yet. */
+  onSmartVariant?: (product: Product, variant: ProductVariant) => void;
+  /** 'sidebar' lists categories down the left instead of the row above the menu. */
+  categoryLayout?: 'top' | 'sidebar';
+  /** Shown at the top of the category sidebar. */
+  sidebarHeader?: ReactNode;
+  /** Keeps the sidebar header in place while only the categories scroll. */
+  sidebarHeaderFixed?: boolean;
+  /** Takes the menu's place beside the sidebar (tables, quick menu); the menu keeps its scroll underneath. */
+  contentPanel?: ReactNode;
+  /** The search box lives elsewhere (the sidebar toolbar) until `searchMode` opens it. */
+  hideSearch?: boolean;
+  /** A full-width search box above the results, focused on open, with a close button. */
+  searchMode?: { onClose: () => void; closeLabel: string } | null;
+  /** Called when a sidebar category is picked, so a panel can give way to the menu. */
+  onSidebarSelect?: () => void;
 }
 
 export interface SmartGridBadges {
@@ -473,6 +524,7 @@ export default function ProductGrid({
   disabled = false,
   collapseCategories = false,
   scrollSpy = false,
+  openKitchenRequestFromHeading = false,
   loopSections = false,
   flat = false,
   quickFilters = [],
@@ -483,6 +535,15 @@ export default function ProductGrid({
   pinnedHeader,
   catalogHeader,
   stickyToolbarClassName,
+  smartSearch = null,
+  onSmartVariant,
+  categoryLayout = 'top',
+  sidebarHeader,
+  sidebarHeaderFixed = false,
+  contentPanel,
+  hideSearch = false,
+  searchMode = null,
+  onSidebarSelect,
   categorySort = 'saved',
   itemSort = 'saved',
   currency,
@@ -509,6 +570,11 @@ export default function ProductGrid({
     };
     return subscribeToQuickSearch(focusSearchInput);
   }, []);
+  const searchModeOn = Boolean(searchMode);
+  useEffect(() => {
+    if (searchModeOn) searchInputRef.current?.focus();
+  }, [searchModeOn]);
+  const showSearchBox = !hideSearch || searchModeOn;
   const cartStoreQuantities = useMemo(() => {
     const quantities = new Map<Product['id'], number>();
     for (const item of cart.items) {
@@ -585,6 +651,55 @@ export default function ProductGrid({
   const rankQuick = quickFilter?.rank;
   const filtered = rankQuick ? [...matched].sort((a, b) => rankQuick(a) - rankQuick(b)) : matched;
 
+  const sidebar = categoryLayout === 'sidebar';
+  const deferredQuery = useDeferredValue(activeQuery.trim());
+  const [scopeToCategory, setScopeToCategory] = useState(false);
+  const scopeCategory =
+    scopeToCategory && selectedCategory ? categoryById.get(String(selectedCategory)) : null;
+  const scopeIds = useMemo(() => {
+    if (!scopeCategory) return null;
+    const ids = new Set([String(scopeCategory.id)]);
+    for (const category of categories) {
+      if (String(category.parent_id) === String(scopeCategory.id)) ids.add(String(category.id));
+    }
+    return ids;
+  }, [scopeCategory, categories]);
+  const productById = useMemo(
+    () => new Map(products.map((product) => [String(product.id), product])),
+    [products],
+  );
+  const quickFilterOn = quickFilter !== null;
+  const smartResults = useMemo<ResolvedHit[] | null>(() => {
+    if (!smartSearch || !deferredQuery || quickFilterOn) return null;
+    const hits = smartSearch(deferredQuery, scopeIds);
+    if (!hits) return null;
+    const resolved: ResolvedHit[] = [];
+    for (const hit of hits) {
+      const product = productById.get(hit.productId);
+      if (!product) continue;
+      const variant = hit.variantId
+        ? (product.variants?.find((row) => String(row.id) === hit.variantId) ?? null)
+        : null;
+      if (hit.variantId && (!variant || variant.is_active === false)) continue;
+      const smartType = smartBadges?.types?.[product.id] ?? product.smart_badge ?? null;
+      const soldOut =
+        smartType === 'sold_out' ||
+        (!!product.track_inventory && product.stock_quantity <= 0) ||
+        (!!variant?.track_inventory && variant.stock_quantity <= 0);
+      resolved.push({ hit, product, variant, soldOut });
+    }
+    return resolved;
+  }, [smartSearch, deferredQuery, quickFilterOn, scopeIds, productById, smartBadges]);
+  const smartActive = smartResults !== null;
+
+  const pickSmartResult = ({ product, variant, soldOut }: ResolvedHit) => {
+    if (disabled || soldOut) return;
+    const quantity = parsedSearch?.quantity ?? 1;
+    if (!validateSelectionQuantity(product, quantity)) return;
+    if (variant && onSmartVariant) onSmartVariant(product, variant);
+    else onProductClick(product, quantity);
+  };
+
   const scrollRef = useRef<HTMLDivElement>(null);
   useDampedFlingScroll(scrollRef, flingScale);
   const gridRootRef = useRef<HTMLDivElement>(null);
@@ -659,10 +774,46 @@ export default function ProductGrid({
     }
   };
 
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [toolbarHeight, setToolbarHeight] = useState(0);
+  const [sidebarMaxHeight, setSidebarMaxHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current;
+    const root = gridRootRef.current;
+    if (!sidebar || !toolbar || !root) return;
+    const measure = () => {
+      const height = stickyToolbarClassName ? toolbar.getBoundingClientRect().height : 0;
+      setToolbarHeight(height);
+      const parent = scrollParentOf(root);
+      setSidebarMaxHeight((parent?.clientHeight ?? window.innerHeight) - height);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(toolbar);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [sidebar, stickyToolbarClassName]);
+
   const updateActiveCategory = useCallback(() => {
     const container = scrollRef.current;
-    if (!container || !spying) return;
+    if (!container || !spying || smartActive) return;
     if (performance.now() < spyPausedUntil.current) return;
+    if (sidebar && !catalogScrollsItself(container)) {
+      const headings = Array.from(
+        container.querySelectorAll<HTMLElement>('[data-category-section]'),
+      ).filter((node) => node.dataset.categorySection);
+      const line = (toolbarRef.current?.getBoundingClientRect().bottom ?? 0) + 12;
+      let pageActive: string | null = null;
+      for (const node of headings) {
+        if (node.getBoundingClientRect().top <= line)
+          pageActive = node.dataset.categorySection ?? null;
+      }
+      if (pageActive !== (selectedCategory ?? null)) setSelectedCategory(pageActive);
+      return;
+    }
     const headings = Array.from(
       container.querySelectorAll<HTMLElement>('[data-category-section]'),
     ).filter((node) => node.dataset.categorySection);
@@ -683,9 +834,16 @@ export default function ProductGrid({
       }
     }
     if (active !== (selectedCategory ?? null)) setSelectedCategory(active);
-  }, [spying, looping, selectedCategory, setSelectedCategory]);
+  }, [spying, looping, selectedCategory, setSelectedCategory, smartActive, sidebar]);
 
+  const browseScroll = useRef<{ box: number; page: number } | null>(null);
   const onCatalogScroll = () => {
+    if (!smartActive && scrollRef.current) {
+      browseScroll.current = {
+        box: scrollRef.current.scrollTop,
+        page: outerScrollTop(scrollRef.current),
+      };
+    }
     if (loopSections) loopSectionsOnScroll();
     if (!spying || spyFrame.current !== null) return;
     spyFrame.current = requestAnimationFrame(() => {
@@ -700,6 +858,42 @@ export default function ProductGrid({
     },
     [],
   );
+
+  const onCatalogScrollRef = useRef(onCatalogScroll);
+  useLayoutEffect(() => {
+    onCatalogScrollRef.current = onCatalogScroll;
+  });
+  useEffect(() => {
+    if (!sidebar) return;
+    const onPageScroll = () => {
+      if (scrollRef.current && !catalogScrollsItself(scrollRef.current))
+        onCatalogScrollRef.current();
+    };
+    // Scroll events do not bubble; capturing on the window sees the page's own scroll box too.
+    window.addEventListener('scroll', onPageScroll, { capture: true, passive: true });
+    return () => window.removeEventListener('scroll', onPageScroll, { capture: true });
+  }, [sidebar]);
+
+  // Leaving search returns to the category and scroll position the menu was at.
+  const wasSearching = useRef(false);
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    if (smartActive && !wasSearching.current) {
+      wasSearching.current = true;
+      if (!browseScroll.current && container) {
+        browseScroll.current = { box: container.scrollTop, page: outerScrollTop(container) };
+      }
+      container?.scrollTo({ top: 0 });
+    } else if (!smartActive && wasSearching.current) {
+      wasSearching.current = false;
+      const saved = browseScroll.current;
+      if (saved && container) {
+        spyPausedUntil.current = performance.now() + 300;
+        container.scrollTop = saved.box;
+        if (!catalogScrollsItself(container)) setOuterScrollTop(container, saved.page);
+      }
+    }
+  }, [smartActive]);
 
   // Keep the highlighted category chip in view while the list scrolls.
   useEffect(() => {
@@ -754,6 +948,15 @@ export default function ProductGrid({
     const target = container.querySelector<HTMLElement>(
       `[data-category-section="${CSS.escape(id)}"]`,
     );
+    if (target && sidebar && !catalogScrollsItself(container)) {
+      const line = toolbarRef.current?.getBoundingClientRect().bottom ?? 0;
+      setOuterScrollTop(
+        container,
+        outerScrollTop(container) + target.getBoundingClientRect().top - line - 4,
+        'smooth',
+      );
+      return;
+    }
     if (target) {
       const offset = target.getBoundingClientRect().top - container.getBoundingClientRect().top;
       container.scrollTo({ top: container.scrollTop + offset, behavior: 'smooth' });
@@ -906,6 +1109,114 @@ export default function ProductGrid({
     );
   };
 
+  const searchInColumn = sidebar && searchModeOn;
+  const searchBox = (
+    <div className={searchModeOn ? 'flex min-w-0 flex-1 items-start gap-2' : 'contents'}>
+      <div className={searchModeOn ? 'min-w-0 flex-1' : 'contents'}>
+        <ProductSearchInput
+          inputRef={searchInputRef}
+          value={search}
+          onChange={setSearch}
+          onFocusChange={setSearchOpen}
+          flat={flat && !searchModeOn}
+          collapsed={searchCollapsed && !searchModeOn}
+          showShortcut={!flat}
+          placeholder={searchPlaceholder ?? `${t('searchProducts')} [/]`}
+          testId="pos-product-search"
+          onSubmit={(currentSearch) => {
+            if (disabled) return;
+            // Typed or pasted barcode, or multiplier search (e.g. 3*latte)
+            const trimmed = currentSearch.trim();
+            if (!trimmed) return;
+            const rawMatch = resolveScannedProduct(trimmed, products);
+            const parsedQty = rawMatch ? null : parseQuantitySearch(trimmed);
+            const targetCode = parsedQty ? parsedQty.query : trimmed;
+            if (!targetCode) return;
+            const quantityToAdd = parsedQty ? parsedQty.quantity : 1;
+            const match = rawMatch ?? resolveScannedProduct(targetCode, products);
+            if (match) {
+              if (match.scaleBarcode) {
+                const matchedQuantity = match.quantity * quantityToAdd;
+                if (!validateSelectionQuantity(match.product, matchedQuantity)) return;
+                onScaledProduct(match.product, matchedQuantity);
+              } else if (match.variant) {
+                if (!validateSelectionQuantity(match.product, quantityToAdd)) return;
+                onScannedVariant(match.product, match.variant, quantityToAdd);
+              } else {
+                if (!validateSelectionQuantity(match.product, quantityToAdd)) return;
+                onProductClick(match.product, quantityToAdd);
+              }
+              setSearch('');
+              return;
+            }
+
+            const topHit = smartResults?.[0];
+            if (smartActive && currentSearch === search) {
+              if (topHit && topHit.hit.score >= SEARCH_SCORES.exact) {
+                pickSmartResult(topHit);
+                setSearch('');
+              }
+              return;
+            }
+
+            const liveFiltered =
+              currentSearch === search
+                ? filtered
+                : filterProductsByCategoryAndQuery(sortedProducts, filterCategoryId, targetCode);
+            const matchedProduct =
+              liveFiltered.find((p) => p.name.toLowerCase() === targetCode.toLowerCase()) ||
+              (liveFiltered.length === 1 ? liveFiltered[0] : null);
+
+            if (matchedProduct) {
+              if (!validateSelectionQuantity(matchedProduct, quantityToAdd)) return;
+              onProductClick(matchedProduct, quantityToAdd);
+              setSearch('');
+            }
+          }}
+        />
+      </div>
+      {searchMode && (
+        <button
+          type="button"
+          data-testid="pos-search-close"
+          onClick={searchMode.onClose}
+          className="min-h-10 shrink-0 rounded-full border border-border bg-card px-3 text-sm font-medium text-foreground"
+        >
+          {searchMode.closeLabel}
+        </button>
+      )}
+    </div>
+  );
+  const summaryBar = smartActive ? (
+    <div
+      data-testid="smart-search-summary"
+      className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm"
+    >
+      <span aria-live="polite" className="text-muted-foreground">
+        {t('smartSearchCount', { count: smartResults.length })}
+      </span>
+      {selectedCategory && categoryById.get(String(selectedCategory)) && (
+        <button
+          type="button"
+          data-testid="smart-search-scope"
+          aria-pressed={scopeToCategory}
+          onClick={() => setScopeToCategory((value) => !value)}
+          className={`min-h-9 rounded-full border px-3 text-sm font-medium ${
+            scopeToCategory
+              ? 'border-orange-600 bg-orange-50 text-orange-700 dark:border-orange-400 dark:bg-orange-950/40 dark:text-orange-300'
+              : 'border-border bg-card text-foreground'
+          }`}
+        >
+          {scopeToCategory
+            ? t('smartSearchScopeCategory', {
+                name: categoryById.get(String(selectedCategory))!.name,
+              })
+            : t('smartSearchScopeAll')}
+        </button>
+      )}
+    </div>
+  ) : null;
+
   return (
     <div
       ref={gridRootRef}
@@ -913,66 +1224,19 @@ export default function ProductGrid({
       className={`flex-1 flex flex-col min-w-0 h-full ${stickyToolbarClassName ? 'overflow-clip' : 'overflow-hidden'}`}
     >
       <div
+        ref={toolbarRef}
         className={
           stickyToolbarClassName
             ? `sticky top-0 z-20 shrink-0 ${stickyToolbarClassName}`
             : 'contents'
         }
       >
-        <div className={`shrink-0 mb-3 ${flat ? 'flex items-center gap-2' : ''}`}>
-          <ProductSearchInput
-            inputRef={searchInputRef}
-            value={search}
-            onChange={setSearch}
-            onFocusChange={setSearchOpen}
-            flat={flat}
-            collapsed={searchCollapsed}
-            showShortcut={!flat}
-            placeholder={searchPlaceholder ?? `${t('searchProducts')} [/]`}
-            testId="pos-product-search"
-            onSubmit={(currentSearch) => {
-              if (disabled) return;
-              // Typed or pasted barcode, or multiplier search (e.g. 3*latte)
-              const trimmed = currentSearch.trim();
-              if (!trimmed) return;
-              const rawMatch = resolveScannedProduct(trimmed, products);
-              const parsedQty = rawMatch ? null : parseQuantitySearch(trimmed);
-              const targetCode = parsedQty ? parsedQty.query : trimmed;
-              if (!targetCode) return;
-              const quantityToAdd = parsedQty ? parsedQty.quantity : 1;
-              const match = rawMatch ?? resolveScannedProduct(targetCode, products);
-              if (match) {
-                if (match.scaleBarcode) {
-                  const matchedQuantity = match.quantity * quantityToAdd;
-                  if (!validateSelectionQuantity(match.product, matchedQuantity)) return;
-                  onScaledProduct(match.product, matchedQuantity);
-                } else if (match.variant) {
-                  if (!validateSelectionQuantity(match.product, quantityToAdd)) return;
-                  onScannedVariant(match.product, match.variant, quantityToAdd);
-                } else {
-                  if (!validateSelectionQuantity(match.product, quantityToAdd)) return;
-                  onProductClick(match.product, quantityToAdd);
-                }
-                setSearch('');
-                return;
-              }
-
-              const liveFiltered =
-                currentSearch === search
-                  ? filtered
-                  : filterProductsByCategoryAndQuery(sortedProducts, filterCategoryId, targetCode);
-              const matchedProduct =
-                liveFiltered.find((p) => p.name.toLowerCase() === targetCode.toLowerCase()) ||
-                (liveFiltered.length === 1 ? liveFiltered[0] : null);
-
-              if (matchedProduct) {
-                if (!validateSelectionQuantity(matchedProduct, quantityToAdd)) return;
-                onProductClick(matchedProduct, quantityToAdd);
-                setSearch('');
-              }
-            }}
-          />
-          {flat && (
+        <div
+          data-testid="pos-menu-toolbar"
+          className={`shrink-0 mb-3 ${flat ? 'flex items-center gap-2' : ''} ${(!showSearchBox || searchInColumn) && !toolbarActions && sidebar ? 'hidden' : ''}`}
+        >
+          {showSearchBox && !searchInColumn && searchBox}
+          {flat && !sidebar && (
             <CategoryMenu
               label={t('categoryMenu')}
               allLabel={t('allCategories')}
@@ -987,30 +1251,32 @@ export default function ProductGrid({
             />
           )}
           {toolbarActions?.({ searchActive: !searchCollapsed })}
-          <CategoryRow
-            className={`pb-1 ${flat ? 'min-w-0 flex-1 ms-2' : ''}`}
-            collapse={collapseCategories}
-            categories={rowCategories}
-            selectedCategory={quickFilter ? null : scrollSpy ? selectedCategory : activeRootId}
-            setSelectedCategory={chooseCategory}
-            allLabel={t('allCategories')}
-            flat={flat}
-            allSelected={!quickFilter && !selectedCategory}
-            extraChips={quickFilters.map((filter) => ({
-              key: filter.key,
-              label: filter.label,
-              active: quickKey === filter.key,
-              onSelect: () => chooseQuickFilter(filter.key),
-            }))}
-            resetKey={
-              collapseCategories
-                ? cart.customer?.id == null
-                  ? null
-                  : String(cart.customer.id)
-                : null
-            }
-          />
-          {!scrollSpy && activeSubcategories.length > 0 && (
+          {!sidebar && (
+            <CategoryRow
+              className={`pb-1 ${flat ? 'min-w-0 flex-1 ms-2' : ''}`}
+              collapse={collapseCategories}
+              categories={rowCategories}
+              selectedCategory={quickFilter ? null : scrollSpy ? selectedCategory : activeRootId}
+              setSelectedCategory={chooseCategory}
+              allLabel={t('allCategories')}
+              flat={flat}
+              allSelected={!quickFilter && !selectedCategory}
+              extraChips={quickFilters.map((filter) => ({
+                key: filter.key,
+                label: filter.label,
+                active: quickKey === filter.key,
+                onSelect: () => chooseQuickFilter(filter.key),
+              }))}
+              resetKey={
+                collapseCategories
+                  ? cart.customer?.id == null
+                    ? null
+                    : String(cart.customer.id)
+                  : null
+              }
+            />
+          )}
+          {!sidebar && !scrollSpy && activeSubcategories.length > 0 && (
             <div
               data-testid="pos-subcategory-row"
               className="mt-1.5 flex flex-nowrap gap-2 overflow-x-auto pb-1"
@@ -1032,58 +1298,155 @@ export default function ProductGrid({
             </div>
           )}
         </div>
+        {!searchInColumn && summaryBar}
         {pinnedHeader}
       </div>
 
-      {/* min-h-0 overrides the content-based automatic minimum size, so a long
-          catalog scrolls inside the grid instead of growing past the viewport. */}
-      <div
-        ref={scrollRef}
-        onScroll={onCatalogScroll}
-        data-testid="pos-catalog-scroll"
-        // Looping shifts the scroll itself; the browser's own scroll anchoring would shift it twice.
-        className={`flex-1 min-h-0 overflow-y-auto overscroll-contain pb-20 md:pb-0 ${looping ? '[overflow-anchor:none]' : ''}`}
-      >
-        {catalogHeader}
-        {quickFilter && filtered.length === 0 ? (
-          <p
-            data-testid="pos-quick-filter-empty"
-            className="py-10 text-center text-sm text-muted-foreground"
-          >
-            {quickFilter.emptyText}
-          </p>
-        ) : spying ? (
-          shownSections.map((section) => (
-            <section
-              key={section.id ?? 'other'}
-              data-category-section={section.id ?? ''}
-              className="mb-4"
-            >
-              {section.name && (
-                <h2
-                  className={
-                    flat
-                      ? 'mb-3 text-lg font-bold text-foreground'
-                      : 'mb-2 text-sm font-bold text-muted-foreground'
-                  }
-                >
-                  {section.name}
-                </h2>
-              )}
-              <div
-                className={`grid ${flat ? 'gap-x-3 gap-y-5' : 'gap-3'} ${gridClassName ?? (sidebarOpen ? 'grid-cols-4' : 'grid-cols-5')}`}
-              >
-                {section.items.map(renderProductCard)}
-              </div>
-            </section>
-          ))
-        ) : (
+      <div className={sidebar ? 'flex min-h-0 flex-1 gap-2' : 'contents'}>
+        {sidebar && (
+          <CategorySidebar
+            ariaLabel={t('categoryMenu')}
+            stickyTop={toolbarHeight}
+            maxHeight={sidebarMaxHeight}
+            header={sidebarHeader}
+            headerFixed={sidebarHeaderFixed}
+            items={[
+              {
+                key: 'all',
+                label: t('allCategories'),
+                active: !quickFilter && !selectedCategory,
+                onSelect: () => {
+                  onSidebarSelect?.();
+                  chooseCategory(null);
+                },
+              },
+              ...quickFilters.map((filter) => ({
+                key: `quick:${filter.key}`,
+                label: filter.label,
+                active: quickKey === filter.key,
+                onSelect: () => {
+                  onSidebarSelect?.();
+                  chooseQuickFilter(filter.key);
+                },
+              })),
+              ...rowCategories
+                .filter((category) => category.id != null)
+                .map((category) => ({
+                  key: String(category.id),
+                  label: category.name,
+                  active:
+                    !quickFilter &&
+                    selectedCategory != null &&
+                    String(selectedCategory) === String(category.id),
+                  onSelect: () => {
+                    onSidebarSelect?.();
+                    chooseCategory(category.id);
+                  },
+                })),
+            ]}
+          />
+        )}
+        {contentPanel && (
           <div
-            className={`grid ${flat ? 'gap-x-3 gap-y-5' : 'gap-3'} ${gridClassName ?? (sidebarOpen ? 'grid-cols-4' : 'grid-cols-5')}`}
+            data-testid="pos-content-panel"
+            className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pb-24 md:pb-2"
           >
-            {filtered.map(renderProductCard)}
+            {contentPanel}
           </div>
         )}
+        {/* min-h-0 overrides the content-based automatic minimum size, so a long
+          catalog scrolls inside the grid instead of growing past the viewport. */}
+        <div
+          ref={scrollRef}
+          onScroll={onCatalogScroll}
+          data-testid="pos-catalog-scroll"
+          // Looping shifts the scroll itself; the browser's own scroll anchoring would shift it twice.
+          className={`flex-1 min-h-0 ${sidebar ? 'min-w-0 ' : ''}overflow-y-auto overscroll-contain pb-20 md:pb-0 ${looping ? '[overflow-anchor:none]' : ''} ${contentPanel ? 'hidden' : ''}`}
+        >
+          {searchInColumn && (
+            <div className="sticky top-0 z-10 bg-background pb-1 md:bg-card">
+              {searchBox}
+              {summaryBar}
+            </div>
+          )}
+          {catalogHeader}
+          {smartActive ? (
+            <SmartSearchResults
+              results={smartResults}
+              currency={currency}
+              format={fmt}
+              disabled={disabled}
+              onPick={pickSmartResult}
+            />
+          ) : quickFilter && filtered.length === 0 ? (
+            <p
+              data-testid="pos-quick-filter-empty"
+              className="py-10 text-center text-sm text-muted-foreground"
+            >
+              {quickFilter.emptyText}
+            </p>
+          ) : spying ? (
+            shownSections.map((section) => {
+              const [item] = section.items;
+              const headingItem =
+                openKitchenRequestFromHeading &&
+                !activeQuery &&
+                section.items.length === 1 &&
+                section.name?.trim() === item.name.trim() &&
+                item.addon_groups?.some((group) => group.kitchen_price && group.is_active !== false)
+                  ? item
+                  : null;
+              return (
+                <section
+                  key={section.id ?? 'other'}
+                  data-category-section={section.id ?? ''}
+                  className="mb-4"
+                >
+                  {section.name && (
+                    <h2
+                      className={
+                        flat
+                          ? 'mb-3 text-lg font-bold text-foreground'
+                          : 'mb-2 text-sm font-bold text-muted-foreground'
+                      }
+                    >
+                      {headingItem ? (
+                        <button
+                          type="button"
+                          className="w-full text-start underline decoration-current/40 underline-offset-4 disabled:opacity-50"
+                          disabled={
+                            disabled ||
+                            (smartBadges?.types?.[headingItem.id] ?? headingItem.smart_badge) ===
+                              'sold_out'
+                          }
+                          onClick={() => {
+                            if (validateSelectionQuantity(headingItem, 1))
+                              onProductClick(headingItem, 1);
+                          }}
+                        >
+                          {section.name}
+                        </button>
+                      ) : (
+                        section.name
+                      )}
+                    </h2>
+                  )}
+                  <div
+                    className={`grid ${flat ? 'gap-x-3 gap-y-5' : 'gap-3'} ${gridClassName ?? (sidebarOpen ? 'grid-cols-4' : 'grid-cols-5')}`}
+                  >
+                    {section.items.map(renderProductCard)}
+                  </div>
+                </section>
+              );
+            })
+          ) : (
+            <div
+              className={`grid ${flat ? 'gap-x-3 gap-y-5' : 'gap-3'} ${gridClassName ?? (sidebarOpen ? 'grid-cols-4' : 'grid-cols-5')}`}
+            >
+              {filtered.map(renderProductCard)}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

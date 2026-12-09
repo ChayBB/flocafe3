@@ -133,8 +133,15 @@ Receipts and kitchen tickets (both render paths) and the browser order slip name
 such as `ข้าวผัด หมู/กุ้ง`, the chosen options replace the list the way the KDS shows them. Thai
 joins without a space (`ข้าวผัดหมู`), other scripts keep one, and the size follows in brackets.
 A kitchen ticket joins every option. A bill joins only free options and keeps a `+` row for each
-priced one, so the amount still shows. A name without listed choices keeps every option as its own
-row. A printer drops a row it cannot encode but refuses an item line, so an option in another
+priced one. A name without listed choices keeps every option as its own row.
+
+Both bill builders (`buildBillPrintData` in `main/printers/document-classic.ts` and in
+`frontend/src/lib/printer/print-document.ts`) pass items through `shared/print/merge-bill-lines.ts`.
+`foldAddonPrices` moves priced options into the dish's unit price, so an option row prints its name
+without an amount and the dish line carries the whole price. The POS cart shows option names
+without prices the same way. `mergeRepeatedBillLines` then prints the same dish ordered in several
+rounds as one line with the quantities and totals summed. Lines merge only when the name with its
+option, note, unit price, per-unit total, and options match, so different sizes stay separate lines. A printer drops a row it cannot encode but refuses an item line, so an option in another
 script must not ride on the name. The options note that the order screen writes into the special
 instructions is dropped, because the item already shows those options.
 

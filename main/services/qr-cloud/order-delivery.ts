@@ -328,6 +328,12 @@ async function syncKitchenStatus(config: QrCloudConfig, signal: AbortSignal) {
       continue;
     }
     try {
+      const { last_revision: revision } = db
+        .prepare(`
+        UPDATE order_status_sync SET last_revision = max(last_revision + 1, ?)
+        WHERE event_id = ? RETURNING last_revision
+      `)
+        .get(Date.now(), row.event_id) as { last_revision: number };
       const response = (await reportConnectorKitchenStatus(
         {
           config,
@@ -336,6 +342,7 @@ async function syncKitchenStatus(config: QrCloudConfig, signal: AbortSignal) {
           signal: AbortSignal.any([signal, AbortSignal.timeout(config.timeoutMs)]),
         },
         { order_id: row.cloud_order_id, statuses },
+        revision,
       )) as { ok?: boolean } | null;
       if (response?.ok !== true) throw new QrCloudClientError('bad_response');
       db.prepare(

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { IntlProvider, useTranslations } from 'use-intl';
-import { Check, Minus, Plus, QrCode, Send, ShoppingCart, SquarePen, Trash2 } from 'lucide-react';
+import { Minus, Plus, QrCode, Send, ShoppingCart, SquarePen, Trash2 } from 'lucide-react';
 import QRCode from 'qrcode';
 import toast, { Toaster } from 'react-hot-toast';
 import ProductGrid from '@/components/pos/ProductGrid';
@@ -22,7 +22,7 @@ import {
   type GuestOrderItem,
 } from '@/components/server-app/GuestOrderHistory';
 import type { GuestBillRequestFailure } from '@/components/server-app/GuestBill';
-import { cloudGuestOrder, cloudSentItemLine } from '@/lib/cloud-guest-order';
+import { cloudGuestItemStatus, cloudGuestOrder, cloudSentItemLine } from '@/lib/cloud-guest-order';
 import { Ltr } from '@/components/layout/Ltr';
 import {
   presentCloudMenu,
@@ -208,6 +208,26 @@ async function session() {
   return { token: table_token as string, cache };
 }
 
+function orderingBlock(data: {
+  outside_business_hours?: unknown;
+  store_ordering_closed?: unknown;
+  pos_unavailable?: unknown;
+  order_access?: { code?: unknown } | null;
+}) {
+  const code = data.order_access?.code;
+  if (
+    code === 'STORE_ORDERING_CLOSED' ||
+    code === 'OUTSIDE_BUSINESS_HOURS' ||
+    code === 'POS_UNAVAILABLE'
+  ) {
+    return code;
+  }
+  if (data.store_ordering_closed === true) return 'STORE_ORDERING_CLOSED';
+  if (data.outside_business_hours === true) return 'OUTSIDE_BUSINESS_HOURS';
+  if (data.pos_unavailable === true) return 'POS_UNAVAILABLE';
+  return null;
+}
+
 async function readMenu(response: Response): Promise<{
   items: CloudMenuItem[];
   revision?: string;
@@ -215,6 +235,7 @@ async function readMenu(response: Response): Promise<{
   branding?: Branding;
   bestsellerBadge: BestsellerBadgeConfig | null;
   smartMeta: SmartMenuMeta | null;
+  orderBlock: ReturnType<typeof orderingBlock>;
 }> {
   if (!response.ok) throw new Error('โหลดเมนูไม่สำเร็จ กรุณาลองอีกครั้ง');
   const data = await response.json();
@@ -235,6 +256,7 @@ async function readMenu(response: Response): Promise<{
     throw new Error('โหลดเมนูไม่สำเร็จ');
   return {
     items: data.items,
+    orderBlock: orderingBlock(data),
     revision: uuid.test(data.menu_revision ?? '') ? data.menu_revision : undefined,
     scrollPercent:
       Number.isInteger(data.scroll_percent) &&
@@ -296,17 +318,6 @@ function readSentOrders(data: unknown): SentOrder[] | null {
   )
     ? orders
     : null;
-}
-
-function SentStatus({ status }: { status: string }) {
-  if (status === 'created' || status === 'sent_to_pos') {
-    return (
-      <span className="shrink-0 whitespace-nowrap rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-        รอร้านรับออเดอร์
-      </span>
-    );
-  }
-  return <ItemStatusBadge status={status === 'pos_accepted' ? 'pending' : status} />;
 }
 
 function staffAreaUrl(address: string) {
@@ -382,6 +393,15 @@ function Ordering({
   const [orderNote, setOrderNote] = useState('');
   const [sent, setSent] = useState<SentOrder[]>([]);
   const [billAwaitingPayment, setBillAwaitingPayment] = useState(false);
+  const [orderBlock, setOrderBlock] = useState<ReturnType<typeof orderingBlock>>(null);
+  const orderBlockMessage =
+    orderBlock === 'STORE_ORDERING_CLOSED'
+      ? t('cloudStoreOrderingClosed')
+      : orderBlock === 'OUTSIDE_BUSINESS_HOURS'
+        ? t('cloudOutsideBusinessHours')
+        : orderBlock === 'POS_UNAVAILABLE'
+          ? t('cloudPosUnavailable')
+          : '';
   const [guestOrder, setGuestOrder] = useState<GuestOrder | null>(null);
   const [guestOrderLoaded, setGuestOrderLoaded] = useState(false);
   const [asOf, setAsOf] = useState<string | null>(null);
@@ -389,7 +409,11 @@ function Ordering({
   const billRequested = Boolean(guestOrder?.bill_requested_at);
   const announced = useRef(new Map<string, string | null>());
   const [pending, setPending] = useState<Attempt>();
-  const [sentCart, setSentCart] = useState<Line[] | null>(null);
+  const [sentCart, setSentCart] = useState<{ cart: Line[]; orderId: string } | null>(null);
+  const submittedOrder = sent.find((order) => order.id === sentCart?.orderId);
+  const submittedItemStatuses = new Set(
+    submittedOrder?.items.map((item) => cloudGuestItemStatus(submittedOrder.status, item.status)),
+  );
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -423,6 +447,7 @@ function Ordering({
           );
           context.current = null;
           setMenu(data.items);
+          setOrderBlock(data.orderBlock);
           setScrollPercent(data.scrollPercent);
           if (data.branding) setLiveBranding(data.branding);
           setBestsellerBadge(data.bestsellerBadge);
@@ -468,6 +493,7 @@ function Ordering({
         const data = await readMenu(response);
         context.current.revision = data.revision;
         setMenu(data.items);
+        setOrderBlock(data.orderBlock);
         setScrollPercent(data.scrollPercent);
         if (data.branding) setLiveBranding(data.branding);
         setBestsellerBadge(data.bestsellerBadge);
@@ -498,6 +524,7 @@ function Ordering({
       const orders = readSentOrders(body);
       if (!orders || requestId !== sentRequest.current || context.current !== current) return;
       setBillAwaitingPayment(body.bill_awaiting_payment === true);
+      setOrderBlock(orderingBlock(body));
       setGuestOrder(cloudGuestOrder(body, orders));
       setAsOf(typeof body.as_of === 'string' ? body.as_of : new Date().toISOString());
       setGuestOrderLoaded(true);
@@ -506,7 +533,7 @@ function Ordering({
       for (const order of orders) {
         order.items.forEach((item, index) => {
           const key = `${order.id}:${index}`;
-          const status = item.status ?? null;
+          const status = cloudGuestItemStatus(order.status, item.status);
           const before = seen.get(key);
           seen.set(key, status);
           if (before === undefined || before === status) return;
@@ -767,6 +794,7 @@ function Ordering({
   async function send() {
     const current = context.current;
     if (!current || flight.current || expired || !lines.length) return;
+    if (orderBlock && !pending) return;
     if (billAwaitingPayment && !pending) {
       toast.error(t('tableAwaitingPaymentLocked'));
       return;
@@ -804,6 +832,22 @@ function Ordering({
         body: JSON.stringify(attempt.body),
       });
       const result = await response.json();
+      if (context.current !== current) return;
+      if (
+        (response.status === 409 ||
+          (response.status === 503 && result.code === 'POS_UNAVAILABLE')) &&
+        (result.code === 'OUTSIDE_BUSINESS_HOURS' ||
+          result.code === 'STORE_ORDERING_CLOSED' ||
+          result.code === 'POS_UNAVAILABLE')
+      ) {
+        sessionStorage.removeItem(current.storageKey);
+        setCart(attempt.body.items);
+        setOrderNote(attempt.body.note ?? '');
+        setPending(undefined);
+        setOrderBlock(result.code);
+        setStatus('');
+        return;
+      }
       if (response.status === 409 && result.code === 'bill_awaiting_payment') {
         sessionStorage.removeItem(current.storageKey);
         setCart(attempt.body.items);
@@ -838,12 +882,10 @@ function Ordering({
       setPending(undefined);
       const emptied: Line[] = [];
       setCart(emptied);
-      setSentCart(emptied);
+      setSentCart({ cart: emptied, orderId: result.order_id });
       setOrderNote('');
-      setStatus('ได้รับออเดอร์แล้ว กำลังดำเนินการ');
-      const sentNotice = 'ได้รับออเดอร์แล้ว กำลังดำเนินการ';
+      setStatus('');
       void refreshSent();
-      window.setTimeout(() => setStatus((s) => (s === sentNotice ? '' : s)), 5000);
     } catch {
       setStatus('ยังไม่ทราบผลการส่ง กรุณากดส่งรายการเดิมอีกครั้งจากแท็บนี้');
     } finally {
@@ -952,12 +994,12 @@ function Ordering({
         />
       )}
       <main className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col bg-background px-3 text-foreground">
-        {status && (
+        {(status || orderBlockMessage) && (
           <p
             className="my-2 rounded-lg bg-muted px-3 py-2 text-center text-sm break-all"
             role="status"
           >
-            {status}
+            {status || orderBlockMessage}
           </p>
         )}
         {(billAwaitingPayment || billRequested) && (
@@ -1016,6 +1058,7 @@ function Ordering({
               }
               smartBadges={smartBadgesGrid(smartMeta, language)}
               scrollSpy
+              openKitchenRequestFromHeading
               disabled={disabled}
               onProductClick={(product, quantity) => {
                 if (productNeedsCustomizer(product)) setCustomize({ product, quantity });
@@ -1075,9 +1118,9 @@ function Ordering({
                     {t('tableAwaitingPaymentLocked')}
                   </p>
                 )}
-                {status && (
+                {(status || orderBlockMessage) && (
                   <p role="status" className="mb-2 rounded-lg bg-muted p-2 text-center text-sm">
-                    {status}
+                    {status || orderBlockMessage}
                   </p>
                 )}
                 <div className="border-t border-border pt-3">
@@ -1208,7 +1251,7 @@ function Ordering({
                 {sent.some((order) => order.items.length > 0) && (
                   <div className="mt-4 border-t border-border pt-3">
                     <p className="mb-2 flex flex-wrap items-center gap-2 text-xs font-semibold uppercase text-muted-foreground">
-                      <span>{t('sentToKitchen')}</span>
+                      <span>{t('orderHistory')}</span>
                       {[
                         ...new Set(
                           sent.flatMap((order) =>
@@ -1257,7 +1300,9 @@ function Ordering({
                                   <Ltr>x {item.quantity}</Ltr>
                                 </p>
                               </div>
-                              <SentStatus status={item.status ?? order.status} />
+                              <ItemStatusBadge
+                                status={cloudGuestItemStatus(order.status, item.status)}
+                              />
                             </li>
                           );
                         })}
@@ -1292,20 +1337,30 @@ function Ordering({
                       {t('cloudKitchenPriceExcluded')}
                     </p>
                   )}
-                  {sentCart === cart && !pending ? (
+                  {sentCart?.cart === cart && !pending ? (
                     <div
                       role="status"
                       data-testid="cloud-order-sent"
-                      className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 font-semibold text-white"
+                      className="mt-3 flex h-12 w-full items-center justify-center rounded-lg bg-muted font-semibold text-foreground"
                     >
-                      <Check size={18} />
-                      {t('sentToKitchenCooking')}
+                      {submittedItemStatuses.size > 1 ? (
+                        <span className="text-center text-sm">{t('statusCloudMixed')}</span>
+                      ) : (
+                        <ItemStatusBadge
+                          status={cloudGuestItemStatus(submittedOrder?.status ?? 'created')}
+                        />
+                      )}
                     </div>
                   ) : (
                     <button
                       type="button"
                       onClick={() => void send()}
-                      disabled={!count || sending || expired || (billAwaitingPayment && !pending)}
+                      disabled={
+                        !count ||
+                        sending ||
+                        expired ||
+                        ((billAwaitingPayment || Boolean(orderBlock)) && !pending)
+                      }
                       className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand font-semibold text-white disabled:opacity-50"
                     >
                       <Send size={17} />

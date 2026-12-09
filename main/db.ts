@@ -4682,6 +4682,9 @@ export function restoreCompatibleBackupForDowngrade(
         if (existingTables.has('customer_display_tokens')) {
           freshDb.prepare('DELETE FROM customer_display_tokens').run();
         }
+        if (existingTables.has('trusted_devices')) {
+          freshDb.prepare('DELETE FROM trusted_devices').run();
+        }
         clearGoogleDriveRestoreBinding(freshDb);
         const rotatedJwtSecret = crypto.randomBytes(32).toString('hex');
         const credentialTimestamp = now();
@@ -6688,6 +6691,9 @@ export function restoreBackup(
           .run(nextTokensValidAfterTimestamp(), credentialTimestamp);
         freshDb.prepare('DELETE FROM kds_pairing_tokens').run();
         freshDb.prepare('DELETE FROM customer_display_tokens').run();
+        if (getTables(freshDb).includes('trusted_devices')) {
+          freshDb.prepare('DELETE FROM trusted_devices').run();
+        }
         freshDb
           .prepare("DELETE FROM settings WHERE key LIKE 'mobile\\_pairing\\_code%' ESCAPE '\\'")
           .run();
@@ -11461,6 +11467,24 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
           ON marketing_automation_runs(customer_id, status, created_at);
         CREATE INDEX IF NOT EXISTS idx_marketing_automation_runs_rule
           ON marketing_automation_runs(rule_id, created_at);
+      `);
+    },
+  },
+  {
+    version: 170,
+    name: 'add_trusted_devices',
+    up: () => {
+      // Staff devices allowed to see the PIN picker; only a hash of each device cookie is kept.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS trusted_devices (
+          id TEXT PRIMARY KEY,
+          token_hash TEXT UNIQUE NOT NULL,
+          label TEXT NOT NULL DEFAULT '',
+          paired_by TEXT,
+          paired_via TEXT NOT NULL CHECK (paired_via IN ('password', 'code')),
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          last_seen_at TEXT
+        );
       `);
     },
   },

@@ -99,6 +99,7 @@ export function CashCloseModal({
   } = model;
   const tPos = useTranslations('pos');
   const blockingOpenShift = xReport?.blockingOpenShift ?? null;
+  const qrOrderReview = xReport?.qrOrderReview;
   const dailySalesDate =
     closeStep === 3 ? closedZ?.business_date : xReport?.businessDate || (xReport && businessDate);
   const exportMenu = (report: 'x' | 'z') => (
@@ -218,6 +219,23 @@ export function CashCloseModal({
           </ol>
 
           <div className="flex-1 overflow-y-auto space-y-4">
+            {qrOrderReview &&
+              (!qrOrderReview.available ||
+                qrOrderReview.pending + qrOrderReview.unacknowledged + qrOrderReview.unresolved >
+                  0) && (
+                <p
+                  role="status"
+                  className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+                >
+                  {qrOrderReview.available
+                    ? t('dayCloseQrOrderReview', {
+                        pending: qrOrderReview.pending,
+                        unacknowledged: qrOrderReview.unacknowledged,
+                        unresolved: qrOrderReview.unresolved,
+                      })
+                    : t('dayCloseQrOrderReviewUnavailable')}
+                </p>
+              )}
             {/* ── Step 1: Revisar ── X summary only, no inputs except the date. */}
             {closeStep === 1 && (
               <div className="space-y-3">

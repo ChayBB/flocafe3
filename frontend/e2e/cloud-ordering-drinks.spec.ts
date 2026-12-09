@@ -296,11 +296,14 @@ test('the current ticket shows each dish photo, as the serve confirmation does',
   await expect(thumbs.nth(2).locator('img')).toHaveCount(0);
 });
 
-test('sending the ticket needs no confirmation card and turns the button green until the next dish', async ({
+test('sending the ticket waits for its own POS ACK and shows kitchen stages per item', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
   const posted: unknown[] = [];
+  const orderId = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b';
+  let acknowledged = false;
   await page.route('**/menu-presentation.json', (route) =>
     route.fulfill({
       status: 200,
@@ -323,9 +326,27 @@ test('sending the ticket needs no confirmation card and turns the button green u
         });
       case '/api/v1/orders':
         posted.push(route.request().postDataJSON());
-        return json({ order_id: '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b' });
+        return json({ order_id: orderId });
       case '/api/v1/table-session/orders':
-        return json({ orders: [], bill: null });
+        return json({
+          orders: [
+            { id: 'previous-order', status: 'ready', items: [] },
+            ...(posted.length
+              ? [
+                  {
+                    id: orderId,
+                    status: acknowledged ? 'pos_accepted' : 'sent_to_pos',
+                    pos_order_number: acknowledged ? 'ORD-7' : null,
+                    items: [
+                      { name: 'ข้าวผัด', quantity: 1, addons: [], status: 'preparing' },
+                      { name: 'โซดา', quantity: 1, addons: [], status: 'pending' },
+                    ],
+                  },
+                ]
+              : []),
+          ],
+          bill: null,
+        });
       default:
         return route.fulfill({ status: 404, body: '' });
     }
@@ -334,15 +355,24 @@ test('sending the ticket needs no confirmation card and turns the button green u
 
   const cards = page.getByTestId('pos-product-grid').getByTestId('pos-product-card');
   await cards.filter({ hasText: 'ข้าวผัด' }).first().click();
+  await cards.filter({ hasText: 'โซดา' }).first().click();
   await page.getByRole('button', { name: 'ใบสั่งปัจจุบัน', exact: true }).click();
   const ticket = page.getByRole('dialog');
-  await ticket.getByRole('button', { name: 'ส่งเข้าครัว', exact: true }).click();
+  const addToOrder = ticket.getByRole('button', { name: 'เพิ่มเข้าคำสั่งซื้อ', exact: true });
+  await addToOrder.click();
   await expect(page.getByText('โปรดยืนยันออร์เดอร์')).toHaveCount(0);
   const sentButton = ticket.getByTestId('cloud-order-sent');
-  await expect(sentButton).toHaveText('ส่งเข้าครัวแล้วกำลังปรุง');
-  await expect(sentButton).toHaveCSS(
-    'background-color',
-    /^(rgb\(0, 150, 105\)|oklch\(0\.596 0\.145 163\.225\))$/,
+  await expect(sentButton).toHaveText('รอร้านรับออเดอร์');
+  await expect(ticket.getByText('ส่งครัวแล้ว', { exact: true })).toHaveCount(0);
+  await expect(ticket.getByRole('listitem').filter({ hasText: 'ข้าวผัด' })).toContainText(
+    'รอร้านรับออเดอร์',
+  );
+  acknowledged = true;
+  await page.clock.fastForward(15_000);
+  await expect(sentButton).toHaveText('ร้านกำลังดำเนินการกับออเดอร์ของคุณ');
+  await expect(ticket.getByRole('listitem').filter({ hasText: 'ข้าวผัด' })).toContainText('กำลังปรุง');
+  await expect(ticket.getByRole('listitem').filter({ hasText: 'โซดา' })).toContainText(
+    'ร้านรับออเดอร์แล้ว',
   );
   expect(posted).toHaveLength(1);
 
@@ -350,5 +380,5 @@ test('sending the ticket needs no confirmation card and turns the button green u
   await cards.filter({ hasText: 'โซดา' }).first().click();
   await page.getByRole('button', { name: 'ใบสั่งปัจจุบัน', exact: true }).click();
   await expect(ticket.getByTestId('cloud-order-sent')).toHaveCount(0);
-  await expect(ticket.getByRole('button', { name: 'ส่งเข้าครัว', exact: true })).toBeEnabled();
+  await expect(addToOrder).toBeEnabled();
 });

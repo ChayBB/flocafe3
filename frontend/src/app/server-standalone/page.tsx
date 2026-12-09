@@ -1,5 +1,6 @@
 'use client';
 
+import { PairDeviceForm } from '@/components/auth/PairDeviceForm';
 import axios, { AxiosInstance, type AxiosResponse } from 'axios';
 import dynamic from 'next/dynamic';
 import toast from 'react-hot-toast';
@@ -20,8 +21,16 @@ import {
   ArrowLeftRight,
   Merge,
   Clock,
+  X,
 } from 'lucide-react';
-import { Drawer, DrawerContent, DrawerTrigger } from '@/components/ui/drawer';
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from '@/components/ui/drawer';
 import {
   FormEvent,
   useCallback,
@@ -107,6 +116,22 @@ import {
   type QuickOrderCardInfo,
 } from '@/components/server-app/QuickOrder';
 import { QuickOrderPinsDrawer } from '@/components/server-app/QuickOrderPinsDrawer';
+import { useSmartMenuSearch } from '@/hooks/useSmartMenuSearch';
+import {
+  VerticalSmartToolbar,
+  type StaffOrderingViewMode,
+} from '@/components/server-app/VerticalSmartToolbar';
+import type { DictionaryEntry } from '@shared/smart-search';
+import {
+  DEFAULT_STAFF_ORDERING_FEATURES,
+  DEFAULT_STAFF_ORDERING_PREFS,
+  effectiveMenuLayout,
+  normalizeStaffOrderingFeatures,
+  readStaffOrderingPrefs,
+  staffOrderingPrefsStorageKey,
+  type StaffOrderingFeatures,
+  type StaffOrderingPrefs,
+} from '@shared/staff-ordering';
 import { MemberPlaceholderDialog } from '@/components/server-app/MemberPlaceholderDialog';
 import {
   DEFAULT_QUICK_ORDER_PREFS,
@@ -231,6 +256,31 @@ const LIVE_REFRESH_MS = 5000;
 const GUEST_MENU_PREFETCH_MAX_AGE_MS = 30_000;
 
 type Settled<T> = { response: T; error: null } | { response: null; error: unknown };
+type StaffOrderingConfig = { features: StaffOrderingFeatures; dictionary: DictionaryEntry[] };
+const EMPTY_STAFF_ORDERING: StaffOrderingConfig = {
+  features: DEFAULT_STAFF_ORDERING_FEATURES,
+  dictionary: [],
+};
+
+function readStaffOrderingConfig(data: unknown): StaffOrderingConfig {
+  const raw = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const result = normalizeStaffOrderingFeatures(raw.features);
+  return {
+    features: result.ok ? result.features : DEFAULT_STAFF_ORDERING_FEATURES,
+    dictionary: Array.isArray(raw.dictionary) ? (raw.dictionary as DictionaryEntry[]) : [],
+  };
+}
+
+function loadStaffOrderingPrefs(userId: string | undefined): StaffOrderingPrefs {
+  if (!userId || typeof window === 'undefined') return DEFAULT_STAFF_ORDERING_PREFS;
+  try {
+    const stored = window.localStorage.getItem(staffOrderingPrefsStorageKey(userId));
+    return readStaffOrderingPrefs(stored ? JSON.parse(stored) : null);
+  } catch {
+    return DEFAULT_STAFF_ORDERING_PREFS;
+  }
+}
+
 type QuickOrderData = {
   settings: QuickOrderSettings;
   prefs: QuickOrderPrefs;
@@ -515,10 +565,12 @@ export default function ServerStandalonePage() {
   const api = useMemo(() => (typeof window !== 'undefined' ? createApi() : null), []);
   const [loading, setLoading] = useState(true);
   const [loginLoading, setLoginLoading] = useState(false);
+  const [deviceTrusted, setDeviceTrusted] = useState(true);
   const [password, setPassword] = useState('');
   const [user, setUser] = useState<User | null>(null);
   const [disabled, setDisabled] = useState(false);
   const [tablePickerOpen, setTablePickerOpen] = useState(true);
+  const [sidebarTablesExpanded, setSidebarTablesExpanded] = useState(false);
   const [tableTab, setTableTab] = useState(0);
   const [backupEnabled, setBackupEnabled] = useState(true);
   const [orderedItemsOpen, setOrderedItemsOpen] = useState(false);
@@ -918,6 +970,10 @@ export default function ServerStandalonePage() {
   const [orderLoadedTableId, setOrderLoadedTableId] = useState<string>('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [viewMode, setViewMode] = useState<StaffOrderingViewMode>('category');
+  const [lastSearch, setLastSearch] = useState('');
+  const [tablePanelReturn, setTablePanelReturn] = useState<StaffOrderingViewMode>('category');
+  const [pendingTableSwitch, setPendingTableSwitch] = useState<string | null>(null);
   const [draft, setDraft] = useState<DraftLine[]>([]);
   const [staffSessionKey, setStaffSessionKey] = useState(() => newSessionKey('staff'));
   const smartSession = useRef(staffSessionKey);
@@ -1417,9 +1473,24 @@ export default function ServerStandalonePage() {
   }, [api, userId, autoLockMinutes]);
 
   const [quickOrderUser, setQuickOrderUser] = useState(user);
+  const [staffOrdering, setStaffOrdering] = useState<StaffOrderingConfig>(EMPTY_STAFF_ORDERING);
+  const [orderingPrefs, setOrderingPrefs] = useState<StaffOrderingPrefs>(() =>
+    loadStaffOrderingPrefs(user?.id),
+  );
   if (quickOrderUser !== user) {
     setQuickOrderUser(user);
     setQuickOrder(EMPTY_QUICK_ORDER);
+    setStaffOrdering(EMPTY_STAFF_ORDERING);
+    setOrderingPrefs(loadStaffOrderingPrefs(user?.id));
+  }
+  function saveOrderingPrefs(prefs: StaffOrderingPrefs) {
+    setOrderingPrefs(prefs);
+    if (!user) return;
+    try {
+      window.localStorage.setItem(staffOrderingPrefsStorageKey(user.id), JSON.stringify(prefs));
+    } catch {
+      // Private browsing can refuse storage; the choice still applies until the page reloads.
+    }
   }
   useEffect(() => {
     if (!userId || !api) return;
@@ -1439,6 +1510,10 @@ export default function ServerStandalonePage() {
     api
       .get('/api/quick-order')
       .then((res) => !cancelled && setQuickOrder(readQuickOrderData(res.data)))
+      .catch(() => {});
+    api
+      .get('/api/staff-ordering')
+      .then((res) => !cancelled && setStaffOrdering(readStaffOrderingConfig(res.data)))
       .catch(() => {});
     return () => {
       cancelled = true;
@@ -2019,10 +2094,26 @@ export default function ServerStandalonePage() {
   }
 
   function selectTableFromPicker(tableId: string) {
+    if (
+      smartToolbar &&
+      draft.length > 0 &&
+      selectedTableIdRef.current &&
+      tableId !== selectedTableIdRef.current
+    ) {
+      setPendingTableSwitch(tableId);
+      return;
+    }
+    applyTableFromPicker(tableId);
+  }
+
+  function applyTableFromPicker(tableId: string) {
     const table = alertTables.find((table) => table.id === tableId);
     if (!table || sendInFlightRef.current) return;
+    if (smartToolbar)
+      setViewMode(tablePanelReturn === 'table-selector' ? 'category' : tablePanelReturn);
     selectTable(table.id);
     if (!isWide) setTablePickerOpen(false);
+    setSidebarTablesExpanded(false);
     const order = table.activeOrder || table.current_order;
     if (order?.serve_confirm_requested_at || savedPriceTableIds.has(table.id)) {
       setOrderedItemsOpen(true);
@@ -2091,10 +2182,44 @@ export default function ServerStandalonePage() {
       setProfileOpen(!suspended || suspended.ownerId !== res.data.user.id);
       setShowLogin(false);
     } catch (error: unknown) {
-      toastApiError(error, t('signInFailed'), apiErrorT);
+      if (
+        axios.isAxiosError<{ code?: string }>(error) &&
+        error.response?.data?.code === 'device_not_paired'
+      ) {
+        setDeviceTrusted(false);
+        setPassword('');
+      } else {
+        toastApiError(error, t('signInFailed'), apiErrorT);
+      }
     } finally {
       setLoginLoading(false);
       loginInFlightRef.current = false;
+    }
+  }
+
+  const loginVisible = showLogin || (!user && !guestTable);
+  useEffect(() => {
+    if (!api || !loginVisible) return;
+    let cancelled = false;
+    api
+      .get<{ device_trusted?: boolean }>('/api/auth/pin-users')
+      .then((res) => {
+        if (!cancelled) setDeviceTrusted(res.data?.device_trusted !== false);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [api, loginVisible]);
+
+  async function pairThisDevice(code: string) {
+    if (!api) return false;
+    try {
+      await api.post('/api/auth/pair-device', { code });
+      setDeviceTrusted(true);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -2138,6 +2263,8 @@ export default function ServerStandalonePage() {
     } catch {}
     localStorage.removeItem(TOKEN_KEY);
     setUser(null);
+    setViewMode('category');
+    setLastSearch('');
   }
 
   function addDraftLine(
@@ -2680,6 +2807,10 @@ export default function ServerStandalonePage() {
   function chooseTableToSend(reopenCart: boolean) {
     reopenCartAfterTableRef.current = reopenCart;
     setMobileCartOpen(false);
+    if (smartToolbar) {
+      changeViewMode('table-selector');
+      return;
+    }
     setTablePickerOpen(true);
     // Below the three-column layout the table list sits above the menu, out of view from here.
     window.setTimeout(() => tablePickerRef.current?.scrollIntoView({ block: 'start' }), 350);
@@ -2736,7 +2867,8 @@ export default function ServerStandalonePage() {
     else addDraftLine(product, quantity, [], '');
   }
 
-  const quickOrderOn = Boolean(user) && !guestMode && quickOrder.settings.enabled;
+  const quickOrderOn =
+    Boolean(user) && !guestMode && quickOrder.settings.enabled && orderingPrefs.showQuickMenu;
   const quickOrderState: QuickOrderPanelState = !quickOrderOn
     ? 'closed'
     : quickOrder.prefs.panelState === 'pinned' && !quickOrder.settings.stickyEnabled
@@ -2765,6 +2897,72 @@ export default function ServerStandalonePage() {
         },
       ];
     });
+  const staffMenu = Boolean(user) && !guestMode;
+  const smartSearchFn = useSmartMenuSearch({
+    enabled: staffMenu && staffOrdering.features.smartSearch,
+    products: shownMenu.products,
+    categories: shownMenu.categories,
+    dictionary: staffOrdering.dictionary,
+    boostKey: [quickOrderPinIds, quickOrder.frequent, quickOrder.recent]
+      .map((ids) => ids.join(','))
+      .join('|'),
+  });
+  const menuLayout = staffMenu
+    ? effectiveMenuLayout(staffOrdering.features, orderingPrefs)
+    : 'standard';
+  const tablesInSidebar = Boolean(user) && menuLayout === 'vertical';
+  const sidebarTablesOpen = sidebarTablesExpanded || !selectedTableId;
+  const smartToolbar = tablesInSidebar && staffOrdering.features.verticalSmartToolbar;
+  const toolbarTable = smartToolbar && orderingPrefs.toolbarTable;
+  const toolbarSearch = smartToolbar && orderingPrefs.toolbarSearch;
+  const toolbarQuickMenu = smartToolbar && orderingPrefs.toolbarQuickMenu && quickOrderOn;
+  const compactHeader = smartToolbar && orderingPrefs.compactHeader;
+  // A mode whose tool is off or unavailable falls back to the menu.
+  const shownMode: StaffOrderingViewMode = !smartToolbar
+    ? 'category'
+    : viewMode === 'smart-search' && !toolbarSearch
+      ? 'category'
+      : viewMode === 'quick-menu' && !toolbarQuickMenu
+        ? 'category'
+        : viewMode;
+  /** Every panel shares the one ticket and table; leaving search keeps its words for next time. */
+  function changeViewMode(next: StaffOrderingViewMode) {
+    if (shownMode === next) return;
+    if (shownMode === 'smart-search') {
+      setLastSearch(query);
+      setQuery('');
+    }
+    if (next === 'smart-search') setQuery(lastSearch);
+    if (next === 'table-selector') {
+      // Opens on the group holding the current table, and closing goes back to where staff were.
+      setTablePanelReturn(shownMode);
+      const group = tableTabs.findIndex((tab) =>
+        tab.runs.some((run) => run.some((entry) => entry.table.id === selectedTableId)),
+      );
+      if (group >= 0) setTableTab(group);
+    }
+    setViewMode(next);
+  }
+  function closeTablePanel() {
+    changeViewMode(tablePanelReturn === 'table-selector' ? 'category' : tablePanelReturn);
+  }
+  const pendingSwitchTable = pendingTableSwitch
+    ? alertTables.find((table) => table.id === pendingTableSwitch)
+    : null;
+  const pendingSwitchName = pendingSwitchTable
+    ? pendingSwitchTable.name || pendingSwitchTable.number || ''
+    : '';
+  const activeTableTone = activeTable ? tableToneOf(activeTable).tone : null;
+  const activeTableStatus = activeTableTone
+    ? {
+        confirm: t('tableNeedsAttention'),
+        awaiting: t('tableAwaitingPayment'),
+        serving: t('openOrder'),
+        cleaning: tTables('statusCleaning'),
+        available: tTables('statusAvailable'),
+      }[activeTableTone]
+    : null;
+
   function quickAdd(product: Product) {
     if (sendInFlightRef.current || sending || orderingLocked || addonModalProduct) return;
     if (soldOutOnMenu(product)) return;
@@ -2788,28 +2986,29 @@ export default function ServerStandalonePage() {
       setSavingStorePins(false);
     }
   }
-  const quickOrderPanel =
-    quickOrderState === 'closed' ? null : (
-      <QuickOrderPanel
-        tab={quickOrder.prefs.lastTab}
-        onTab={(lastTab) => saveQuickOrderPrefs({ lastTab })}
-        groups={{
-          pinned: quickOrderCards(quickOrderPinIds),
-          ...(quickOrder.settings.frequent.enabled
-            ? { frequent: quickOrderCards(quickOrder.frequent) }
-            : {}),
-          ...(quickOrder.settings.recent.enabled
-            ? { recent: quickOrderCards(quickOrder.recent) }
-            : {}),
-        }}
-        lookbackDays={quickOrder.settings.frequent.lookbackDays}
-        disabled={sending || orderingLocked}
-        canPin={quickOrderCanPin}
-        formatPrice={(amount) => money(amount, regional)}
-        onAdd={quickAdd}
-        onEditPins={() => setQuickOrderPinsOpen(true)}
-      />
-    );
+  const renderQuickOrderPanel = (layout: 'strip' | 'grid') => (
+    <QuickOrderPanel
+      layout={layout}
+      tab={quickOrder.prefs.lastTab}
+      onTab={(lastTab) => saveQuickOrderPrefs({ lastTab })}
+      groups={{
+        ...(orderingPrefs.showPinned ? { pinned: quickOrderCards(quickOrderPinIds) } : {}),
+        ...(quickOrder.settings.frequent.enabled && orderingPrefs.showFrequent
+          ? { frequent: quickOrderCards(quickOrder.frequent) }
+          : {}),
+        ...(quickOrder.settings.recent.enabled && orderingPrefs.showRecent
+          ? { recent: quickOrderCards(quickOrder.recent) }
+          : {}),
+      }}
+      lookbackDays={quickOrder.settings.frequent.lookbackDays}
+      disabled={sending || orderingLocked}
+      canPin={quickOrderCanPin}
+      formatPrice={(amount) => money(amount, regional)}
+      onAdd={quickAdd}
+      onEditPins={() => setQuickOrderPinsOpen(true)}
+    />
+  );
+  const quickOrderPanel = quickOrderState === 'closed' ? null : renderQuickOrderPanel('strip');
 
   const pickSuggestion = (suggestion: Suggestion) => {
     const id = suggestionId(suggestion);
@@ -2961,9 +3160,9 @@ export default function ServerStandalonePage() {
     );
   }
 
-  if (showLogin || (!user && !guestMode)) {
+  if (loginVisible) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-4">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background p-4">
         <form
           onSubmit={(event) => void handleLogin(event)}
           className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-sm"
@@ -3043,6 +3242,11 @@ export default function ServerStandalonePage() {
             </button>
           )}
         </form>
+        {!deviceTrusted && (
+          <div className="w-full max-w-sm">
+            <PairDeviceForm onSubmit={pairThisDevice} />
+          </div>
+        )}
       </div>
     );
   }
@@ -3313,6 +3517,9 @@ export default function ServerStandalonePage() {
           setFontScale(scale);
         }}
         formatMoney={(amount) => money(amount, regional)}
+        orderingPrefs={orderingPrefs}
+        orderingFeatures={staffOrdering.features}
+        onOrderingPrefs={saveOrderingPrefs}
         onClose={() => setProfileOpen(false)}
         onOrders={() => {
           setProfileOpen(false);
@@ -3326,6 +3533,182 @@ export default function ServerStandalonePage() {
         }}
         onLogout={() => void logout()}
       />
+    );
+  }
+
+  /** Serving tables are light green, ones waiting to pay amber with a clock, cleaning ones light yellow, free ones white. */
+  function tableToneOf(table: (typeof alertTables)[number]) {
+    const order = table.activeOrder || table.current_order;
+    const outOfStock = (order?.out_of_stock_items ?? []).length > 0;
+    const guestBill = guestAskedForBill(order);
+    const savedPrice = savedPriceTableIds.has(table.id);
+    const tone = order
+      ? order.serve_confirm_requested_at || outOfStock || guestBill || savedPrice
+        ? 'confirm'
+        : awaitingPayment(order)
+          ? 'awaiting'
+          : 'serving'
+      : table.status === 'cleaning'
+        ? 'cleaning'
+        : 'available';
+    return { order, outOfStock, guestBill, savedPrice, tone } as const;
+  }
+
+  /** The table list: its own column, compact in the vertical category list, or the whole menu panel. */
+  function renderTablePicker(compact: boolean, panel = false) {
+    return (
+      <>
+        {tableTabs.length > 1 ? (
+          <div
+            role="tablist"
+            data-testid="server-app-table-tabs"
+            className={`-mx-px mb-2 flex gap-1 overflow-x-auto border-b-2 ${backupMode ? 'border-orange-500' : 'border-green-600'}`}
+          >
+            {tableTabs.map((group, index) => {
+              const active = index === activeTableTab;
+              const label = tableTabLabel(group.runs);
+              const tone = group.backup
+                ? active
+                  ? 'border-orange-500 bg-orange-500 text-white'
+                  : 'border-orange-200 bg-orange-50 text-orange-800'
+                : active
+                  ? 'border-green-600 bg-green-600 text-white'
+                  : 'border-green-200 bg-green-50 text-green-800';
+              return (
+                <button
+                  key={index}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-table-tab={group.backup ? 'backup' : 'main'}
+                  title={group.backup ? undefined : t('mainTablesTab')}
+                  onClick={() => setTableTab(index)}
+                  className={`${panel ? 'min-w-24 flex-1' : 'shrink-0'} rounded-t-lg border border-b-0 ${compact ? 'px-2 py-1.5 text-xs' : 'px-4 py-2 text-sm'} font-semibold ${tone}`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        ) : compact ? null : (
+          <h2
+            data-testid="server-app-table-picker-heading"
+            className="mb-2 text-xs font-semibold uppercase text-muted-foreground"
+          >
+            {t('tables')}
+          </h2>
+        )}
+        {tablePriceAlerts
+          .filter((alert) => priceFlashKeys.has(alert.key))
+          .map(({ table, item, message }) => (
+            <button
+              key={`price-${item.id}`}
+              type="button"
+              data-testid="saved-price-alert"
+              onClick={() => {
+                selectTable(table.id);
+                if (!isWide) setTablePickerOpen(false);
+                setSidebarTablesExpanded(false);
+                setOrderedItemsOpen(true);
+              }}
+              className="mb-2 w-full rounded-lg bg-red-600 px-3 py-2 text-start text-sm font-semibold text-white"
+            >
+              {message}
+              {isTableBackup(table, user?.id) && ` · ${t('backupAlertTag')}`}
+            </button>
+          ))}
+        <div
+          className={
+            compact
+              ? 'grid grid-cols-1 gap-1.5'
+              : panel
+                ? 'grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2'
+                : 'grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-1'
+          }
+        >
+          {!backupMode && staffAreaOnly && tablesLoaded && staffTables.length === 0 && (
+            <p className="text-sm text-muted-foreground">{tPos('noTablesFound')}</p>
+          )}
+          {pickerTables.map((table) => {
+            const selected = table.id === selectedTableId;
+            const { order, outOfStock, guestBill, savedPrice, tone } = tableToneOf(table);
+            const toneClass =
+              backupMode && tone !== 'confirm' && tone !== 'awaiting'
+                ? 'border-orange-300 bg-orange-100'
+                : {
+                    serving: 'border-green-300 bg-green-100',
+                    confirm: 'animate-pulse border-2 border-red-500 bg-red-50',
+                    awaiting: 'border-amber-300 bg-amber-50',
+                    cleaning: 'border-yellow-300 bg-yellow-100',
+                    available: 'border-gray-200 bg-white',
+                  }[tone];
+            return (
+              <button
+                key={table.id}
+                disabled={sending}
+                // A phone folds the list away once a table is picked, leaving the menu.
+                onClick={() => selectTableFromPicker(table.id)}
+                data-table-tone={tone}
+                data-backup-table={backupMode ? 'true' : undefined}
+                aria-pressed={panel ? selected : undefined}
+                className={`flex min-h-14 items-center gap-2 ${panel ? 'rounded-xl' : 'rounded-lg'} border px-2 py-2 text-start text-gray-900 disabled:opacity-50 ${toneClass} ${selected ? 'ring-2 ring-brand' : ''}`}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold">
+                    {table.name || table.number}
+                  </span>
+                  <span className="text-xs text-gray-600">
+                    {tone === 'confirm' ? (
+                      <span className="font-semibold text-red-700">
+                        {outOfStock
+                          ? t('outOfStockNeeded')
+                          : guestBill
+                            ? t('guestBillNeeded')
+                            : order?.serve_confirm_requested_at
+                              ? t('serveConfirmNeeded')
+                              : t('savedPriceNeeded')}
+                      </span>
+                    ) : tone === 'awaiting' ? (
+                      t('tableAwaitingPayment')
+                    ) : order ? (
+                      t('openOrder')
+                    ) : tone === 'cleaning' ? (
+                      tTables('statusCleaning')
+                    ) : (
+                      tTables('statusAvailable')
+                    )}
+                    {savedPrice &&
+                      (outOfStock || guestBill || order?.serve_confirm_requested_at) && (
+                        <span className="block font-semibold text-red-700">
+                          {t('savedPriceNeeded')}
+                        </span>
+                      )}
+                    {order?.kitchen_counts && (
+                      <Ltr
+                        as="span"
+                        data-testid="table-kitchen-counts"
+                        title={t('kitchenCountsTitle', order.kitchen_counts)}
+                        className="ms-1 tabular-nums text-gray-500"
+                      >
+                        {order.kitchen_counts.waiting}-{order.kitchen_counts.ready}-
+                        {order.kitchen_counts.served}
+                      </Ltr>
+                    )}
+                  </span>
+                </span>
+                {tone === 'awaiting' && (
+                  <span
+                    data-testid="table-awaiting-payment"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-600"
+                  >
+                    <Clock size={17} />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </>
     );
   }
 
@@ -3362,26 +3745,37 @@ export default function ServerStandalonePage() {
         staffLoginLabel={tAuth('signIn')}
         staffName={user?.name}
         onStaffProfile={user ? () => setProfileOpen(true) : undefined}
-        tablesExpanded={showTablePicker}
+        tablesExpanded={smartToolbar ? shownMode === 'table-selector' : showTablePicker}
+        compact={compactHeader}
         onShowTables={
-          user
-            ? () => {
-                // Cycles: show the tables, then drop the chosen table, then fold the list away.
-                if (selectedTableId) {
-                  if (sendInFlightRef.current) return;
-                  clearSelectedTable();
-                } else if (showTablePicker && !isWide) {
-                  setTablePickerOpen(false);
-                  return;
-                }
-                setTablePickerOpen(true);
-                window.setTimeout(
-                  () =>
-                    tablePickerRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
-                  0,
-                );
-              }
-            : undefined
+          toolbarTable
+            ? undefined
+            : smartToolbar
+              ? () =>
+                  shownMode === 'table-selector'
+                    ? closeTablePanel()
+                    : changeViewMode('table-selector')
+              : user
+                ? () => {
+                    // Cycles: show the tables, then drop the chosen table, then fold the list away.
+                    if (selectedTableId) {
+                      if (sendInFlightRef.current) return;
+                      clearSelectedTable();
+                    } else if (showTablePicker && !isWide) {
+                      setTablePickerOpen(false);
+                      return;
+                    }
+                    setTablePickerOpen(true);
+                    window.setTimeout(
+                      () =>
+                        tablePickerRef.current?.scrollIntoView({
+                          block: 'start',
+                          behavior: 'smooth',
+                        }),
+                      0,
+                    );
+                  }
+                : undefined
         }
         tableSelectionDisabled={sending}
         dark={seesDark}
@@ -3400,7 +3794,10 @@ export default function ServerStandalonePage() {
               className={`${HEADER_WHITE_ACTION} min-w-0 max-w-[8rem] shrink! sm:max-w-[11rem]`}
             >
               <QrCode size={17} aria-hidden="true" className="shrink-0 text-brand" />
-              <span data-testid="server-app-qr-label" className="truncate">
+              <span
+                data-testid="server-app-qr-label"
+                className={compactHeader ? 'hidden truncate sm:inline' : 'truncate'}
+              >
                 {t('showQr')}
               </span>
             </button>
@@ -3454,7 +3851,7 @@ export default function ServerStandalonePage() {
         </div>
       ) : (
         <main
-          className={`mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-2 md:grid md:flex-none md:overflow-visible md:p-3 ${showTablePicker ? 'md:grid-cols-[180px_1fr] lg:grid-cols-[220px_1fr_340px]' : 'lg:grid-cols-[1fr_340px]'}`}
+          className={`mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-2 md:grid md:flex-none md:overflow-visible md:p-3 ${showTablePicker && !tablesInSidebar ? 'md:grid-cols-[180px_1fr] lg:grid-cols-[220px_1fr_340px]' : 'lg:grid-cols-[1fr_340px]'}`}
         >
           <GuestAlerts key={user?.id} api={api} apiPrefix="/api" enabled={!!user} />
 
@@ -3535,167 +3932,14 @@ export default function ServerStandalonePage() {
               ))}
             </div>
           )}
-          {showTablePicker && (
+          {showTablePicker && !tablesInSidebar && (
             <section
               ref={tablePickerRef}
               id="server-app-table-picker"
               data-testid="server-app-table-picker"
               className="min-w-0 shrink-0 scroll-mt-20 pb-4 md:rounded-lg md:border md:border-border md:bg-card md:p-3"
             >
-              {tableTabs.length > 1 ? (
-                <div
-                  role="tablist"
-                  data-testid="server-app-table-tabs"
-                  className={`-mx-px mb-2 flex gap-1 overflow-x-auto border-b-2 ${backupMode ? 'border-orange-500' : 'border-green-600'}`}
-                >
-                  {tableTabs.map((group, index) => {
-                    const active = index === activeTableTab;
-                    const label = tableTabLabel(group.runs);
-                    const tone = group.backup
-                      ? active
-                        ? 'border-orange-500 bg-orange-500 text-white'
-                        : 'border-orange-200 bg-orange-50 text-orange-800'
-                      : active
-                        ? 'border-green-600 bg-green-600 text-white'
-                        : 'border-green-200 bg-green-50 text-green-800';
-                    return (
-                      <button
-                        key={index}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        data-table-tab={group.backup ? 'backup' : 'main'}
-                        title={group.backup ? undefined : t('mainTablesTab')}
-                        onClick={() => setTableTab(index)}
-                        className={`shrink-0 rounded-t-lg border border-b-0 px-4 py-2 text-sm font-semibold ${tone}`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <h2
-                  data-testid="server-app-table-picker-heading"
-                  className="mb-2 text-xs font-semibold uppercase text-muted-foreground"
-                >
-                  {t('tables')}
-                </h2>
-              )}
-              {tablePriceAlerts
-                .filter((alert) => priceFlashKeys.has(alert.key))
-                .map(({ table, item, message }) => (
-                  <button
-                    key={`price-${item.id}`}
-                    type="button"
-                    data-testid="saved-price-alert"
-                    onClick={() => {
-                      selectTable(table.id);
-                      if (!isWide) setTablePickerOpen(false);
-                      setOrderedItemsOpen(true);
-                    }}
-                    className="mb-2 w-full rounded-lg bg-red-600 px-3 py-2 text-start text-sm font-semibold text-white"
-                  >
-                    {message}
-                    {isTableBackup(table, user?.id) && ` · ${t('backupAlertTag')}`}
-                  </button>
-                ))}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-1">
-                {!backupMode && staffAreaOnly && tablesLoaded && staffTables.length === 0 && (
-                  <p className="text-sm text-muted-foreground">{tPos('noTablesFound')}</p>
-                )}
-                {pickerTables.map((table) => {
-                  const selected = table.id === selectedTableId;
-                  const order = table.activeOrder || table.current_order;
-                  // Serving tables are light green, ones waiting to pay amber with a clock, cleaning
-                  // ones light yellow, free ones white.
-                  const outOfStock = (order?.out_of_stock_items ?? []).length > 0;
-                  const guestBill = guestAskedForBill(order);
-                  const savedPrice = savedPriceTableIds.has(table.id);
-                  const tone = order
-                    ? order.serve_confirm_requested_at || outOfStock || guestBill || savedPrice
-                      ? 'confirm'
-                      : awaitingPayment(order)
-                        ? 'awaiting'
-                        : 'serving'
-                    : table.status === 'cleaning'
-                      ? 'cleaning'
-                      : 'available';
-                  const toneClass =
-                    backupMode && tone !== 'confirm' && tone !== 'awaiting'
-                      ? 'border-orange-300 bg-orange-100'
-                      : {
-                          serving: 'border-green-300 bg-green-100',
-                          confirm: 'animate-pulse border-2 border-red-500 bg-red-50',
-                          awaiting: 'border-amber-300 bg-amber-50',
-                          cleaning: 'border-yellow-300 bg-yellow-100',
-                          available: 'border-gray-200 bg-white',
-                        }[tone];
-                  return (
-                    <button
-                      key={table.id}
-                      disabled={sending}
-                      // A phone folds the list away once a table is picked, leaving the menu.
-                      onClick={() => selectTableFromPicker(table.id)}
-                      data-table-tone={tone}
-                      data-backup-table={backupMode ? 'true' : undefined}
-                      className={`flex min-h-14 items-center gap-2 rounded-lg border px-2 py-2 text-start text-gray-900 disabled:opacity-50 ${toneClass} ${selected ? 'ring-2 ring-brand' : ''}`}
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold">
-                          {table.name || table.number}
-                        </span>
-                        <span className="text-xs text-gray-600">
-                          {tone === 'confirm' ? (
-                            <span className="font-semibold text-red-700">
-                              {outOfStock
-                                ? t('outOfStockNeeded')
-                                : guestBill
-                                  ? t('guestBillNeeded')
-                                  : order?.serve_confirm_requested_at
-                                    ? t('serveConfirmNeeded')
-                                    : t('savedPriceNeeded')}
-                            </span>
-                          ) : tone === 'awaiting' ? (
-                            t('tableAwaitingPayment')
-                          ) : order ? (
-                            t('openOrder')
-                          ) : tone === 'cleaning' ? (
-                            tTables('statusCleaning')
-                          ) : (
-                            tTables('statusAvailable')
-                          )}
-                          {savedPrice &&
-                            (outOfStock || guestBill || order?.serve_confirm_requested_at) && (
-                              <span className="block font-semibold text-red-700">
-                                {t('savedPriceNeeded')}
-                              </span>
-                            )}
-                          {order?.kitchen_counts && (
-                            <Ltr
-                              as="span"
-                              data-testid="table-kitchen-counts"
-                              title={t('kitchenCountsTitle', order.kitchen_counts)}
-                              className="ms-1 tabular-nums text-gray-500"
-                            >
-                              {order.kitchen_counts.waiting}-{order.kitchen_counts.ready}-
-                              {order.kitchen_counts.served}
-                            </Ltr>
-                          )}
-                        </span>
-                      </span>
-                      {tone === 'awaiting' && (
-                        <span
-                          data-testid="table-awaiting-payment"
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-600"
-                        >
-                          <Clock size={17} />
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+              {renderTablePicker(false)}
             </section>
           )}
 
@@ -3771,15 +4015,101 @@ export default function ServerStandalonePage() {
               cartQuantities={draftQuantities}
               formatPrice={(amount) => money(amount, regional)}
               showImages={true}
-              gridClassName="grid-cols-2"
-              searchPlaceholder={t('searchMenu')}
+              gridClassName={
+                menuLayout === 'vertical'
+                  ? 'grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3'
+                  : 'grid-cols-2'
+              }
+              searchPlaceholder={smartSearchFn ? tPos('smartSearchPlaceholder') : t('searchMenu')}
+              smartSearch={smartSearchFn}
+              onSmartVariant={(product, variant) => {
+                if (sendInFlightRef.current) return;
+                openAddonModal(product, 1, variant);
+              }}
+              categoryLayout={menuLayout === 'vertical' ? 'sidebar' : 'top'}
+              sidebarHeaderFixed={smartToolbar}
+              hideSearch={toolbarSearch}
+              searchMode={
+                shownMode === 'smart-search'
+                  ? { onClose: () => changeViewMode('category'), closeLabel: tCommon('close') }
+                  : null
+              }
+              onSidebarSelect={() => changeViewMode('category')}
+              contentPanel={
+                shownMode === 'table-selector' ? (
+                  <section
+                    ref={tablePickerRef}
+                    id="server-app-table-picker"
+                    data-testid="server-app-table-picker"
+                    data-panel="true"
+                  >
+                    <div className="mb-2 flex items-center gap-2">
+                      <h2 className="text-base font-semibold">{t('selectTable')}</h2>
+                      <button
+                        type="button"
+                        data-testid="table-panel-close"
+                        onClick={closeTablePanel}
+                        aria-label={tCommon('close')}
+                        title={tCommon('close')}
+                        className="ms-auto flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+                      >
+                        <X size={20} aria-hidden="true" />
+                      </button>
+                    </div>
+                    {renderTablePicker(false, true)}
+                  </section>
+                ) : shownMode === 'quick-menu' ? (
+                  <div data-testid="quick-menu-panel">{renderQuickOrderPanel('grid')}</div>
+                ) : undefined
+              }
+              sidebarHeader={
+                smartToolbar ? (
+                  <VerticalSmartToolbar
+                    mode={shownMode}
+                    onMode={(next) =>
+                      shownMode === 'table-selector' && next === 'category'
+                        ? closeTablePanel()
+                        : changeViewMode(next)
+                    }
+                    showTable={toolbarTable}
+                    showSearch={toolbarSearch}
+                    showQuickMenu={toolbarQuickMenu}
+                    tableName={activeTable ? activeTable.name || activeTable.number || null : null}
+                    tableStatus={activeTableStatus}
+                    tableTone={activeTableTone}
+                    disabled={sending}
+                  />
+                ) : tablesInSidebar ? (
+                  <section
+                    ref={tablePickerRef}
+                    id="server-app-table-picker"
+                    data-testid="server-app-table-picker"
+                    className="mb-2 scroll-mt-20 border-b border-border pb-2"
+                  >
+                    <button
+                      type="button"
+                      data-testid="sidebar-table-toggle"
+                      aria-expanded={sidebarTablesOpen}
+                      disabled={sending || !selectedTableId}
+                      onClick={() => setSidebarTablesExpanded((open) => !open)}
+                      className="mb-1.5 flex min-h-12 w-full flex-col items-center justify-center rounded-xl border-2 border-brand bg-card px-1.5 py-1 text-center leading-tight touch-manipulation disabled:cursor-default"
+                    >
+                      <span className="text-[0.6875rem] text-muted-foreground">{t('tables')}</span>
+                      <span className="line-clamp-2 break-words text-[0.8125rem] font-semibold">
+                        {activeTable ? activeTable.name || activeTable.number : t('selectTable')}
+                      </span>
+                    </button>
+                    {sidebarTablesOpen && renderTablePicker(true)}
+                  </section>
+                ) : undefined
+              }
               quickFilters={shownQuickFilters}
               bestseller={bestsellerGrid}
               smartBadges={smartGrid}
               scrollSpy
               flat
               toolbarActions={
-                quickOrderOn
+                quickOrderOn && !toolbarQuickMenu
                   ? ({ searchActive }) => (
                       <QuickOrderToolbar
                         state={quickOrderState}
@@ -3803,10 +4133,16 @@ export default function ServerStandalonePage() {
                     )
                   : undefined
               }
-              pinnedHeader={quickOrderState === 'pinned' ? quickOrderPanel : undefined}
-              catalogHeader={quickOrderState === 'open' ? quickOrderPanel : undefined}
+              pinnedHeader={
+                quickOrderState === 'pinned' && !toolbarQuickMenu ? quickOrderPanel : undefined
+              }
+              catalogHeader={
+                quickOrderState === 'open' && !toolbarQuickMenu ? quickOrderPanel : undefined
+              }
               stickyToolbarClassName={
-                quickOrderState === 'pinned' ? 'bg-background md:bg-card' : undefined
+                quickOrderState === 'pinned' && !toolbarQuickMenu
+                  ? 'bg-background md:bg-card'
+                  : undefined
               }
             />
             {suggestionSheet && guestMode && suggestions.length > 0 && (
@@ -3827,7 +4163,7 @@ export default function ServerStandalonePage() {
 
           <section
             data-testid="server-app-ticket-panel"
-            className={`${showTablePicker ? 'md:col-span-2 lg:col-span-1' : ''} hidden min-w-0 rounded-lg border border-border bg-card p-3 pb-0 md:block md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start md:overflow-y-auto`}
+            className={`${showTablePicker && !tablesInSidebar ? 'md:col-span-2 lg:col-span-1' : ''} hidden min-w-0 rounded-lg border border-border bg-card p-3 pb-0 md:block md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start md:overflow-y-auto`}
           >
             {ticketPanelBody}
           </section>
@@ -3937,6 +4273,64 @@ export default function ServerStandalonePage() {
       )}
       {quickOrderOn && (
         <MemberPlaceholderDialog open={memberPreviewOpen} onOpenChange={setMemberPreviewOpen} />
+      )}
+      {pendingTableSwitch && (
+        <Drawer
+          open
+          onOpenChange={(open) => {
+            if (!open) setPendingTableSwitch(null);
+          }}
+        >
+          <DrawerContent data-testid="table-switch-guard" className="text-foreground">
+            <DrawerHeader>
+              <DrawerTitle>{t('tableSwitchDraftTitle')}</DrawerTitle>
+              <DrawerDescription>
+                {t('tableSwitchDraftBody', {
+                  count: draftItemCount,
+                  from: activeTable ? activeTable.name || activeTable.number || '' : '',
+                  to: pendingSwitchName,
+                })}
+              </DrawerDescription>
+            </DrawerHeader>
+            <div className="flex flex-col gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                data-testid="table-switch-stay"
+                onClick={() => {
+                  setPendingTableSwitch(null);
+                  changeViewMode('category');
+                }}
+                className="min-h-12 rounded-xl bg-brand px-4 font-semibold text-white"
+              >
+                {t('tableSwitchStay')}
+              </button>
+              <button
+                type="button"
+                data-testid="table-switch-review"
+                onClick={() => {
+                  setPendingTableSwitch(null);
+                  changeViewMode('category');
+                  if (!isWide) setMobileCartOpen(true);
+                }}
+                className="min-h-12 rounded-xl border border-border bg-card px-4 font-semibold"
+              >
+                {t('tableSwitchReview')}
+              </button>
+              <button
+                type="button"
+                data-testid="table-switch-move"
+                onClick={() => {
+                  const target = pendingTableSwitch;
+                  setPendingTableSwitch(null);
+                  applyTableFromPicker(target);
+                }}
+                className="min-h-12 rounded-xl border border-orange-300 bg-orange-50 px-4 font-semibold text-orange-800 dark:border-orange-700 dark:bg-orange-950/40 dark:text-orange-200"
+              >
+                {t('tableSwitchMove', { table: pendingSwitchName })}
+              </button>
+            </div>
+          </DrawerContent>
+        </Drawer>
       )}
 
       {addonModalProduct && (

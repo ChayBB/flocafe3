@@ -34,6 +34,8 @@ const { getJWTSecret } = require('../main/routes/auth');
 const { orderRoutes } = require('../main/routes/orders');
 const { billRequestRoutes } = require('../main/routes/bill-requests');
 const { billRoutes } = require('../main/routes/bills');
+const { GUEST_USER_ID } = require('../main/lib/guest-order');
+const { setGuestOrderAccess } = require('../main/services/guest-order-access');
 
 function seedUser(db: any, id: string, name: string, role: string) {
   db.prepare(`
@@ -51,6 +53,7 @@ async function main() {
   const db = initTestDb();
   const serverAuth = seedUser(db, 'server-bill', 'แมว', 'server');
   const cashierAuth = seedUser(db, 'cashier-bill', 'Cashier', 'cashier');
+  const guestAuth = seedUser(db, GUEST_USER_ID, 'Guest', 'server');
   db.prepare(
     "INSERT INTO tables (id, number, capacity, status, created_at, updated_at) VALUES ('tbl-26', '26', 4, 'occupied', ?, ?)",
   ).run(now(), now());
@@ -93,6 +96,18 @@ async function main() {
       coffee,
       fish,
     );
+    const { requestOrderBill } = require('../main/services/orders');
+    const { ensureGuestUser } = require('../main/lib/guest-order-placement');
+    const { GUEST_USER_ID } = require('../shared/guest-user');
+    ensureGuestUser();
+    const guestAsked = requestOrderBill(db, orderId, GUEST_USER_ID);
+    assertOrThrow(
+      Boolean(guestAsked.bill_requested_at),
+      'a guest may ask for the bill while an item waits for its price',
+    );
+    db.prepare(
+      'UPDATE orders SET bill_requested_at = NULL, bill_requested_by = NULL, bill_requested_by_name = NULL WHERE id = ?',
+    ).run(orderId);
     const unpriced = await billRequest();
     assertEqualOrThrow(unpriced.status, 409, 'an item waiting for its price blocks the bill');
     assertEqualOrThrow(unpriced.data.code, 'weight_pending', 'the refusal says a price is missing');
@@ -161,12 +176,31 @@ async function main() {
     ).run(now(), now());
     db.prepare(`INSERT INTO products (id, category_id, name, price, stock_quantity, is_active, created_at, updated_at)
       VALUES ('p-bill', 'cat-bill', 'Coffee', 150, 100, 1, ?, ?)`).run(now(), now());
+    setGuestOrderAccess('PAUSED', 'cashier-bill');
     const addItem = (headers: Record<string, string>) =>
       api(baseUrl, `/api/orders/${orderId}/items`, {
         method: 'POST',
         body: { items: [{ product_id: 'p-bill', quantity: 1 }] },
         headers,
       });
+    const pausedAdd = await addItem(guestAuth);
+    assertEqualOrThrow(pausedAdd.status, 409, 'paused ordering refuses guest items');
+    assertEqualOrThrow(
+      pausedAdd.data.code,
+      'STORE_ORDERING_CLOSED',
+      'guest append gets the store refusal',
+    );
+    const pausedCreate = await api(baseUrl, '/api/orders', {
+      method: 'POST',
+      body: { type: 'dine_in', table_id: 'tbl-26', items: [{ product_id: 'p-bill', quantity: 1 }] },
+      headers: guestAuth,
+    });
+    assertEqualOrThrow(pausedCreate.status, 409, 'paused ordering refuses new guest orders');
+    assertEqualOrThrow(
+      pausedCreate.data.code,
+      'STORE_ORDERING_CLOSED',
+      'guest create gets the store refusal',
+    );
     const lockedAdd = await addItem(serverAuth);
     assertEqualOrThrow(lockedAdd.status, 409, 'a server cannot add food once the bill is printed');
     assertEqualOrThrow(

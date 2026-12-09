@@ -702,10 +702,17 @@ async function run() {
 
   // Failed PIN attempts on client IP A lock out (IP A, userId) with 429 without locking out client IP B or loopback
   app.set('trust proxy', true);
+  // Proxied LAN clients are not the POS PC, so they sign in with PIN only from a paired device.
+  const lanDeviceToken = 'lan-device-token-for-pin-rate-limit-tests';
+  db.prepare(
+    "INSERT INTO trusted_devices (id, token_hash, paired_via) VALUES ('lan-device', ?, 'code')",
+  ).run(require('crypto').createHash('sha256').update(lanDeviceToken).digest('hex'));
+  const lanDeviceCookie = `flo_device=${lanDeviceToken}`;
   for (let attempt = 1; attempt <= 5; attempt++) {
     const resIpA = await request(app)
       .post('/api/auth/pin-login')
       .set('X-Forwarded-For', '10.10.0.1')
+      .set('Cookie', lanDeviceCookie)
       .send({ user_id: cashierId, pin: '0000' });
     assertEqualOrThrow(
       resIpA.status,
@@ -721,6 +728,7 @@ async function run() {
   const lockedIpA = await request(app)
     .post('/api/auth/pin-login')
     .set('X-Forwarded-For', '10.10.0.1')
+    .set('Cookie', lanDeviceCookie)
     .send({ user_id: cashierId, pin: '2468' });
   assertEqualOrThrow(
     lockedIpA.status,
@@ -741,6 +749,7 @@ async function run() {
   const clientIpBLogin = await request(app)
     .post('/api/auth/pin-login')
     .set('X-Forwarded-For', '10.10.0.2')
+    .set('Cookie', lanDeviceCookie)
     .send({ user_id: cashierId, pin: '2468' });
   assertEqualOrThrow(
     clientIpBLogin.status,
@@ -787,6 +796,7 @@ async function run() {
     const resV6Host1 = await request(app)
       .post('/api/auth/pin-login')
       .set('X-Forwarded-For', '2001:db8:1:2::10')
+      .set('Cookie', lanDeviceCookie)
       .send({ user_id: cashierId, pin: '0000' });
     assertEqualOrThrow(
       resV6Host1.status,
@@ -798,6 +808,7 @@ async function run() {
     const resV6Host2 = await request(app)
       .post('/api/auth/pin-login')
       .set('X-Forwarded-For', '2001:db8:1:2::20')
+      .set('Cookie', lanDeviceCookie)
       .send({ user_id: cashierId, pin: '0000' });
     assertEqualOrThrow(
       resV6Host2.status,
@@ -813,6 +824,7 @@ async function run() {
   const lockedSameV6Prefix = await request(app)
     .post('/api/auth/pin-login')
     .set('X-Forwarded-For', '2001:db8:1:2::30')
+    .set('Cookie', lanDeviceCookie)
     .send({ user_id: cashierId, pin: '2468' });
   assertEqualOrThrow(
     lockedSameV6Prefix.status,
@@ -822,6 +834,7 @@ async function run() {
   const differentV6PrefixLogin = await request(app)
     .post('/api/auth/pin-login')
     .set('X-Forwarded-For', '2001:db8:1:3::10')
+    .set('Cookie', lanDeviceCookie)
     .send({ user_id: cashierId, pin: '2468' });
   assertEqualOrThrow(
     differentV6PrefixLogin.status,
