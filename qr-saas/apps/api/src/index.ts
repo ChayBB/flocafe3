@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia';
-import postgres from 'postgres';
+import postgres, { type TransactionSql } from 'postgres';
 import Redis from 'ioredis';
 import { bearer, constantEqual, sha256, token } from '../../../packages/shared/src/index';
 import { connectorNotifications, connectorWebSocketOptions } from './connector-notifications';
@@ -19,12 +19,17 @@ import { AddonGroups, AddonSelection, resolveCatalogAddons, type AddonGroup } fr
 import { enterTenant, inTenant } from './tenant-scope';
 import { attemptLimiter, createPairingCode, redeemPairingCode } from './pairing';
 import { portal } from './portal';
-import { connectorHeartbeat, monitorSettingsLoader, postgresDevice, postgresHistory, redisStateStore, type HistoryRow } from './heartbeat';
+import { connectorHeartbeat, monitorSettingsLoader, postgresDevice, postgresHistory, postgresOrderAdmission, redisStateStore, type HistoryRow } from './heartbeat';
 import { connectorEvents, postgresEventSink, recordCloudEvent } from './events';
 import { connectorMenuChanges } from './menu-changes';
 import { connectorReports } from './reports';
 import { connectorLiveSnapshots } from './business-live';
 import { moduleEnabled } from './modules';
+import { AcmeClient, cloudflareDnsSolver, loadAcmeAccountKey } from './acme';
+import { localOrders } from './local-orders';
+import { gatewayCertificates, type GatewayCertificateIssuer } from './gateway-cert';
+import { branchQrHostAdmin, branchQrHostDomain, branchQrHostGuard, postgresBranchQrHostLabelWriter, postgresBranchQrHostLookup } from './branch-qr-host';
+import { orderingHoursClosed, orderingHoursSchema, validOrderingHours } from './ordering-hours';
 const sql=postgres(process.env.DATABASE_URL!,{max:12});
 const redis=new Redis(process.env.REDIS_URL!);
 const adminSecret=process.env.ADMIN_BOOTSTRAP_TOKEN!;
@@ -48,6 +53,16 @@ const recordStatusChange=async(row:HistoryRow)=>{
   severity:row.health==='error'?'error':row.health==='warning'?'warning':'info',message:`${row.status}/${row.health}`,metadata:{status:row.status,health:row.health,reason:row.reason}});
 };
 const authorizeConnector=connectorAuthorizer(sql, connectorSecret ? {...connectorScope,token:connectorSecret} : undefined);
+const storeOrderingClosed=(branch: { order_admission_state: string | null } | undefined) =>
+  Boolean(branch?.order_admission_state && branch.order_admission_state !== 'OPEN');
+
+async function qrPosUnavailable(tx: TransactionSql, admission: string | null | undefined, installation: string | null) {
+  if (!admission) return false;
+  if (!installation) return true;
+  const [row] = await tx`SELECT qr_ready_until > clock_timestamp() AS ready
+    FROM connector_installations WHERE id = ${installation} AND revoked_at IS NULL FOR SHARE`;
+  return row?.ready !== true;
+}
 
 async function createTableSession(scope: typeof tableSessionScope.static) {
   const secret = token();
@@ -61,7 +76,18 @@ async function createTableSession(scope: typeof tableSessionScope.static) {
   return row ? { ...row, table_token: secret } : null;
 }
 
+/** ACME DNS-01 issuer for gateway certificates; off unless every setting is present. */
+function gatewayCertificateIssuer(): GatewayCertificateIssuer | null {
+  const { ACME_DIRECTORY_URL: directory, ACME_ACCOUNT_KEY_FILE: keyFile, CLOUDFLARE_DNS_TOKEN: token, CLOUDFLARE_ZONE_ID: zoneId } = process.env;
+  if (!directory || !keyFile || !token || !zoneId) return null;
+  const client = new AcmeClient(directory, loadAcmeAccountKey(keyFile), process.env.ACME_CONTACT_EMAIL || null);
+  const dns = cloudflareDnsSolver({ token, zoneId });
+  return { issue: (host, csr) => client.issue(host, csr, dns) };
+}
+
 const app=new Elysia({ websocket: connectorWebSocketOptions })
+.use(branchQrHostGuard({ lookup: postgresBranchQrHostLookup(sql) }))
+.use(branchQrHostAdmin({ isAdmin, setLabel: postgresBranchQrHostLabelWriter(sql) }))
 .use(portal({ sql, publicOrigin: process.env.PORTAL_PUBLIC_ORIGIN ?? 'https://order.aiwittaya.com', monitor: monitorEnabled ? { store: stateStore, settings: monitorSettings } : undefined }))
 .use(monitorEnabled ? connectorHeartbeat({
   authorize: (request) => authorizeConnector(request, 'orders.read'),
@@ -69,6 +95,7 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
   settings: monitorSettings,
   recordHistory: recordStatusChange,
   recordDevice: postgresDevice(sql),
+  recordOrderAdmission: postgresOrderAdmission(sql),
 }) : new Elysia())
 .use(monitorEnabled ? connectorEvents({
   authorize: (request) => authorizeConnector(request, 'orders.read'),
@@ -77,7 +104,9 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
 .use(connectorMenuChanges({ sql, authorize: (request) => authorizeConnector(request, 'catalog.write') }))
 .use(connectorReports({ sql, authorize: (request) => authorizeConnector(request, 'catalog.write') }))
 .use(monitorEnabled ? connectorLiveSnapshots(sql, (request) => authorizeConnector(request, 'catalog.write')) : new Elysia())
-.use(posTableQr({ sql, authorize: (request) => authorizeConnector(request, 'tables.write'), publicOrigin: process.env.QR_ORDERING_PUBLIC_ORIGIN }))
+.use(localOrders({ sql, authorize: (request) => authorizeConnector(request, 'orders.ack') }))
+.use(gatewayCertificates({ sql, authorize: (request) => authorizeConnector(request, 'tables.write'), issuer: gatewayCertificateIssuer(), domain: branchQrHostDomain() }))
+.use(posTableQr({ sql, authorize: (request) => authorizeConnector(request, 'tables.write'), publicOrigin: process.env.QR_ORDERING_PUBLIC_ORIGIN, branchHostDomain: branchQrHostDomain() }))
 .use(menuImages({ store: postgresMenuImageStore(sql), authorize: (request) => authorizeConnector(request, 'catalog.write') }))
 .use(storeBranding({ store: postgresBrandingStore(sql), authorize: (request) => authorizeConnector(request, 'catalog.write') }))
 .use(menuPreview({
@@ -152,6 +181,20 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
  if(!isAdmin(request))return err(401,'unauthorized');
  const [row]=await sql`INSERT INTO branches(tenant_id,name) VALUES (${body.tenant_id},${body.name}) RETURNING *`;return row;
 },{body:t.Object({tenant_id:t.String({format:'uuid'}),name:t.String({minLength:1,maxLength:100})})})
+.post('/api/v1/admin/branches/ordering-hours',async({request,body})=>{
+ if(!isAdmin(request))return err(401,'unauthorized');
+ if(!validOrderingHours(body.schedule))return err(400,'invalid ordering hours');
+ return sql.begin(async tx=>{
+   const [branch]=await tx`UPDATE branches SET ordering_hours_enabled=${body.enabled},
+     ordering_hours=${tx.json(body.schedule)}
+     WHERE id=${body.branch_id} AND tenant_id=${body.tenant_id} RETURNING id`;
+   if(!branch)return err(404,'branch not found');
+   await tx`INSERT INTO audit_logs (tenant_id,branch_id,actor,action,resource_id)
+     VALUES (${body.tenant_id},${body.branch_id},'bootstrap-admin','branch.ordering_hours_updated',${branch.id})`;
+   return {ok:true};
+ });
+},{body:t.Object({tenant_id:t.String({format:'uuid'}),branch_id:t.String({format:'uuid'}),
+ enabled:t.Boolean(),schedule:orderingHoursSchema})})
 .post('/api/v1/admin/pairing-codes',async({request,body})=>{
  if(!isAdmin(request))return err(401,'unauthorized');
  const [branch]=await sql`SELECT name FROM branches WHERE tenant_id=${body.tenant_id} AND id=${body.branch_id}`;
@@ -273,8 +316,8 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
  if(!secret && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(tableKey!))return err(404,'table not found');
  return sql.begin(async tx=>{
   const [scope]=secret
-   ? await tx`SELECT tenant_id,branch_id FROM table_sessions WHERE token_hash=${sha256(secret)} AND expires_at>now() AND revoked_at IS NULL`
-   : await tx`SELECT tenant_id,branch_id FROM dining_tables d
+   ? await tx`SELECT tenant_id,branch_id,table_id FROM table_sessions WHERE token_hash=${sha256(secret)} AND expires_at>now() AND revoked_at IS NULL`
+   : await tx`SELECT tenant_id,branch_id,id AS table_id FROM dining_tables d
        WHERE qr_public_id=${tableKey} AND pos_table_id IS NOT NULL
          AND (pos_installation_id IS NULL OR EXISTS (
            SELECT 1 FROM connector_installations c WHERE c.id=d.pos_installation_id
@@ -282,9 +325,13 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
          ))`;
   if(!scope)return secret ? err(401,'invalid session') : err(404,'table not found');
   await enterTenant(tx,{tenantId:scope.tenant_id,branchId:scope.branch_id});
-  const [branch]=await tx`SELECT menu_revision,guest_scroll_percent,store_logo,store_cover,branding_updated_at,bestseller_badge,smart_menu FROM branches WHERE tenant_id=${scope.tenant_id} AND id=${scope.branch_id} FOR SHARE`;
+  const [branch]=await tx`SELECT menu_revision,guest_scroll_percent,store_logo,store_cover,branding_updated_at,bestseller_badge,smart_menu,
+    ordering_hours_enabled,ordering_hours,order_admission_state FROM branches WHERE tenant_id=${scope.tenant_id} AND id=${scope.branch_id} FOR SHARE`;
+  const [table]=await tx`SELECT pos_installation_id FROM dining_tables WHERE id=${scope.table_id}`;
+  const posUnavailable=await qrPosUnavailable(tx,branch?.order_admission_state,table?.pos_installation_id??null);
   const items=await tx`SELECT id,external_id,pos_product_id,pos_variant_id,name,price_satang,price_unit,category,addon_groups,image,bestseller_rank,smart_badge FROM menu_items WHERE tenant_id=${scope.tenant_id} AND branch_id=${scope.branch_id} AND available=true ORDER BY category,name,id`;
-  return Response.json({items,menu_revision:branch?.menu_revision??null,scroll_percent:branch?.guest_scroll_percent??null,branding:branch?.branding_updated_at?{logo:branch.store_logo,cover:branch.store_cover}:null,bestseller_badge:branch?.bestseller_badge??null,smart_menu:branch?.smart_menu??null},{headers:{'Cache-Control':'no-store'}});
+  return Response.json({items,menu_revision:branch?.menu_revision??null,scroll_percent:branch?.guest_scroll_percent??null,branding:branch?.branding_updated_at?{logo:branch.store_logo,cover:branch.store_cover}:null,bestseller_badge:branch?.bestseller_badge??null,smart_menu:branch?.smart_menu??null,
+    store_ordering_closed:storeOrderingClosed(branch),outside_business_hours:orderingHoursClosed(branch,new Date()),pos_unavailable:posUnavailable},{headers:{'Cache-Control':'no-store'}});
  });
 })
 .post('/api/v1/orders',async({request,body})=>{
@@ -298,9 +345,11 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
    await enterTenant(tx,{tenantId:session.tenant_id,branchId:session.branch_id});
    // Serialize the branch idempotency key even when the buyer changes table sessions.
    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify([session.tenant_id,session.branch_id,key])}, 0))`;
-   const [table]=await tx`SELECT bill_awaiting_payment OR bill_requested_at IS NOT NULL AS bill_awaiting_payment FROM dining_tables
+   const [table]=await tx`SELECT pos_installation_id,bill_awaiting_payment OR bill_requested_at IS NOT NULL AS bill_awaiting_payment,
+     coalesce(qr_session_generation=${session.qr_generation}::uuid AND qr_ordering_until>clock_timestamp(),false) AS qr_cycle_current
+     FROM dining_tables
      WHERE id=${session.table_id} AND tenant_id=${session.tenant_id} AND branch_id=${session.branch_id} FOR SHARE`;
-   const [locked]=await tx`SELECT id FROM table_sessions WHERE id=${session.id} AND expires_at>now() AND revoked_at IS NULL FOR UPDATE`;
+   const [locked]=await tx`SELECT id FROM table_sessions WHERE id=${session.id} AND expires_at>clock_timestamp() AND revoked_at IS NULL FOR UPDATE`;
    if(!locked)return err(401,'invalid session');
    const [prior]=await tx`SELECT i.request_hash,i.order_id,s.table_id,s.qr_generation,s.id AS session_id FROM idempotency_records i
      JOIN orders o ON (o.id,o.tenant_id,o.branch_id)=(i.order_id,i.tenant_id,i.branch_id)
@@ -313,9 +362,21 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
    }
    if(!(await moduleEnabled(tx,session.tenant_id,session.branch_id,'qr_ordering')))return Response.json({error:'qr_ordering_disabled',code:'qr_ordering_disabled'},{status:403,headers:{'Cache-Control':'no-store'}});
    if(!table)return err(409,'table closed');
+   if(session.qr_generation!==null && !table.qr_cycle_current)return Response.json(
+     {error:'table session expired',code:'TABLE_SESSION_EXPIRED'},{status:409,headers:{'Cache-Control':'no-store'}});
    if(table.bill_awaiting_payment)return Response.json({error:'bill_awaiting_payment',code:'bill_awaiting_payment'},
      {status:409,headers:{'Cache-Control':'no-store'}});
-   const [branch]=await tx`SELECT menu_revision FROM branches WHERE tenant_id=${session.tenant_id} AND id=${session.branch_id} FOR SHARE`;
+   const [branch]=await tx`SELECT menu_revision,ordering_hours_enabled,ordering_hours,order_admission_state FROM branches
+     WHERE tenant_id=${session.tenant_id} AND id=${session.branch_id} FOR SHARE`;
+   if(storeOrderingClosed(branch))return Response.json(
+       {error:'store is not accepting guest orders',code:'STORE_ORDERING_CLOSED'},
+       {status:409,headers:{'Cache-Control':'no-store'}});
+   if(orderingHoursClosed(branch,new Date()))return Response.json(
+       {error:'outside business hours',code:'OUTSIDE_BUSINESS_HOURS'},
+       {status:409,headers:{'Cache-Control':'no-store'}});
+   if(await qrPosUnavailable(tx,branch?.order_admission_state,table.pos_installation_id))return Response.json(
+       {error:'POS unavailable',code:'POS_UNAVAILABLE'},
+       {status:409,headers:{'Cache-Control':'no-store'}});
    if(branch?.menu_revision && branch.menu_revision!==body.menu_revision)return err(409,'menu revision changed');
    if(body.items.reduce((sum,line)=>sum+line.quantity,0)>100)return err(400,'order exceeds quantity limit');
    const ids=[...new Set(body.items.map(x=>x.menu_item_id))];
@@ -370,11 +431,15 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
          AND NOT (d.pos_active_order_numbers ? cd.pos_order_number)
      ))
    ORDER BY o.created_at DESC LIMIT 20`;
- const [table]=await tx`SELECT bill_awaiting_payment,bill_requested_at,pos_bill,name FROM dining_tables
-   WHERE id=${session.table_id} AND tenant_id=${session.tenant_id} AND branch_id=${session.branch_id}`;
+ const [table]=await tx`SELECT d.bill_awaiting_payment,d.bill_requested_at,d.pos_bill,d.name,d.pos_installation_id,
+   b.ordering_hours_enabled,b.ordering_hours,b.order_admission_state FROM dining_tables d JOIN branches b
+   ON (b.tenant_id,b.id)=(d.tenant_id,d.branch_id)
+   WHERE d.id=${session.table_id} AND d.tenant_id=${session.tenant_id} AND d.branch_id=${session.branch_id}`;
+ const posUnavailable=await qrPosUnavailable(tx,table?.order_admission_state,table?.pos_installation_id??null);
  return Response.json({orders,bill_awaiting_payment:table?.bill_awaiting_payment===true,
    bill_requested:table?.bill_awaiting_payment===true||!!table?.bill_requested_at,bill:table?.pos_bill??null,
-   as_of:new Date().toISOString(),table_name:table?.name??null},{headers:{'Cache-Control':'no-store'}});
+   as_of:new Date().toISOString(),table_name:table?.name??null,
+   store_ordering_closed:storeOrderingClosed(table),outside_business_hours:orderingHoursClosed(table,new Date()),pos_unavailable:posUnavailable},{headers:{'Cache-Control':'no-store'}});
  });
 })
 .post('/api/v1/table-session/bill-request',async({request})=>{
@@ -441,9 +506,14 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
 .post('/api/v1/connectors/order-status',async({request,body})=>{
  const scope=await authorizeConnector(request,'orders.ack');
  if(!scope)return err(401,'unauthorized');
- const outcome=await recordKitchenStatus(sql,scope,body);
+ const rawRevision=request.headers.get('x-flo-kitchen-revision');
+ const revision=rawRevision===null?undefined:Number(rawRevision);
+ if(rawRevision!==null && (!/^[1-9][0-9]*$/.test(rawRevision) ||
+   !Number.isSafeInteger(revision)))return err(400,'invalid kitchen revision');
+ const outcome=await recordKitchenStatus(sql,scope,{...body,revision});
  if(outcome==='missing')return err(404,'order not found');
  if(outcome==='conflict')return err(409,'order not acknowledged');
+ if(outcome==='unaligned')return err(409,'order item status count mismatch');
  return {ok:true};
 },{body:t.Object({order_id:t.String({format:'uuid'}),statuses:t.Array(t.Union(kitchenStatuses.map(status=>t.Literal(status))),{minItems:1,maxItems:30})})})
 .listen({hostname:'0.0.0.0',port:Number(process.env.PORT??3000)});

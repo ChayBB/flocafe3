@@ -34,6 +34,7 @@ test.skipIf(!databaseUrl || !redisUrl)(
           PORT: '0',
           ADMIN_BOOTSTRAP_TOKEN: admin,
           ALLOW_LEGACY_CONNECTOR_TOKEN: 'false',
+          PORTAL_V1_MONITOR: 'on',
           QR_ORDERING_PUBLIC_ORIGIN: 'https://ordering.example.test',
         },
         stdin: 'ignore',
@@ -95,14 +96,89 @@ test.skipIf(!databaseUrl || !redisUrl)(
         const guest = (await joined.json()).table_token as string;
         const menu = await call('/api/v1/menu', guest);
         expect(menu.body.items.map((item: { name: string }) => item.name)).toEqual([dish]);
-        const ordered = await call('/api/v1/orders', guest,
-          { menu_revision: revision, items: [{ menu_item_id: menu.body.items[0].id, quantity: 1 }] },
-          { 'Idempotency-Key': randomUUID() });
+        const orderBody = { menu_revision: revision, items: [{ menu_item_id: menu.body.items[0].id, quantity: 1 }] };
+        const orderKey = randomUUID();
+        const ordered = await call('/api/v1/orders', guest, orderBody, { 'Idempotency-Key': orderKey });
         expect(ordered.status).toBe(200);
-        return { tenantId: tenant.id, branchId: branch.id, connector, guest, orderId: ordered.body.order_id as string };
+        return { tenantId: tenant.id, branchId: branch.id, connector, guest, orderBody, orderKey, orderId: ordered.body.order_id as string };
       };
       const north = await shop('North shop', 'Khao man gai');
       const south = await shop('South shop', 'Khao mok gai');
+
+      const schedule = { timezone: 'Asia/Bangkok', days: Array(7).fill(null) };
+      const configure = (bearer: string, enabled: boolean) =>
+        call('/api/v1/admin/branches/ordering-hours', bearer, {
+          tenant_id: north.tenantId, branch_id: north.branchId, enabled, schedule,
+        });
+      expect((await configure(north.connector, true)).status).toBe(401);
+      expect((await configure(admin, true)).status).toBe(200);
+      const closed = await call('/api/v1/orders', north.guest, north.orderBody, { 'Idempotency-Key': randomUUID() });
+      expect(closed.status).toBe(409);
+      expect(closed.body.code).toBe('OUTSIDE_BUSINESS_HOURS');
+      const closedMenu = await call('/api/v1/menu', north.guest);
+      expect(closedMenu.status).toBe(200);
+      expect(closedMenu.body.outside_business_hours).toBe(true);
+      expect((await call('/api/v1/menu', south.guest)).body.outside_business_hours).toBe(false);
+      expect((await call('/api/v1/table-session/orders', north.guest)).body.outside_business_hours).toBe(true);
+      const replay = await call('/api/v1/orders', north.guest, north.orderBody, { 'Idempotency-Key': north.orderKey });
+      expect(replay.body).toEqual({ order_id: north.orderId, replayed: true });
+      expect((await sql`SELECT count(*)::int AS count FROM orders WHERE branch_id=${north.branchId}`)[0].count).toBe(1);
+      expect((await sql`SELECT count(*)::int AS count FROM outbox_events
+        WHERE branch_id=${north.branchId} AND kind='order.created'`)[0].count).toBe(1);
+      expect((await configure(admin, false)).status).toBe(200);
+
+      const reportAdmission = (state: 'PAUSED' | 'OPEN', database = 'ok') =>
+        call('/api/v1/connectors/heartbeat', north.connector, {
+          v: 1, sent_at: new Date().toISOString(), app_version: 'fixture', device: { os: 'test' },
+          health: { cpu_percent: null, ram_used_percent: null, ram_total_mb: null, disk_used_percent: null, disk_free_mb: null },
+          business_open: true,
+          services: {
+            local_api: { status: 'ok' }, database: { status: database },
+            qr_connector: { status: 'ok' }, qr_ordering: { status: 'ok' },
+          },
+          order_admission: { state, business_date: '2026-12-07' },
+        });
+      expect((await reportAdmission('PAUSED')).status).toBe(200);
+      const paused = await call('/api/v1/orders', north.guest, north.orderBody, { 'Idempotency-Key': randomUUID() });
+      expect(paused.status).toBe(409);
+      expect(paused.body.code).toBe('STORE_ORDERING_CLOSED');
+      const pausedMenu = await call('/api/v1/menu', north.guest);
+      expect(pausedMenu.body.store_ordering_closed).toBe(true);
+      expect(pausedMenu.body.items).toHaveLength(1);
+      expect((await call('/api/v1/menu', south.guest)).body.store_ordering_closed).toBe(false);
+      expect((await call('/api/v1/table-session/orders', north.guest)).body.store_ordering_closed).toBe(true);
+      expect((await call('/api/v1/orders', north.guest, north.orderBody, { 'Idempotency-Key': north.orderKey })).body)
+        .toEqual({ order_id: north.orderId, replayed: true });
+      expect((await sql`SELECT count(*)::int AS count FROM outbox_events
+        WHERE branch_id=${north.branchId} AND kind='order.created'`)[0].count).toBe(1);
+      expect((await reportAdmission('OPEN')).status).toBe(200);
+      expect((await call('/api/v1/menu', north.guest)).body.store_ordering_closed).toBe(false);
+      expect((await call('/api/v1/menu', north.guest)).body.pos_unavailable).toBe(false);
+      await sql`UPDATE connector_installations SET qr_ready_until=now() - interval '1 second'
+        WHERE tenant_id=${north.tenantId} AND branch_id=${north.branchId}`;
+      const blockedOffline = await call('/api/v1/orders', north.guest, north.orderBody, {
+        'Idempotency-Key': randomUUID(),
+      });
+      expect(blockedOffline).toMatchObject({ status: 409, body: { code: 'POS_UNAVAILABLE' } });
+      expect((await call('/api/v1/menu', north.guest)).body).toMatchObject({
+        pos_unavailable: true, items: [{ name: 'Khao man gai' }],
+      });
+      expect((await call('/api/v1/table-session/orders', north.guest)).body.pos_unavailable).toBe(true);
+      expect((await call('/api/v1/menu', south.guest)).body.pos_unavailable).toBe(false);
+      expect((await call('/api/v1/orders', north.guest, north.orderBody, { 'Idempotency-Key': north.orderKey })).body)
+        .toEqual({ order_id: north.orderId, replayed: true });
+      expect((await sql`SELECT count(*)::int AS count FROM outbox_events
+        WHERE branch_id=${north.branchId} AND kind='order.created'`)[0].count).toBe(1);
+      expect((await reportAdmission('OPEN', 'error')).status).toBe(200);
+      expect((await call('/api/v1/menu', north.guest)).body.pos_unavailable).toBe(true);
+      expect((await reportAdmission('OPEN')).status).toBe(200);
+      expect((await call('/api/v1/menu', north.guest)).body.pos_unavailable).toBe(false);
+
+      await sql`UPDATE dining_tables SET qr_session_generation=gen_random_uuid()
+        WHERE tenant_id=${north.tenantId} AND branch_id=${north.branchId}`;
+      const stale = await call('/api/v1/orders', north.guest, north.orderBody, { 'Idempotency-Key': randomUUID() });
+      expect(stale.status).toBe(409);
+      expect(stale.body.code).toBe('TABLE_SESSION_EXPIRED');
 
       await sql.begin(async (tx) => {
         const events = await tx`SELECT id,tenant_id,branch_id FROM outbox_events WHERE published_at IS NULL`;
@@ -128,6 +204,15 @@ test.skipIf(!databaseUrl || !redisUrl)(
       expect((await call('/api/v1/connectors/order-status', north.connector, { order_id: south.orderId, statuses: ['ready'] })).status).toBe(404);
       expect((await call('/api/v1/connectors/order-status', north.connector, { order_id: north.orderId, statuses: ['ready'] })).status).toBe(200);
       expect((await call(`/api/v1/orders/${south.orderId}`, north.guest)).status).toBe(404);
+      expect((await call(`/api/v1/orders/${north.orderId}`, north.guest)).body.status).toBe('ready');
+      const statusReport = (status: string, revision?: string) =>
+        call('/api/v1/connectors/order-status', north.connector, { order_id: north.orderId, statuses: [status] },
+          revision ? { 'X-Flo-Kitchen-Revision': revision } : {});
+      expect((await statusReport('served', '100')).status).toBe(200);
+      expect((await statusReport('pending', '99')).status).toBe(200);
+      expect((await statusReport('ready')).status).toBe(200);
+      expect((await call(`/api/v1/orders/${north.orderId}`, north.guest)).body.status).toBe('served');
+      expect((await statusReport('ready', '101')).status).toBe(200);
       expect((await call(`/api/v1/orders/${north.orderId}`, north.guest)).body.status).toBe('ready');
       expect((await call('/api/v1/table-session/orders', north.guest)).body.orders.map((o: { id: string }) => o.id))
         .toEqual([north.orderId]);

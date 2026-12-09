@@ -29,6 +29,9 @@ export async function readConnectorOrder(
 ) {
   const [order] = await sql<{ items: { addons?: unknown[] }[] | null }[]>`
     SELECT o.id AS order_id, d.name AS table_name, d.pos_table_id, o.created_at, o.total_satang, o.note, e.payload->>'menu_locale' AS menu_locale,
+      (SELECT i.key FROM idempotency_records i
+        WHERE (i.tenant_id, i.branch_id, i.order_id) = (o.tenant_id, o.branch_id, o.id)
+        LIMIT 1) AS client_key,
       CASE WHEN s.qr_generation IS NULL THEN NULL ELSE coalesce(
         s.qr_generation = d.qr_session_generation AND d.qr_ordering_until > now(), false
       ) END AS table_session_current,

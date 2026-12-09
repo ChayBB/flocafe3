@@ -5,6 +5,7 @@ import type Redis from 'ioredis';
 import type { ConnectorIdentity } from './connector-auth';
 import { readConnectorJson } from './connector-json';
 import { attemptLimiter } from './pairing';
+import { inTenant } from './tenant-scope';
 import {
   deriveStatus,
   resolveSettings,
@@ -109,6 +110,10 @@ export const HeartbeatBody = t.Object({
     report_last_success_at: t.Optional(t.Union([t.Null(), t.String({ maxLength: 40 })])),
   })),
   kitchen_standard_minutes: t.Optional(t.Integer({ minimum: 1, maximum: 240 })),
+  order_admission: t.Optional(t.Object({
+    state: t.Union([t.Literal('OPEN'), t.Literal('PAUSED'), t.Literal('CLOSING'), t.Literal('CLOSED')]),
+    business_date: t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
+  })),
 });
 
 const json = (body: unknown, status = 200) =>
@@ -124,6 +129,12 @@ export function connectorHeartbeat(options: {
   settings: { get(): Promise<MonitorSettings> };
   recordHistory(row: HistoryRow): Promise<void>;
   recordDevice(scope: { tenantId: string; branchId: string; installationId: string }, appVersion: string, device: Heartbeat['device']): Promise<void>;
+  recordOrderAdmission?: (
+    scope: { tenantId: string; branchId: string; installationId: string },
+    heartbeat: Heartbeat & { order_admission: NonNullable<Heartbeat['order_admission']> },
+    receivedAt: string,
+    offlineAfterSeconds: number,
+  ) => Promise<void>;
   now?: () => number;
 }) {
   const now = options.now ?? Date.now;
@@ -147,6 +158,11 @@ export function connectorHeartbeat(options: {
     let previous: StoredState | null;
     const next: StoredState = { received_at: new Date(at).toISOString(), heartbeat };
     try {
+      if (heartbeat.order_admission) {
+        await options.recordOrderAdmission?.(
+          scope, { ...heartbeat, order_admission: heartbeat.order_admission }, next.received_at, settings.offline_after_s,
+        );
+      }
       previous = await options.store.read(key);
       await options.store.write(key, next);
     } catch {
@@ -176,6 +192,29 @@ export function connectorHeartbeat(options: {
     });
   }, { parse: 'none' });
 }
+
+export const postgresOrderAdmission = (sql: Sql): NonNullable<Parameters<typeof connectorHeartbeat>[0]['recordOrderAdmission']> =>
+  (scope, heartbeat, receivedAt, offlineAfterSeconds) => inTenant(sql, scope, async (tx) => {
+    const state = heartbeat.order_admission.state;
+    const ready = state === 'OPEN' && heartbeat.business_open === true &&
+      (['local_api', 'database', 'qr_connector', 'qr_ordering'] as const)
+        .every((key) => heartbeat.services[key]?.status === 'ok');
+    const readyUntil = ready
+      ? new Date(Date.parse(receivedAt) + offlineAfterSeconds * 1000).toISOString()
+      : null;
+    await tx`
+      UPDATE branches SET order_admission_state = ${state}, order_admission_received_at = ${receivedAt}
+      WHERE tenant_id = ${scope.tenantId} AND id = ${scope.branchId}
+        AND (order_admission_received_at IS NULL OR order_admission_received_at < ${receivedAt})
+    `;
+    await tx`
+      UPDATE connector_installations
+      SET qr_readiness_received_at = ${receivedAt}, qr_ready_until = ${readyUntil}
+      WHERE id = ${scope.installationId} AND tenant_id = ${scope.tenantId}
+        AND branch_id = ${scope.branchId} AND revoked_at IS NULL
+        AND (qr_readiness_received_at IS NULL OR qr_readiness_received_at < ${receivedAt})
+    `;
+  });
 
 export const postgresHistory = (sql: Sql) => async (row: HistoryRow) => {
   await sql`

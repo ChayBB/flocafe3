@@ -82,6 +82,7 @@ export interface Heartbeat {
   services: Partial<Record<ServiceKey, { status: ServiceState; detail?: string; at?: string }>>;
   sync?: { outbox_pending?: number | null; outbox_oldest_s?: number | null; report_last_success_at?: string | null };
   kitchen_standard_minutes?: number;
+  order_admission?: { state: 'OPEN' | 'PAUSED' | 'CLOSING' | 'CLOSED'; business_date: string };
 }
 
 /** What the API keeps in Redis per installation. */

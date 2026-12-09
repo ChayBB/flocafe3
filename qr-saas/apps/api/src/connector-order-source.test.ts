@@ -26,6 +26,7 @@ test.skipIf(!testUrl)('Cloud order reads enforce tenant, branch and pending deli
         pos_product_id text, pos_variant_id text) ON COMMIT DROP`;
       await tx`CREATE TEMP TABLE order_items (id uuid, order_id uuid, menu_item_id uuid, name_snapshot text,
         quantity int, unit_price_satang int, note text, addons_snapshot jsonb NOT NULL DEFAULT '[]', recommendation_id text) ON COMMIT DROP`;
+      await tx`CREATE TEMP TABLE idempotency_records (tenant_id uuid, branch_id uuid, key text, request_hash text, order_id uuid) ON COMMIT DROP`;
 
       const scope = { tenantId: randomUUID(), branchId: randomUUID() };
       const otherBranch = { ...scope, branchId: randomUUID() };
@@ -38,6 +39,8 @@ test.skipIf(!testUrl)('Cloud order reads enforce tenant, branch and pending deli
       const addons = [{ id: 'oat', name: 'Oat milk', quantity: 1, price_satang: 500 }];
       await tx`INSERT INTO orders (id, tenant_id, branch_id, table_session_id, status, total_satang)
         VALUES (${order}, ${tenantId}, ${branchId}, ${session}, 'created', 8800)`;
+      await tx`INSERT INTO idempotency_records VALUES (${tenantId}, ${branchId}, 'page-key-0001', 'hash', ${order})`;
+      await tx`INSERT INTO idempotency_records VALUES (${otherTenant.tenantId}, ${branchId}, 'foreign-key', 'hash', ${order})`;
       await tx`INSERT INTO order_items(id, order_id, menu_item_id, name_snapshot, quantity, unit_price_satang, note, addons_snapshot) VALUES (${randomUUID()}, ${order}, ${menu}, 'Coffee', 2, 3900, 'Iced', ${tx.json(addons)})`;
 
       async function seed(id: string, eventScope = scope, status = 'pending', deliveryScope = eventScope) {
@@ -69,7 +72,7 @@ test.skipIf(!testUrl)('Cloud order reads enforce tenant, branch and pending deli
       expect((await readConnectorEventPage(tx, scope, foreignEvent)).events).toEqual([]);
 
       expect(await readConnectorOrder(tx, scope, event)).toMatchObject({
-        order_id: order, table_name: 'Table 08', total_satang: 8800,
+        order_id: order, table_name: 'Table 08', total_satang: 8800, client_key: 'page-key-0001',
         items: [{ external_id: 'pos-coffee-id', name: 'Coffee', quantity: 2, unit_price_satang: 3900, note: 'Iced', addons }],
       });
       expect(await readConnectorOrder(tx, otherTenant, event)).toBeNull();
