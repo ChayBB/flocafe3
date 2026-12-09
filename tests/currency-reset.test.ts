@@ -62,6 +62,11 @@ async function main() {
   db.prepare(
     "INSERT INTO category_addon_groups (category_id, addon_group_id) VALUES ('cat', 'milk')",
   ).run();
+  db.prepare(`INSERT INTO categories (id, name, is_active, created_at, updated_at)
+    VALUES ('cat-hot', 'Hot drinks', 1, ?, ?)`).run(stamp, stamp);
+  db.prepare(
+    "INSERT INTO product_categories (product_id, category_id) VALUES ('latte', 'cat-hot')",
+  ).run();
   db.prepare(`INSERT INTO product_variants (
       id, product_id, name, sku, price, online_price, cost_price, stock_quantity, is_active, sort_order, created_at, updated_at
     ) VALUES ('latte-small', 'latte', 'Small', 'LAT-S', 200, 220, 90, 3, 1, 0, ?, ?)`).run(
@@ -123,7 +128,7 @@ async function main() {
   assert.equal(count('orders'), 0, 'orders are erased');
   assert.equal(count('bills'), 0, 'invoices are erased');
   assert.equal(count('customers'), 0, 'customers are erased');
-  assert.equal(count('categories'), 1, 'categories are preserved');
+  assert.equal(count('categories'), 2, 'categories are preserved');
   assert.equal(count('products'), 2, 'products are preserved');
   assert.equal(count('addon_groups'), 1, 'add-on groups are preserved');
   assert.equal(count('addons'), 1, 'add-ons are preserved');
@@ -133,6 +138,7 @@ async function main() {
     1,
     'category add-on group relationships are preserved without orphans',
   );
+  assert.equal(count('product_categories'), 1, 'extra menu placements are preserved');
   assert.equal(
     count('product_variants'),
     1,

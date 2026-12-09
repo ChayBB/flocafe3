@@ -234,6 +234,7 @@ export default function ProductsPage() {
     variants: [] as ProductVariantRow[],
     variant_group_name: '',
     addon_group_ids: [] as string[],
+    extra_category_ids: [] as string[],
     image_url: null as string | null,
   });
   // A product in a "kitchen sets the price" group (its own or its category's) has no menu price.
@@ -527,6 +528,7 @@ export default function ProductsPage() {
       variants: [],
       variant_group_name: '',
       addon_group_ids: [],
+      extra_category_ids: [],
       image_url: null,
     });
     setImageTouched(false);
@@ -594,6 +596,7 @@ export default function ProductsPage() {
       variants: variantRows,
       variant_group_name: product.variant_group_name || '',
       addon_group_ids: addonGroupIds,
+      extra_category_ids: (product.extra_category_ids ?? []).map(String),
       image_url: product.has_image ? 'EXISTING' : null,
     });
     setShowForm(true);
@@ -716,6 +719,9 @@ export default function ProductsPage() {
           unitAdapter.maxDecimals,
         ),
         addon_group_ids: form.addon_group_ids,
+        extra_category_ids: [
+          ...new Set(form.extra_category_ids.filter((id) => id && id !== form.category_id)),
+        ],
         variant_group_name: form.variant_group_name.trim() || null,
       };
 
@@ -1165,6 +1171,29 @@ export default function ProductsPage() {
   const availableProductCategories = orderedCategories.filter(
     (c) => isMenuCategoryVisible(categoryById, c.id) || String(c.id) === retainedProductCategoryId,
   );
+  const retainedExtraCategoryIds = new Set((editingProduct?.extra_category_ids ?? []).map(String));
+  const extraCategoryOptions = (rowIndex: number) =>
+    orderedCategories.filter((c) => {
+      const id = String(c.id);
+      if (id === form.category_id) return false;
+      if (form.extra_category_ids.some((chosen, i) => i !== rowIndex && chosen === id))
+        return false;
+      return isMenuCategoryVisible(categoryById, c.id) || retainedExtraCategoryIds.has(id);
+    });
+  const addExtraCategoryRow = () =>
+    setForm((prev) => ({ ...prev, extra_category_ids: [...prev.extra_category_ids, ''] }));
+  const updateExtraCategoryRow = (rowIndex: number, categoryId: string) =>
+    setForm((prev) => ({
+      ...prev,
+      extra_category_ids: prev.extra_category_ids.map((id, i) =>
+        i === rowIndex ? categoryId : id,
+      ),
+    }));
+  const removeExtraCategoryRow = (rowIndex: number) =>
+    setForm((prev) => ({
+      ...prev,
+      extra_category_ids: prev.extra_category_ids.filter((_, i) => i !== rowIndex),
+    }));
 
   const handleMoveCategory = async (cat: Category, direction: -1 | 1) => {
     if (categoryReorderInFlight.current) return;
@@ -1667,19 +1696,67 @@ export default function ProductsPage() {
                           {t('fieldCategory')}
                           <span className="text-red-500 ms-1">*</span>
                         </label>
-                        <select
-                          value={form.category_id}
-                          onChange={(e) => setForm({ ...form, category_id: e.target.value })}
-                          className="w-full px-3 py-2 border border-gray-300 dark:border-border rounded-lg focus:ring-2 focus:ring-brand outline-none"
-                          required
-                        >
-                          <option value="">{t('selectPlaceholder')}</option>
-                          {availableProductCategories.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {formatCategoryLabel(c)}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={form.category_id}
+                            onChange={(e) => setForm({ ...form, category_id: e.target.value })}
+                            className="w-full min-w-0 px-3 py-2 border border-gray-300 dark:border-border rounded-lg focus:ring-2 focus:ring-brand outline-none"
+                            required
+                            data-testid="product-category-select"
+                          >
+                            <option value="">{t('selectPlaceholder')}</option>
+                            {availableProductCategories.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {formatCategoryLabel(c)}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={addExtraCategoryRow}
+                            className="shrink-0 h-10 w-10 flex items-center justify-center rounded-lg border border-gray-300 dark:border-border text-brand hover:bg-brand/10"
+                            aria-label={t('extraCategoryAdd')}
+                            title={t('extraCategoryAdd')}
+                            data-testid="product-extra-category-add"
+                          >
+                            <Plus className="w-5 h-5" />
+                          </button>
+                        </div>
+                        {form.extra_category_ids.length > 0 && (
+                          <div className="mt-2 space-y-2">
+                            {form.extra_category_ids.map((categoryId, rowIndex) => (
+                              <div key={rowIndex} className="flex items-center gap-2">
+                                <select
+                                  value={categoryId}
+                                  onChange={(e) => updateExtraCategoryRow(rowIndex, e.target.value)}
+                                  className="w-full min-w-0 px-3 py-2 border border-gray-300 dark:border-border rounded-lg focus:ring-2 focus:ring-brand outline-none"
+                                  aria-label={t('extraCategoryLabel')}
+                                  data-testid="product-extra-category-select"
+                                >
+                                  <option value="">{t('selectPlaceholder')}</option>
+                                  {extraCategoryOptions(rowIndex).map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      {formatCategoryLabel(c)}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => removeExtraCategoryRow(rowIndex)}
+                                  className="shrink-0 h-10 w-10 flex items-center justify-center rounded-lg border border-gray-300 dark:border-border text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                                  aria-label={t('extraCategoryRemove')}
+                                  title={t('extraCategoryRemove')}
+                                  data-testid="product-extra-category-remove"
+                                >
+                                  <X className="w-5 h-5" />
+                                </button>
+                              </div>
+                            ))}
+                            <p className="text-xs text-muted-foreground">
+                              {t('extraCategoryHint')}
+                            </p>
+                          </div>
+                        )}
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-foreground mb-1">

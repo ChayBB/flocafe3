@@ -3291,6 +3291,7 @@ type CurrencyResetMenuSnapshot = {
   addons: Record<string, unknown>[];
   addonGroupProducts: Record<string, unknown>[];
   categoryAddonGroups: Record<string, unknown>[];
+  productCategories: Record<string, unknown>[];
   translations: Record<string, Record<string, unknown>[]>;
 };
 
@@ -3340,6 +3341,7 @@ function captureCurrencyResetMenu(dbInstance: Database.Database): CurrencyResetM
     addons: rows('addons'),
     addonGroupProducts: rows('addon_group_product'),
     categoryAddonGroups: rows('category_addon_groups'),
+    productCategories: rows('product_categories'),
     translations: Object.fromEntries(
       MENU_TRANSLATION_TABLES.map(({ table }) => [table, rows(table)]),
     ),
@@ -3407,6 +3409,9 @@ function restoreCurrencyResetMenu(
   const categoryAddonGroups = snapshot.categoryAddonGroups.filter(
     (link) => categoryIds.has(link.category_id) && addonGroupIds.has(link.addon_group_id),
   );
+  const productCategories = snapshot.productCategories.filter(
+    (link) => productIds.has(link.product_id) && categoryIds.has(link.category_id),
+  );
   // Variants are reset exactly like their product: prices are zeroed because
   // they are denominated in the old currency, and stock is zeroed because the
   // reset starts an empty ledger, so any restored stock would have no movement
@@ -3441,6 +3446,7 @@ function restoreCurrencyResetMenu(
   insertSnapshotRows(dbInstance, 'product_variants', productVariants);
   insertSnapshotRows(dbInstance, 'addon_group_product', addonGroupProducts);
   insertSnapshotRows(dbInstance, 'category_addon_groups', categoryAddonGroups);
+  insertSnapshotRows(dbInstance, 'product_categories', productCategories);
   const survivingIds: Record<string, Set<unknown>> = {
     products: productIds,
     product_variants: new Set(
@@ -11485,6 +11491,25 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
           last_seen_at TEXT
         );
+      `);
+    },
+  },
+  {
+    version: 171,
+    name: 'add_product_categories',
+    up: () => {
+      // Extra menu placements only; products.category_id stays the reporting, tax and print category.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS product_categories (
+          product_id TEXT NOT NULL,
+          category_id TEXT NOT NULL,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (product_id, category_id),
+          FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
+          FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_product_categories_category ON product_categories(category_id);
       `);
     },
   },

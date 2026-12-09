@@ -385,6 +385,8 @@ export function loadProductRelationsBatch(
     variantsByProduct.set(variant.product_id, list);
   }
 
+  const extraCategoryIdsByProduct = loadExtraCategoryIds(db, productIds);
+
   // 8. Assemble results
   const result = new Map<
     string,
@@ -392,6 +394,7 @@ export function loadProductRelationsBatch(
       category: any;
       addon_groups: any[];
       addon_group_ids: string[];
+      extra_category_ids: string[];
       variants: Record<string, unknown>[];
     }
   >();
@@ -411,11 +414,34 @@ export function loadProductRelationsBatch(
       category,
       addon_groups,
       addon_group_ids,
+      extra_category_ids: (extraCategoryIdsByProduct.get(p.id) || []).filter(
+        (categoryId) => categoryId !== p.category_id,
+      ),
       variants: variantsByProduct.get(p.id) || [],
     });
   }
 
   return result;
+}
+
+/** Extra menu placements per product, in the order staff added them; deleted categories drop out. */
+export function loadExtraCategoryIds(db: any, productIds: string[]): Map<string, string[]> {
+  const byProduct = new Map<string, string[]>();
+  if (productIds.length === 0) return byProduct;
+  const rows = db
+    .prepare(
+      `SELECT pc.product_id, pc.category_id FROM product_categories pc
+       JOIN categories c ON c.id = pc.category_id AND c.deleted_at IS NULL
+       WHERE pc.product_id IN (${productIds.map(() => '?').join(',')})
+       ORDER BY pc.product_id, pc.sort_order, pc.rowid`,
+    )
+    .all(...productIds) as { product_id: string; category_id: string }[];
+  for (const row of rows) {
+    const ids = byProduct.get(row.product_id) || [];
+    ids.push(row.category_id);
+    byProduct.set(row.product_id, ids);
+  }
+  return byProduct;
 }
 
 const VALID_TAX_BEHAVIORS = ['country_default', 'inclusive', 'exclusive', 'exempt'];
@@ -1204,6 +1230,51 @@ function validateAddonGroupIds(
   return { ids: uniqueIds };
 }
 
+/**
+ * Extra display categories: duplicates and the main category are dropped, every other id must be a
+ * live category. A placement the product already has may stay even if its category is now hidden.
+ */
+function validateExtraCategoryIds(
+  db: any,
+  rawIds: unknown,
+  mainCategoryId: string | null,
+  productId?: string,
+): { ids?: string[]; error?: string } {
+  if (rawIds === undefined) return {};
+  if (rawIds === null) return { ids: [] };
+  if (!Array.isArray(rawIds)) return { error: 'extra_category_ids must be an array' };
+  const ids: string[] = [];
+  for (const raw of rawIds) {
+    if (typeof raw !== 'string' && typeof raw !== 'number') {
+      return { error: 'extra_category_ids must contain category IDs' };
+    }
+    const id = String(raw).trim();
+    if (!id || id === mainCategoryId || ids.includes(id)) continue;
+    ids.push(id);
+  }
+  if (ids.length === 0) return { ids };
+  const retained = new Set(
+    productId ? loadExtraCategoryIds(db, [productId]).get(productId) || [] : [],
+  );
+  const invalid = ids.filter((id) =>
+    retained.has(id)
+      ? !db.prepare('SELECT 1 FROM categories WHERE id = ? AND deleted_at IS NULL').get(id)
+      : validateCategoryId(db, id) !== null,
+  );
+  if (invalid.length > 0) {
+    return { error: `Unknown or inactive extra_category_ids: ${invalid.join(', ')}` };
+  }
+  return { ids };
+}
+
+function writeExtraCategories(db: any, productId: string, ids: string[]): void {
+  db.prepare('DELETE FROM product_categories WHERE product_id = ?').run(productId);
+  const insert = db.prepare(
+    'INSERT INTO product_categories (product_id, category_id, sort_order) VALUES (?, ?, ?)',
+  );
+  ids.forEach((categoryId, index) => insert.run(productId, categoryId, index));
+}
+
 // Bulk product list; computes has_image in SQL to avoid loading Base64 blobs into memory.
 router.get('/', requirePermission('catalog.view'), (req: Request, res: Response) => {
   try {
@@ -1261,6 +1332,7 @@ router.get('/', requirePermission('catalog.view'), (req: Request, res: Response)
         category: null,
         addon_groups: [],
         addon_group_ids: [],
+        extra_category_ids: [],
         variants: [],
       };
       return serializeProduct({
@@ -1269,6 +1341,7 @@ router.get('/', requirePermission('catalog.view'), (req: Request, res: Response)
         category: rel.category,
         addon_groups: rel.addon_groups,
         addon_group_ids: rel.addon_group_ids,
+        extra_category_ids: rel.extra_category_ids,
         variants: rel.variants,
       });
     });
@@ -1452,6 +1525,7 @@ router.get('/:id', requirePermission('catalog.view'), (req: Request, res: Respon
       category: null,
       addon_groups: [],
       addon_group_ids: [],
+      extra_category_ids: [],
       variants: [],
     };
 
@@ -1462,6 +1536,7 @@ router.get('/:id', requirePermission('catalog.view'), (req: Request, res: Respon
         category: rel.category,
         addon_groups: rel.addon_groups,
         addon_group_ids: rel.addon_group_ids,
+        extra_category_ids: rel.extra_category_ids,
         variants: rel.variants,
       }),
     });
@@ -1662,6 +1737,7 @@ router.post('/', requirePermission('catalog.manage'), (req: Request, res: Respon
       dietary_tags,
       variants,
       addon_group_ids,
+      extra_category_ids,
       reason,
     } = req.body;
     if (requires_kitchen !== undefined && typeof requires_kitchen !== 'boolean') {
@@ -1778,6 +1854,15 @@ router.post('/', requirePermission('catalog.manage'), (req: Request, res: Respon
       return res.status(400).json({ error: addonGroupValidation.error });
     }
     const normalizedAddonGroupIds = addonGroupValidation.ids;
+    const extraCategoryValidation = validateExtraCategoryIds(
+      db,
+      extra_category_ids,
+      normalizeNullableString(category_id),
+    );
+    if (extraCategoryValidation.error) {
+      captureProductValidation('fc.backend.product.create.validation', 'category_invalid');
+      return res.status(400).json({ error: extraCategoryValidation.error });
+    }
 
     // Wrap product INSERT + addon_group INSERTs in a transaction
     // so a partial failure doesn't leave orphaned records
@@ -1841,6 +1926,10 @@ router.post('/', requirePermission('catalog.manage'), (req: Request, res: Respon
         }
       }
 
+      if (extraCategoryValidation.ids?.length) {
+        writeExtraCategories(db, id, extraCategoryValidation.ids);
+      }
+
       if (initialStock !== 0) {
         adjustProductStock(db, {
           productId: id,
@@ -1870,6 +1959,7 @@ router.post('/', requirePermission('catalog.manage'), (req: Request, res: Respon
     res.status(201).json({
       product: serializeProduct({
         ...(product as Record<string, unknown>),
+        extra_category_ids: created?.extra_category_ids || [],
         variants: created?.variants || [],
       }),
     });
@@ -1934,6 +2024,7 @@ router.put('/:id', requirePermission('catalog.manage'), (req: Request, res: Resp
       dietary_tags,
       variants,
       addon_group_ids,
+      extra_category_ids,
     } = req.body;
     if (requires_kitchen !== undefined && typeof requires_kitchen !== 'boolean') {
       return res.status(400).json({ error: 'requires_kitchen must be a boolean' });
@@ -2108,6 +2199,19 @@ router.put('/:id', requirePermission('catalog.manage'), (req: Request, res: Resp
       return res.status(400).json({ error: addonGroupValidation.error });
     }
     const normalizedAddonGroupIds = addonGroupValidation.ids;
+    const nextCategoryId = hasOwn(req.body, 'category_id')
+      ? normalizeNullableString(category_id)
+      : normalizeNullableString(product.category_id);
+    const extraCategoryValidation = validateExtraCategoryIds(
+      db,
+      extra_category_ids,
+      nextCategoryId,
+      String(req.params.id),
+    );
+    if (extraCategoryValidation.error) {
+      captureProductValidation('fc.backend.product.update.validation', 'category_invalid');
+      return res.status(400).json({ error: extraCategoryValidation.error });
+    }
 
     // Update product fields and add-on links atomically.
     const updateProduct = db.transaction(() => {
@@ -2210,6 +2314,15 @@ router.put('/:id', requirePermission('catalog.manage'), (req: Request, res: Resp
         }
       }
 
+      if (extraCategoryValidation.ids !== undefined) {
+        writeExtraCategories(db, String(req.params.id), extraCategoryValidation.ids);
+      } else if (nextCategoryId) {
+        db.prepare('DELETE FROM product_categories WHERE product_id = ? AND category_id = ?').run(
+          req.params.id,
+          nextCategoryId,
+        );
+      }
+
       if (hasStockQuantity) {
         const currentProduct = db
           .prepare('SELECT stock_quantity FROM products WHERE id = ? AND deleted_at IS NULL')
@@ -2246,6 +2359,7 @@ router.put('/:id', requirePermission('catalog.manage'), (req: Request, res: Resp
     res.json({
       product: serializeProduct({
         ...(updated as Record<string, unknown>),
+        extra_category_ids: relations?.extra_category_ids || [],
         variants: relations?.variants || [],
       }),
     });

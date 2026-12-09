@@ -327,6 +327,14 @@ on an unopened file or direct-restore backup and are created on writable open by
 likewise caches its ideal `DbSchemaSnapshot` in memory and invalidates it when the `MIGRATIONS`
 registry identity changes.
 
+## Menu category placements
+
+`products.category_id` is a product's one main category, used by reports, tax and kitchen routing.
+`product_categories` (v171) stores extra display placements as one row per product and category,
+with `sort_order` keeping the editor's order. Both foreign keys cascade on delete, so removing a
+product or category removes its placements, and the currency reset carries the rows over with the
+menu. Readers join only non-deleted categories.
+
 ## Adding a migration
 
 1. Append a new entry to `MIGRATIONS` with the next version number, a `snake_case` name, and an

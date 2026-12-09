@@ -54,6 +54,8 @@ export interface SearchableProduct {
   id: string;
   name: string;
   category_id: string | null;
+  /** Extra menu placements; the product also lists and scopes under these categories. */
+  extra_category_ids?: readonly string[] | null;
   sku?: string | null;
   description?: string | null;
   is_active?: boolean;
@@ -76,7 +78,7 @@ interface SearchDoc {
   productId: string;
   variantId: string | null;
   order: number;
-  categoryId: string | null;
+  categoryIds: string[];
   /** Compact names: the product's in every language, or "product + option" pairs for a variant. */
   names: string[];
   /** Compact option names alone (variant docs only). */
@@ -221,9 +223,15 @@ export function buildSearchIndex(
         addons.push(...namesOf(addon));
       }
     }
-    const categoryId = product.category_id == null ? null : String(product.category_id);
+    const categoryIds = [
+      ...new Set(
+        [product.category_id, ...(product.extra_category_ids ?? [])]
+          .filter((id) => id != null && id !== '')
+          .map(String),
+      ),
+    ];
     const extra = [
-      ...(categoryId ? (categoryNames.get(categoryId) ?? []) : []),
+      ...categoryIds.flatMap((id) => categoryNames.get(id) ?? []),
       ...addons,
       product.description ? compactSearchText(product.description) : '',
       ...Object.values(product.translations ?? {}).map((t) =>
@@ -259,7 +267,7 @@ export function buildSearchIndex(
         productId: String(product.id),
         variantId: variant ? String(variant.id) : null,
         order: order * 1000 + (variant ? 1 + (variant.sort_order ?? 0) : 0),
-        categoryId,
+        categoryIds,
         names,
         options,
         baseNames,
@@ -555,7 +563,7 @@ export function searchMenu(
   const forms = expandQuery(query, options.dictionary, { reverse: false });
   if (forms.length === 0) return [];
   const docs = options.categoryIds
-    ? index.docs.filter((doc) => doc.categoryId && options.categoryIds!.has(doc.categoryId))
+    ? index.docs.filter((doc) => doc.categoryIds.some((id) => options.categoryIds!.has(id)))
     : index.docs;
   const byDoc = new Map<SearchDoc, DocMatch>();
   const pass = (passForms: QueryForm[], allowFuzzy: boolean) => {

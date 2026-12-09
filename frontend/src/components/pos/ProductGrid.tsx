@@ -43,6 +43,7 @@ import CollapsiblePosChoices from './CollapsiblePosChoices';
 import { SmartSearchResults, type ResolvedHit } from './SmartSearchResults';
 import { CategorySidebar } from './CategorySidebar';
 import { SEARCH_SCORES } from '@shared/smart-search';
+import { productInCategory } from '@/lib/product-categories';
 import type { SmartSearchFn } from '@/hooks/useSmartMenuSearch';
 import { useDampedFlingScroll } from '@/hooks/useDampedFlingScroll';
 
@@ -265,9 +266,7 @@ function filterProductsByCategoryAndQuery(
 ): Product[] {
   const normalizedQuery = query.toLowerCase();
   return products.filter((p) => {
-    const matchCat =
-      filterCategoryId === null ||
-      (p.category_id != null && String(p.category_id) === filterCategoryId);
+    const matchCat = filterCategoryId === null || productInCategory(p, filterCategoryId);
     const matchSearch = !normalizedQuery || p.name.toLowerCase().includes(normalizedQuery);
     return matchCat && matchSearch;
   });
@@ -643,7 +642,7 @@ export default function ProductGrid({
       scrollSpy ||
       quickFilter ||
       filterCategoryId === null ||
-      (p.category_id != null && String(p.category_id) === filterCategoryId);
+      productInCategory(p, filterCategoryId);
     const matchQuick = !quickFilter || quickFilter.match(p);
     const matchSearch = matchesProductSearch(p.name, activeQuery);
     return matchCat && matchQuick && matchSearch;
@@ -713,11 +712,13 @@ export default function ProductGrid({
       .map((category) => ({
         id: category.id as string | null,
         name: category.name,
-        items: filtered.filter((product) => product.category_id === category.id),
+        items: filtered.filter((product) => productInCategory(product, category.id)),
       }))
       .filter((group) => group.items.length > 0);
     const other = filtered.filter(
-      (product) => !product.category_id || !known.has(product.category_id),
+      (product) =>
+        (!product.category_id || !known.has(product.category_id)) &&
+        !(product.extra_category_ids ?? []).some((id) => known.has(id)),
     );
     if (other.length > 0) groups.push({ id: null, name: '', items: other });
     return groups;
