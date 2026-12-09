@@ -119,13 +119,13 @@ export function readStaffOrderingPrefs(stored: unknown): StaffOrderingPrefs {
   };
 }
 
-/** The layout actually shown: the staff choice when the store allows it, else the store default. */
+/** The layout actually shown: the staff member's own choice, else the store default when it is turned on. */
 export function effectiveMenuLayout(
   features: StaffOrderingFeatures,
   prefs: StaffOrderingPrefs,
 ): StaffMenuLayout {
-  if (!features.verticalLayout) return 'standard';
-  return prefs.menuLayout ?? features.defaultLayout;
+  if (prefs.menuLayout) return prefs.menuLayout;
+  return features.verticalLayout ? features.defaultLayout : 'standard';
 }
 
 /** Local storage key for one staff member's prefs, so staff sharing a phone keep their own. */

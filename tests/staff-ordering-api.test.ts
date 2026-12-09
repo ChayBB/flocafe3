@@ -34,7 +34,11 @@ const {
 const { now } = require('../main/db');
 const { staffOrderingRoutes } = require('../main/routes/staff-ordering');
 const { getJWTSecret } = require('../main/routes/auth');
-const { DEFAULT_STAFF_ORDERING_FEATURES } = require('../shared/staff-ordering');
+const {
+  DEFAULT_STAFF_ORDERING_FEATURES,
+  DEFAULT_STAFF_ORDERING_PREFS,
+  effectiveMenuLayout,
+} = require('../shared/staff-ordering');
 const { GLOBAL_SEARCH_DICTIONARY } = require('../shared/smart-search-dictionary');
 
 function seedStaff(db: any, id: string, role: string) {
@@ -51,6 +55,31 @@ function seedStaff(db: any, id: string, role: string) {
 const json = (value: unknown) => JSON.stringify(value);
 
 async function main() {
+  // A staff member's own layout wins; the store default applies only to staff who have not chosen.
+  const storeOff = DEFAULT_STAFF_ORDERING_FEATURES;
+  const storeVertical = { ...storeOff, verticalLayout: true, defaultLayout: 'vertical' };
+  const chose = (menuLayout: string | null) => ({ ...DEFAULT_STAFF_ORDERING_PREFS, menuLayout });
+  assertEqualOrThrow(
+    effectiveMenuLayout(storeOff, chose(null)),
+    'standard',
+    'nothing chosen, store off',
+  );
+  assertEqualOrThrow(
+    effectiveMenuLayout(storeOff, chose('vertical')),
+    'vertical',
+    'own choice with store off',
+  );
+  assertEqualOrThrow(
+    effectiveMenuLayout(storeVertical, chose(null)),
+    'vertical',
+    'store default applies',
+  );
+  assertEqualOrThrow(
+    effectiveMenuLayout(storeVertical, chose('standard')),
+    'standard',
+    'own choice wins',
+  );
+
   const db = initTestDb();
   const { authHeader: owner } = seedOwnerUser(db);
   const server1 = seedStaff(db, 'srv-amy', 'server');

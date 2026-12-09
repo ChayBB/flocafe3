@@ -263,8 +263,8 @@ optional props. The POS and Cloud QR menus pass none of them and render as befor
 
 Four store switches, saved in the `staff_ordering_features` setting and read through
 `/api/staff-ordering`, change the staff menu: `smartSearch`, `verticalLayout`, `foodDictionary`, and
-`verticalSmartToolbar`, plus `defaultLayout` (`standard` or `vertical`). All are off by default. With a switch off, or when
-the index fails to build, the page uses the plain name filter and the category row above the menu.
+`verticalSmartToolbar`, plus `defaultLayout` (`standard` or `vertical`). All are off by default. With `smartSearch` off,
+or when the index fails to build, the page uses the plain name filter.
 A manager sets them in Settings, Server App tab (`StaffOrderingSettingsCard`).
 
 Smart search runs in the page. `useSmartMenuSearch` builds an index from the loaded menu with
@@ -285,9 +285,10 @@ words into the term only; the other kinds also match the other way. Store entrie
 500, with at most 20 words each. Every create, update, and delete is written to
 `staff_search_dictionary_history` with the actor, keeping the latest 200.
 
-With `verticalLayout` on, each staff member chooses the standard or vertical menu, and which Quick
-Order groups show, in their profile (`OrderingLayoutSettings`). The choice is saved in the browser
-under `flo.staffOrdering.prefs.<userId>`; a staff member who has not chosen gets `defaultLayout`.
+Each staff member chooses the standard or vertical menu, and which Quick Order groups show, in
+Preferences (`OrderingLayoutSettings`). The choice is saved in the browser under
+`flo.staffOrdering.prefs.<userId>`. A staff member who has not chosen gets `defaultLayout` while
+`verticalLayout` is on, else the standard menu. Guests always get the standard menu.
 The vertical menu lists categories down the left (`CategorySidebar`) and puts the table list at the
 top of that column, folded to the chosen table, instead of in its own column. Switching layouts
 keeps the ticket and the table.

@@ -176,9 +176,26 @@ test('staff smart search finds a dish with its option, keeps the cart across lay
     await shot(page, '08-vertical-dark');
     await page.getByTestId('server-app-theme-button').click();
 
-    // L16: with the switches off, the plain search and the top category row come back.
+    // L16: with the switches off, the plain search comes back; the staff member's own layout stays.
     expect((await setFeatures({ smartSearch: false, verticalLayout: false })).status()).toBe(200);
     await page.reload();
+    await expect(page.getByTestId('pos-category-sidebar')).toBeVisible();
+    // Choosing Standard in Preferences brings the top category row back.
+    await page.getByTestId('server-app-open-profile').click();
+    await page
+      .getByRole('button', { name: /ตั้งค่าการใช้งาน|Preferences/ })
+      .first()
+      .click();
+    await page.getByTestId('ordering-layout-standard').click();
+    await page.getByTestId('ordering-layout-save').click();
+    await page
+      .getByRole('button', { name: /ย้อนกลับ|Back/ })
+      .first()
+      .click();
+    await page
+      .getByRole('button', { name: /ย้อนกลับ|Back/ })
+      .first()
+      .click();
     await expect(page.getByTestId('pos-category-row')).toBeVisible();
     await expect(page.getByTestId('pos-category-sidebar')).toHaveCount(0);
     await page.getByTestId('pos-product-search').click();

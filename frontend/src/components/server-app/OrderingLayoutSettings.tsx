@@ -76,37 +76,33 @@ export function OrderingLayoutSettings({
   return (
     <section data-testid="ordering-layout-settings" className={`space-y-4 ${cardClassName}`}>
       <h2 className="text-lg font-bold">{t('orderingLayout')}</h2>
-      {features.verticalLayout && (
-        <div role="radiogroup" aria-label={t('orderingLayout')} className="grid grid-cols-2 gap-2">
-          {(['standard', 'vertical'] as const).map((layout) => (
-            <button
-              key={layout}
-              type="button"
-              role="radio"
-              aria-checked={shownLayout === layout}
-              data-testid={`ordering-layout-${layout}`}
-              onClick={() => setDraft({ ...draft, menuLayout: layout })}
-              className={`rounded-xl border-2 p-2 text-start ${
-                shownLayout === layout
-                  ? 'border-orange-600 bg-orange-50 dark:border-orange-400 dark:bg-orange-950/40'
-                  : 'border-border bg-background'
-              }`}
-            >
-              <LayoutPreview layout={layout} />
-              <span className="block font-semibold">
-                {t(layout === 'standard' ? 'orderingLayoutStandard' : 'orderingLayoutVertical')}
-              </span>
-              <span className="block text-sm text-muted-foreground">
-                {t(
-                  layout === 'standard'
-                    ? 'orderingLayoutStandardHint'
-                    : 'orderingLayoutVerticalHint',
-                )}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
+      <div role="radiogroup" aria-label={t('orderingLayout')} className="grid grid-cols-2 gap-2">
+        {(['standard', 'vertical'] as const).map((layout) => (
+          <button
+            key={layout}
+            type="button"
+            role="radio"
+            aria-checked={shownLayout === layout}
+            data-testid={`ordering-layout-${layout}`}
+            onClick={() => setDraft({ ...draft, menuLayout: layout })}
+            className={`rounded-xl border-2 p-2 text-start ${
+              shownLayout === layout
+                ? 'border-orange-600 bg-orange-50 dark:border-orange-400 dark:bg-orange-950/40'
+                : 'border-border bg-background'
+            }`}
+          >
+            <LayoutPreview layout={layout} />
+            <span className="block font-semibold">
+              {t(layout === 'standard' ? 'orderingLayoutStandard' : 'orderingLayoutVertical')}
+            </span>
+            <span className="block text-sm text-muted-foreground">
+              {t(
+                layout === 'standard' ? 'orderingLayoutStandardHint' : 'orderingLayoutVerticalHint',
+              )}
+            </span>
+          </button>
+        ))}
+      </div>
       <ul className="divide-y divide-border">
         {toggles.map(([field, label]) => (
           <li key={field} className="flex min-h-12 items-center justify-between gap-3">
@@ -121,7 +117,7 @@ export function OrderingLayoutSettings({
           </li>
         ))}
       </ul>
-      {features.verticalLayout && features.verticalSmartToolbar && shownLayout === 'vertical' && (
+      {features.verticalSmartToolbar && shownLayout === 'vertical' && (
         <div data-testid="ordering-toolbar-settings">
           <h3 className="mb-1 font-semibold">{t('orderingToolbarTitle')}</h3>
           <ul className="divide-y divide-border">
