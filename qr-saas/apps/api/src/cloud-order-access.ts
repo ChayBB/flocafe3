@@ -23,7 +23,8 @@ export interface CloudStoreAccess {
 /**
  * The branch's ordering state as the POS last reported it. No report, or one older than the
  * offline threshold, means the POS is unavailable; a report the rules cannot read fails closed.
- * A POS too old to send the snapshot is treated as an unconfigured store (open, no hours).
+ * A POS too old to send the snapshot, or the heartbeat at all, is treated as an unconfigured store
+ * (open, no hours); without a heartbeat its connector poll decides whether it is online.
  */
 export async function readCloudStoreAccess(
   db: Db,
@@ -65,7 +66,14 @@ export async function readCloudStoreAccess(
     if (state && (!latest || Date.parse(state.received_at) > Date.parse(latest.received_at))) latest = state;
   }
   if (!latest) {
-    return { store: { state: 'UNKNOWN', code: null }, lastSeenAt: null, offlineAfterS, maxOrderAgeS: DEFAULT_MAX_ORDER_AGE_S };
+    // A POS build without the heartbeat never writes state; its connector poll is the only liveness signal.
+    const polledAt = await lastConnectorPoll(db, tenantId, branchId, options.installationId);
+    return {
+      store: { state: polledAt ? 'OPEN' : 'UNKNOWN', code: null },
+      lastSeenAt: polledAt,
+      offlineAfterS,
+      maxOrderAgeS: DEFAULT_MAX_ORDER_AGE_S,
+    };
   }
   const lastSeenAt = new Date(latest.received_at);
   if (!Number.isFinite(lastSeenAt.getTime())) return unknown();
@@ -77,6 +85,15 @@ export async function readCloudStoreAccess(
     offlineAfterS,
     maxOrderAgeS: parseOrderAccessConfig(config)?.max_order_age_s ?? DEFAULT_MAX_ORDER_AGE_S,
   };
+}
+
+async function lastConnectorPoll(db: Db, tenantId: string, branchId: string, installationId: string | null): Promise<Date | null> {
+  const [row] = await db<{ last_seen_at: Date | null }[]>`
+    SELECT max(last_seen_at) AS last_seen_at FROM connector_installations
+    WHERE tenant_id = ${tenantId} AND branch_id = ${branchId} AND revoked_at IS NULL
+      AND (${installationId}::uuid IS NULL OR id = ${installationId}::uuid)`;
+  const seen = row?.last_seen_at ? new Date(row.last_seen_at) : null;
+  return seen && Number.isFinite(seen.getTime()) ? seen : null;
 }
 
 export function decideCloudOrder(access: CloudStoreAccess, table: TableAccess, now: Date): OrderAccessDecision {

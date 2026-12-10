@@ -59,8 +59,10 @@ function beat(ageS: number, orderAccess?: unknown): StoredState {
 }
 const snapshot = (config: unknown, closed = false) => ({ state: 'OPEN', code: null, business_date: '2026-12-07', business_day_closed: closed, config });
 const configured = (overrides: Record<string, unknown>) => ({ ...vectors.configs.paused, manual_state: 'OPEN', ...overrides });
-async function decide(state: StoredState | null | 'throws', table: TableAccess = 'open') {
-  const access = await readCloudStoreAccess(undefined as never, { store: storeWith(state), settings, tenantId, branchId, installationId, now });
+const pollDb = (polledAgoS: number | null) =>
+  (async () => [{ last_seen_at: polledAgoS === null ? null : new Date(now.getTime() - polledAgoS * 1000) }]) as never;
+async function decide(state: StoredState | null | 'throws', table: TableAccess = 'open', polledAgoS: number | null = null) {
+  const access = await readCloudStoreAccess(pollDb(polledAgoS), { store: storeWith(state), settings, tenantId, branchId, installationId, now });
   return { access, decision: decideCloudOrder(access, table, now) };
 }
 
@@ -79,6 +81,12 @@ describe('cloud order admission from the POS heartbeat', () => {
   });
   test('a POS too old to send the snapshot is treated as an unconfigured store', async () => {
     expect((await decide(beat(5))).decision).toEqual({ ok: true });
+  });
+  test('a POS without the heartbeat is online while its connector keeps polling', async () => {
+    expect((await decide(null, 'open', 10)).decision).toEqual({ ok: true });
+    expect((await decide(null, 'not_open', 10)).decision).toEqual({ ok: false, code: 'TABLE_NOT_OPEN' });
+    expect((await decide(null, 'open', 121)).decision).toEqual({ ok: false, code: 'POS_UNAVAILABLE' });
+    expect((await decide(beat(121, snapshot(null)), 'open', 10)).decision).toEqual({ ok: false, code: 'POS_UNAVAILABLE' });
   });
   test('P0-01: hours come from the POS config, evaluated at the moment of the order', async () => {
     // 2026-12-07T05:00Z is Monday 12:00 in Bangkok; the overnight window opens 16:00.
