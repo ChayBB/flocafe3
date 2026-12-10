@@ -123,6 +123,12 @@ metadata. Do not move them without a coordinated change to those references.
 - [`images/flo-cafe-pos.webp`](images/flo-cafe-pos.webp): the POS screenshot used in `README.md`
   and in the Linux AppStream metadata. Do not move it.
 
+## Mode C proposal under review
+
+- [Existing system audit](mode-c/00-existing-system-audit.md)
+- [Wi-Fi investigation](mode-c/01-root-cause-analysis.md)
+- [Architecture proposal and expected files](mode-c/02-architecture-proposal.md)
+
 ## Upstream integration
 
 - [Safe upstream merge protocol](protocols/SAFE_UPSTREAM_MERGE.md)
