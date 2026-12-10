@@ -105,7 +105,7 @@ export function VerticalSmartToolbar({
           </span>
           <span
             data-testid="toolbar-table-name"
-            className="line-clamp-2 break-all text-[0.9375rem] font-bold text-orange-700 dark:text-orange-300"
+            className="line-clamp-2 break-all text-[2.34375rem] font-bold leading-none text-orange-700 dark:text-orange-300"
           >
             {tableName ?? '-'}
           </span>

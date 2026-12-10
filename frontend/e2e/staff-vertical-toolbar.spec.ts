@@ -248,7 +248,33 @@ test('vertical smart toolbar picks tables inline, searches, opens the quick menu
       }
     };
     const toolTop = await settledTop();
+    const navBox = (await page.getByTestId('pos-category-sidebar').boundingBox())!;
+    await page.getByTestId('pos-catalog-scroll').evaluate((node) => {
+      node.scrollTo({ top: node.scrollHeight });
+      document.scrollingElement?.scrollTo({ top: document.scrollingElement.scrollHeight });
+    });
+    expect(Math.abs((await settledTop()) - toolTop)).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(
+        (await page.getByTestId('pos-category-sidebar').boundingBox())!.height - navBox.height,
+      ),
+    ).toBeLessThanOrEqual(1);
+    // The More button scrolls to hidden categories and leaves once the last one shows.
+    await list.evaluate((node) => {
+      node.scrollTop = 0;
+      const filler = document.createElement('li');
+      filler.dataset.testFiller = '1';
+      filler.style.height = `${node.clientHeight * 2}px`;
+      node.querySelector('ul')!.append(filler);
+    });
+    const more = page.getByTestId('pos-sidebar-more');
+    await expect(more).toBeVisible();
+    expect((await more.boundingBox())!.y + 44).toBeLessThanOrEqual(844);
+    await more.click();
+    await expect.poll(() => list.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     await list.evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
+    await expect(more).toHaveCount(0);
+    await list.evaluate((node) => node.querySelector('[data-test-filler]')!.remove());
     expect(Math.abs((await settledTop()) - toolTop)).toBeLessThanOrEqual(1);
 
     // VT17: the layout survives a reload.
@@ -297,7 +323,7 @@ test('vertical smart toolbar picks tables inline, searches, opens the quick menu
     await setFeatures({
       smartSearch: false,
       verticalLayout: false,
-      verticalSmartToolbar: false,
+      verticalSmartToolbar: true,
       defaultLayout: 'standard',
     });
     for (const id of created.products) {

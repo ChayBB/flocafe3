@@ -9,7 +9,7 @@ export interface StaffOrderingFeatures {
   verticalLayout: boolean;
   /** The store's own dictionary words, managed in Settings. */
   foodDictionary: boolean;
-  /** The vertical layout's left toolbar (table, search, quick menu) and compact header; off keeps the plain sidebar. */
+  /** The vertical layout's left toolbar (table, search, quick menu) and compact header; on by default, off keeps the plain sidebar. */
   verticalSmartToolbar: boolean;
   /** The layout staff get until they choose their own. */
   defaultLayout: StaffMenuLayout;
@@ -22,7 +22,7 @@ export const DEFAULT_STAFF_ORDERING_FEATURES: StaffOrderingFeatures = {
   smartSearch: false,
   verticalLayout: false,
   foodDictionary: false,
-  verticalSmartToolbar: false,
+  verticalSmartToolbar: true,
   defaultLayout: 'standard',
 };
 

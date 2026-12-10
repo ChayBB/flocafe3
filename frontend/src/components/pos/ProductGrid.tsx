@@ -785,8 +785,11 @@ export default function ProductGrid({
     const measure = () => {
       const height = stickyToolbarClassName ? toolbar.getBoundingClientRect().height : 0;
       setToolbarHeight(height);
-      const parent = scrollParentOf(root);
-      setSidebarMaxHeight((parent?.clientHeight ?? window.innerHeight) - height);
+      // Only the part of the scroll box that is on screen, so the column's bottom stays visible.
+      const box = scrollParentOf(root)?.getBoundingClientRect();
+      const top = Math.max(box?.top ?? root.getBoundingClientRect().top, 0);
+      const bottom = Math.min(box?.bottom ?? window.innerHeight, window.innerHeight);
+      setSidebarMaxHeight(bottom - top - height);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -1307,6 +1310,7 @@ export default function ProductGrid({
         {sidebar && (
           <CategorySidebar
             ariaLabel={t('categoryMenu')}
+            moreLabel={t('categoryMore')}
             stickyTop={toolbarHeight}
             maxHeight={sidebarMaxHeight}
             header={sidebarHeader}

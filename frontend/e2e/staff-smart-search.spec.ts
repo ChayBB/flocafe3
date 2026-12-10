@@ -55,7 +55,15 @@ test('staff smart search finds a dish with its option, keeps the cart across lay
     const pork = friedRice.variants.find((v: { name: string }) => v.name === 'หมู');
     await product({ name: 'ปลากะพงนึ่งมะนาว', category_id: fish, price: 320 });
     await product({ name: 'ปลากะพงทอดน้ำปลา', category_id: fish, price: 300 });
-    expect((await setFeatures({ smartSearch: true, verticalLayout: true })).status()).toBe(200);
+    expect(
+      (
+        await setFeatures({
+          smartSearch: true,
+          verticalLayout: true,
+          verticalSmartToolbar: false,
+        })
+      ).status(),
+    ).toBe(200);
 
     const tableName = `SS ${Math.random().toString(36).slice(2, 6)}`;
     const table = await page.request.post(`${E2E_BASE_URL}/api/tables`, {
@@ -203,7 +211,12 @@ test('staff smart search finds a dish with its option, keeps the cart across lay
     await expect(page.getByTestId('smart-search-results')).toHaveCount(0);
     await expect(page.getByTestId('pos-product-card').filter({ hasText: 'ข้าวผัด' })).toBeVisible();
   } finally {
-    await setFeatures({ smartSearch: false, verticalLayout: false, foodDictionary: false });
+    await setFeatures({
+      smartSearch: false,
+      verticalLayout: false,
+      foodDictionary: false,
+      verticalSmartToolbar: true,
+    });
     for (const id of created.products) {
       await page.request.delete(`${E2E_BASE_URL}/api/products/${id}`, { headers });
     }

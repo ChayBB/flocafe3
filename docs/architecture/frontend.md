@@ -263,8 +263,9 @@ optional props. The POS and Cloud QR menus pass none of them and render as befor
 
 Four store switches, saved in the `staff_ordering_features` setting and read through
 `/api/staff-ordering`, change the staff menu: `smartSearch`, `verticalLayout`, `foodDictionary`, and
-`verticalSmartToolbar`, plus `defaultLayout` (`standard` or `vertical`). All are off by default. With `smartSearch` off,
-or when the index fails to build, the page uses the plain name filter.
+`verticalSmartToolbar`, plus `defaultLayout` (`standard` or `vertical`). Only `verticalSmartToolbar`
+is on by default. With `smartSearch` off, or when the index fails to build, the page uses the plain
+name filter.
 A manager sets them in Settings, Server App tab (`StaffOrderingSettingsCard`).
 
 Smart search runs in the page. `useSmartMenuSearch` builds an index from the loaded menu with
@@ -294,8 +295,9 @@ top of that column, folded to the chosen table, instead of in its own column. Sw
 keeps the ticket and the table.
 
 With `verticalSmartToolbar` on, the vertical menu replaces that table list with a fixed toolbar
-(`VerticalSmartToolbar`) above the categories, which scroll on their own, and a compact one-row
-header. The toolbar holds the current table with its status, Search, and Quick menu. Each opens a
+(`VerticalSmartToolbar`) above the categories and a compact one-row header. The column stays the
+height of the screen; the categories scroll on their own, and a More button at the bottom scrolls
+to the ones below while any are hidden. The toolbar holds the current table with its status, Search, and Quick menu. Each opens a
 panel in the menu's place (view modes `category`, `table-selector`, `smart-search`, `quick-menu`),
 and picking a category returns to the menu. Every mode shares the one ticket, table, and staff
 session; the menu stays mounted underneath, so its scroll position survives. The table panel reuses

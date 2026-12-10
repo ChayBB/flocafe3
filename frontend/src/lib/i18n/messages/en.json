@@ -1532,6 +1532,7 @@
     "validationClosedBooksEvidenceHint": "Only contact support if today's business day appears closed at the wrong store date or timezone.",
     "validationGenericEvidenceHint": "Only contact support if you believe this validation check rejected a valid request.",
     "categoryMenu": "Categories",
+    "categoryMore": "More",
     "unprintedKotTitle": "Kitchen ticket not printed",
     "unprintedKotPlace": "{place} · {station} station",
     "unprintedKotReprint": "Reprint",

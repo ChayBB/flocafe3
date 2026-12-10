@@ -1532,6 +1532,7 @@
     "validationClosedBooksEvidenceHint": "ติดต่อฝ่ายสนับสนุนเฉพาะเมื่อวันทำการของวันนี้แสดงว่าปิดผิดวันที่หรือผิดเขตเวลาของร้าน",
     "validationGenericEvidenceHint": "ติดต่อฝ่ายสนับสนุนเฉพาะเมื่อคุณเห็นว่าการตรวจสอบนี้ปฏิเสธคำขอที่ถูกต้อง",
     "categoryMenu": "หมวดหมู่",
+    "categoryMore": "ดูเพิ่มเติม",
     "unprintedKotTitle": "ใบสั่งอาหารยังไม่ได้พิมพ์",
     "unprintedKotPlace": "{place} · จุด {station}",
     "unprintedKotReprint": "พิมพ์ใหม่",

@@ -134,18 +134,18 @@ async function main() {
     );
     assertEqualOrThrow(
       enabled.data.features.verticalSmartToolbar,
-      false,
-      'the vertical smart toolbar stays off until turned on',
+      true,
+      'the vertical smart toolbar is on by default',
     );
     const toolbarOn = await api(baseUrl, '/api/staff-ordering/settings', {
       method: 'PUT',
       headers: owner,
-      body: { verticalSmartToolbar: true },
+      body: { verticalSmartToolbar: false },
     });
     assertEqualOrThrow(
       toolbarOn.data.features.verticalSmartToolbar,
-      true,
-      'the owner turns the toolbar on',
+      false,
+      'the owner turns the toolbar off',
     );
     const badToolbar = await api(baseUrl, '/api/staff-ordering/settings', {
       method: 'PUT',
