@@ -782,16 +782,17 @@ export function OrderCard({
                       !['completed', 'cancelled'].includes(order.status) &&
                       !itemEditBlocked(item.id) && (
                         <div className="flex items-center gap-1 ms-1 shrink-0">
-                          {item.status === 'pending' && onDeleteItem && (
-                            <button
-                              type="button"
-                              onClick={() => onDeleteItem(order.id, item.id)}
-                              className="size-8 flex items-center justify-center text-red-400 hover:text-red-600 active:scale-95 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors touch-manipulation"
-                              title={tCommon('removeItem')}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          )}
+                          {(item.status === 'pending' || item.status === 'preparing') &&
+                            onDeleteItem && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteItem(order.id, item.id)}
+                                className="size-8 flex items-center justify-center text-red-400 hover:text-red-600 active:scale-95 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors touch-manipulation"
+                                title={tCommon('removeItem')}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
                           {item.status === 'ready' && onVoidItem && (
                             <button
                               type="button"

@@ -2,13 +2,15 @@ import type { Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import { getDatabase } from '../../db';
 import { sanitizeGuestOrderItems } from '../../lib/guest-order';
-import { placeGuestOrder } from '../../lib/guest-order-placement';
+import { placeGuestOrder, readCommittedCloudOrder } from '../../lib/guest-order-placement';
 import { getHttpRequestSignal } from '../../shutdown';
 import { CONNECTOR_EVENT_ID, fetchConnectorOrder } from './client';
 import { readConfig, readConnectorSetting } from './config';
 import { openInbox } from './inbox';
 import { sortByTableNumber } from './table-order';
 import { readApprovedCa } from './tls';
+import { ORDER_ACCESS_CODES, type OrderAccessCode } from '../../../shared/order-access-rules';
+import { reportOrderAccessDenied } from '../order-access-events';
 
 export class CloudOrderError extends Error {
   constructor(
@@ -280,6 +282,33 @@ export async function acceptCloudOrder(
     ) {
       throw new CloudOrderError('automatic_mode_changed');
     }
+  }
+  const persistAcceptance = (orderNumber: string, itemIds: number[]) => inbox.transaction(() => {
+    inbox
+      .prepare(`INSERT INTO order_acceptances (event_id, actor_id, pos_order_number)
+      VALUES (?, ?, ?) ON CONFLICT(event_id) DO NOTHING`)
+      .run(eventId, actorId, orderNumber);
+    inbox
+      .prepare(`INSERT INTO order_ack_jobs (event_id, cloud_url, cloud_order_id, pos_receipt_id)
+      VALUES (?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING`)
+      .run(eventId, cloudUrl, preview.order_id, randomUUID());
+    if (itemIds.length) {
+      inbox
+        .prepare(`INSERT INTO order_status_sync (event_id, cloud_url, cloud_order_id, pos_item_ids)
+        VALUES (?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING`)
+        .run(eventId, cloudUrl, preview.order_id, JSON.stringify(itemIds));
+    }
+    inbox.prepare('DELETE FROM order_auto_jobs WHERE event_id = ?').run(eventId);
+    inbox
+      .prepare(
+        "UPDATE inbox_events SET status = 'applied', last_error = NULL, updated_at = datetime('now') WHERE event_id = ?",
+      )
+      .run(eventId);
+    return receipt()!;
+  })();
+  const committedOrder = readCommittedCloudOrder(preview.order_id);
+  if (committedOrder) return persistAcceptance(committedOrder, []);
+  if (automatic) {
     tableId = preview.pos_table_id;
     if (!preview.table_session_current) throw new CloudOrderError('cloud_table_session_closed');
   }
@@ -309,9 +338,38 @@ export async function acceptCloudOrder(
     note: preview.note,
     key: preview.order_id,
     source: 'cloud',
+    access: {
+      table: 'open',
+      placedAt: new Date(preview.created_at),
+      scope: automatic ? 'guest' : 'staff',
+    },
     signal: automatic && AbortSignal.any([automatic.signal, AbortSignal.timeout(15000)]),
   });
   if (result.kind !== 'placed' || !result.orderNumber) {
+    if (
+      result.kind === 'failed' &&
+      result.code &&
+      (ORDER_ACCESS_CODES as readonly string[]).includes(result.code)
+    ) {
+      const code = result.code as OrderAccessCode;
+      reportOrderAccessDenied({ channel: 'cloud_ingest', code, tableId, correlationId: eventId });
+      // The guest learns the order never reached the kitchen; nothing was billed or printed.
+      inbox.transaction(() => {
+        inbox
+          .prepare(
+            `INSERT INTO order_reject_jobs (event_id, cloud_url, cloud_order_id, reason)
+             VALUES (?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING`,
+          )
+          .run(eventId, cloudUrl, preview.order_id, code);
+        inbox.prepare('DELETE FROM order_auto_jobs WHERE event_id = ?').run(eventId);
+        inbox
+          .prepare(
+            "UPDATE inbox_events SET status = 'failed', last_error = ?, updated_at = datetime('now') WHERE event_id = ?",
+          )
+          .run(code, eventId);
+      })();
+      throw new CloudOrderError(code, result.status);
+    }
     if (
       (result.kind === 'held' && result.body.code === 'bill_awaiting_payment') ||
       (result.kind === 'failed' && result.code === 'bill_awaiting_payment')
@@ -337,27 +395,5 @@ export async function acceptCloudOrder(
     );
   }
 
-  return inbox.transaction(() => {
-    inbox
-      .prepare(`INSERT INTO order_acceptances (event_id, actor_id, pos_order_number)
-      VALUES (?, ?, ?) ON CONFLICT(event_id) DO NOTHING`)
-      .run(eventId, actorId, result.orderNumber);
-    inbox
-      .prepare(`INSERT INTO order_ack_jobs (event_id, cloud_url, cloud_order_id, pos_receipt_id)
-      VALUES (?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING`)
-      .run(eventId, cloudUrl, preview.order_id, randomUUID());
-    if (result.itemIds.length) {
-      inbox
-        .prepare(`INSERT INTO order_status_sync (event_id, cloud_url, cloud_order_id, pos_item_ids)
-        VALUES (?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING`)
-        .run(eventId, cloudUrl, preview.order_id, JSON.stringify(result.itemIds));
-    }
-    inbox.prepare('DELETE FROM order_auto_jobs WHERE event_id = ?').run(eventId);
-    inbox
-      .prepare(
-        "UPDATE inbox_events SET status = 'applied', last_error = NULL, updated_at = datetime('now') WHERE event_id = ?",
-      )
-      .run(eventId);
-    return receipt()!;
-  })();
+  return persistAcceptance(result.orderNumber, result.itemIds);
 }

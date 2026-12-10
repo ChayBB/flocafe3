@@ -31,7 +31,7 @@ test.skipIf(!databaseUrl || !redisUrl)(
       expect(bootstrap.stdout.toString()).toContain('https://portal.example.test/admin/login#invite=');
 
       api = Bun.spawn([process.execPath, 'run', 'apps/api/src/index.ts'], {
-        env: { ...env, REDIS_URL: redisUrl!, PORT: '0', ADMIN_BOOTSTRAP_TOKEN: 'fixture-admin-portal-only-0123456789', ALLOW_LEGACY_CONNECTOR_TOKEN: 'false' },
+        env: { ...env, REDIS_URL: redisUrl!, PORT: '0', ADMIN_BOOTSTRAP_TOKEN: 'fixture-admin-portal-only-0123456789', ALLOW_LEGACY_CONNECTOR_TOKEN: 'false', PORTAL_V1_MONITOR: 'off' },
         stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
       });
       const errors = new Response(api.stderr).text();
@@ -102,6 +102,12 @@ test.skipIf(!databaseUrl || !redisUrl)(
       const second = await call(`/api/v1/portal/admin/shops/${north.tenant_id}/branches`, { session: admin, body: { name: 'Central' } });
       expect(second.status).toBe(200);
 
+      expect((await call('/api/v1/portal/me', { session: admin })).body.user.monitoring).toBe(false);
+      const branchPage = await call('/api/v1/portal/cc/branches?q=hat&sort=last_contact', { session: admin });
+      expect(branchPage.status).toBe(200);
+      expect(branchPage.body.rows[0]).toMatchObject({ branch_id: north.branch_id, status: 'not_paired' });
+      expect((await call('/api/v1/portal/cc/overview', { session: admin })).status).toBe(404);
+
       const code = await call(`/api/v1/portal/admin/branches/${north.branch_id}/pairing-code`, { session: admin, body: {} });
       expect(code.body.code).toMatch(/^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
       const paired = await call('/api/v1/connectors/pair', { body: { code: code.body.code } });
@@ -129,9 +135,42 @@ test.skipIf(!databaseUrl || !redisUrl)(
       expect((await call(`/api/v1/portal/admin/branches/${south.branch_id}/pairing-code`, { session: owner, body: {} })).status).toBe(403);
       expect((await call('/api/v1/portal/owner/shop', { session: admin })).status).toBe(403);
 
-      expect((await call(`/api/v1/portal/admin/branches/${north.branch_id}/revoke-pos`, { session: admin, body: {} })).status).toBe(200);
+      const replacement = await call(`/api/v1/portal/admin/branches/${north.branch_id}/pairing-code`, { session: admin, body: {} });
+      expect(replacement.status).toBe(200);
+      const replaced = await call('/api/v1/connectors/pair', { body: { code: replacement.body.code } });
+      expect(replaced.status).toBe(200);
       expect((await call('/api/v1/connectors/catalog', { bearer: paired.body.connector_token })).status).toBe(401);
-      expect((await call(`/api/v1/portal/admin/branches/${north.branch_id}/revoke-pos`, { session: admin, body: {} })).body.code).toBe('pos_not_paired');
+      expect((await call('/api/v1/connectors/catalog', { bearer: replaced.body.connector_token })).status).toBe(200);
+
+      expect((await call(`/api/v1/portal/admin/branches/${north.branch_id}/revoke-pos`, { session: admin, body: { confirm_name: 'Central' } })).body.code).toBe('confirm_name_mismatch');
+      expect((await call(`/api/v1/portal/admin/branches/${north.branch_id}/revoke-pos`, { session: admin, body: { confirm_name: 'Hat Yai' } })).status).toBe(200);
+      expect((await call('/api/v1/connectors/catalog', { bearer: replaced.body.connector_token })).status).toBe(401);
+      expect((await call(`/api/v1/portal/admin/branches/${north.branch_id}/revoke-pos`, { session: admin, body: { confirm_name: 'Hat Yai' } })).body.code).toBe('pos_not_paired');
+
+      const managerInvite = await call('/api/v1/portal/admin/users', {
+        session: admin, body: { email: 'manager@kuknop.test', display_name: 'Manager', role: 'manager', tenant_id: north.tenant_id },
+      });
+      expect(managerInvite.status).toBe(200);
+      const managerToken = /#invite=([A-Za-z0-9_-]+)/.exec(managerInvite.body.invite_url)![1];
+      const manager = sessionOf(await call('/api/v1/portal/invite/accept', { body: { token: managerToken, password: 'manager password 1' } }));
+      const assignmentPath = `/api/v1/portal/admin/users/${managerInvite.body.user_id}/branches`;
+      const assign = (branchIds: string[], session = admin) => call(assignmentPath, { session, body: { branch_ids: branchIds } });
+      const managerBranches = async () => (await call('/api/v1/portal/owner/shop', { session: manager })).body.shop.branches.map((b: any) => b.id);
+      const report = (branch?: string) => call(`/api/v1/portal/owner/reports?from=2026-01-01&to=2026-01-01${branch ? `&branch=${branch}` : ''}`, { session: manager });
+      expect(await managerBranches()).toEqual([]);
+      expect((await assign([north.branch_id], manager)).status).toBe(403);
+      expect((await assign([north.branch_id, north.branch_id])).body.branch_ids).toEqual([north.branch_id]);
+      expect((await assign([second.body.branch_id, south.branch_id])).status).toBe(404);
+      expect(await managerBranches()).toEqual([north.branch_id]);
+      expect((await report()).body.branches.map((b: any) => b.id)).toEqual([north.branch_id]);
+      expect((await report(second.body.branch_id)).status).toBe(404);
+      expect((await report(south.branch_id)).status).toBe(404);
+      expect((await call(`/api/v1/portal/owner/branches/${north.branch_id}/target`, {
+        session: manager, body: { month: '2026-01', target: 100 },
+      })).status).toBe(403);
+      expect((await call('/api/v1/portal/cc/overview', { session: manager })).status).toBe(403);
+      expect((await assign([])).status).toBe(200);
+      expect((await report(north.branch_id)).status).toBe(404);
 
       const ownerId = invited.body.user_id;
       const setName = (username: string, session = admin) =>
@@ -156,7 +195,7 @@ test.skipIf(!databaseUrl || !redisUrl)(
       expect((await call(`/api/v1/portal/admin/users/${adminId}/disabled`, { session: admin, body: { disabled: true } })).body.code).toBe('cannot_disable_self');
 
       const actions = (await call('/api/v1/portal/admin/audit', { session: admin })).body.entries.map((e: any) => e.action);
-      expect(actions).toEqual(expect.arrayContaining(['shop_created', 'branch_created', 'pairing_code_issued', 'user_invited', 'pos_revoked', 'user_disabled']));
+      expect(actions).toEqual(expect.arrayContaining(['shop_created', 'branch_created', 'pairing_code_issued', 'user_invited', 'pos_revoked', 'user_disabled', 'manager_branches_set']));
 
       for (let attempt = 0; attempt < 8; attempt += 1)
         await call('/api/v1/portal/login', { body: { email: 'admin@example.test', password: 'guess guess' }, client: `198.51.100.${attempt}` });

@@ -63,13 +63,18 @@ function isValidLocalIPv4(alias: os.NetworkInterfaceInfo): boolean {
 
 const VIRTUAL_ADAPTER_NAME =
   /^(vethernet|wsl|docker|br-|veth|vmnet|vboxnet|vmware|virtualbox|hyper-v|tailscale|utun|tun|tap|zt|zerotier|ham|lo)/i;
-const PHYSICAL_ADAPTER_NAME = /^(en\d|eth|wlan|wlp|enp|eno|ens|wi-?fi|ethernet|wireless)/i;
+const WIRELESS_ADAPTER_NAME = /^(wlan|wlp|wi-?fi|wireless)/i;
+const WIRED_ADAPTER_NAME = /^(en\d|eth|enp|eno|ens|ethernet)/i;
 
-/** Scores an interface address for LAN pairing; higher is better, physical LAN adapters win over virtual or tunnel adapters. */
+/**
+ * Scores an interface address for LAN pairing; higher is better. Phones join over Wi-Fi, so the
+ * Wi-Fi adapter wins over a wired one, and both win over virtual or tunnel adapters.
+ */
 export function rankLocalIPv4(interfaceName: string, address: string): number {
   let score = 0;
   if (VIRTUAL_ADAPTER_NAME.test(interfaceName)) score -= 100;
-  else if (PHYSICAL_ADAPTER_NAME.test(interfaceName)) score += 50;
+  else if (WIRELESS_ADAPTER_NAME.test(interfaceName)) score += 80;
+  else if (WIRED_ADAPTER_NAME.test(interfaceName)) score += 50;
 
   const octets = address.split('.').map(Number);
   const [a, b] = octets;

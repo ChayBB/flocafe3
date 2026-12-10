@@ -27,6 +27,7 @@ import {
   Lock,
   KeyRound,
   Palette,
+  Megaphone,
   type LucideIcon,
 } from 'lucide-react';
 import { useTranslations, type AppConfig } from 'use-intl';
@@ -154,6 +155,13 @@ const ALL_NAV_ITEMS: NavItem[] = [
     businessTypes: null,
   },
   {
+    href: '/marketing',
+    labelKey: 'marketing',
+    icon: Megaphone,
+    permission: 'marketing.view',
+    businessTypes: null,
+  },
+  {
     href: '/staff',
     labelKey: 'staff',
     icon: UserCog,
@@ -175,6 +183,7 @@ export default function AppSidebar() {
   const { tablesRequired, kdsEnabled, whatsappEnabled, setKdsEnabled, setWhatsappEnabled } =
     usePosSettingsStore();
   const { isMobile, setOpenMobile } = useSidebar();
+  const [marketingEnabled, setMarketingEnabled] = useState(false);
   const t = useTranslations('nav');
   const tAuth = useTranslations('auth');
   const tPos = useTranslations('pos');
@@ -226,6 +235,7 @@ export default function AppSidebar() {
     if (item.href === '/settings?tab=kds' && !kdsEnabled) return false;
     // WhatsApp integration not enabled on this tenant → hide the nav entry.
     if (item.href === '/whatsapp' && !whatsappEnabled) return false;
+    if (item.href === '/marketing' && !marketingEnabled) return false;
     const permitted =
       item.href === '/staff'
         ? tenantCan(currentTenant, 'staff.view') || tenantCan(currentTenant, 'authorization.manage')
@@ -269,6 +279,12 @@ export default function AppSidebar() {
         .catch(() => {});
     } else {
       setWhatsappEnabled(false);
+    }
+    if (tenantCan(currentTenant, 'marketing.view')) {
+      api
+        .get('/marketing/flags')
+        .then((res) => setMarketingEnabled(!!res.data?.center))
+        .catch(() => setMarketingEnabled(false));
     }
   }, [currentTenant, setKdsEnabled, setWhatsappEnabled]);
 

@@ -11,9 +11,7 @@ export type SettingsTabValue =
   | 'whatsapp'
   | 'qr-menu'
   | 'counters'
-  | 'customers'
-  | 'loyalty'
-  | 'discounts'
+  | 'marketing'
   | 'mobile-access'
   | 'data'
   | 'orderflow'
@@ -1455,9 +1453,9 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsSearchEntry[] = [
 
   {
     id: 'customer-csv-import',
-    tab: 'customers',
+    tab: 'marketing',
     groupLabelKey: 'navGroupCustomers',
-    tabLabelKey: 'navGroupCustomers',
+    tabLabelKey: 'marketingMembersTitle',
     titleKey: 'customerCsvImport',
     hintKey: 'customerCsvHelp',
     keywords: ['customer import', 'import contacts', 'bulk contacts', 'google contacts', 'csv'],
@@ -1467,9 +1465,9 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsSearchEntry[] = [
   // ─── Customers: Loyalty ────────────────────────────────────────────────────
   {
     id: 'loyalty-program',
-    tab: 'loyalty',
+    tab: 'marketing',
     groupLabelKey: 'navGroupCustomers',
-    tabLabelKey: 'loyalty',
+    tabLabelKey: 'marketingMembersTitle',
     titleKey: 'loyaltyProgram',
     hintKey: 'loyaltyHint',
     extraKeys: [
@@ -1496,9 +1494,9 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsSearchEntry[] = [
   // ─── Customers: Discounts ──────────────────────────────────────────────────
   {
     id: 'discount-limits',
-    tab: 'discounts',
+    tab: 'marketing',
     groupLabelKey: 'navGroupCustomers',
-    tabLabelKey: 'discounts',
+    tabLabelKey: 'marketingMembersTitle',
     titleKey: 'discountLimits',
     hintKey: 'discountModeHint',
     extraKeys: [

@@ -90,6 +90,7 @@ import toast from 'react-hot-toast';
 import { formatPhoneLocal, normalizeOptionalPhone } from '@/lib/phone';
 import { useConfirm } from '@/hooks/use-confirm';
 import { CloudConnectorSettings } from '@/components/settings/CloudConnectorSettings';
+import { OrderAccessControl } from '@/components/settings/OrderAccessControl';
 import { MasterPinPrompt } from '@/components/settings/MasterPinPrompt';
 import AutoUpdateCheckToggle from '@/components/settings/AutoUpdateCheckToggle';
 import BetaChannelToggle from '@/components/settings/BetaChannelToggle';
@@ -437,6 +438,14 @@ function KdsDefaultViewCard({ canManage = true }: { canManage?: boolean } = {}) 
   );
 }
 
+/** Loyalty, discounts and customer import live on the one Marketing tab; old links land on their section. */
+const LEGACY_MARKETING_SECTIONS: Record<string, string> = {
+  loyalty: 'loyalty-program',
+  discounts: 'discount-limits',
+  customers: 'customer-csv-import',
+};
+const MARKETING_HYDRATED_TABS = ['loyalty', 'discounts'];
+
 export default function SettingsPage() {
   const router = useRouter();
   const { currentTenant, user, updateCurrentTenant } = useAuthStore();
@@ -516,12 +525,15 @@ export default function SettingsPage() {
 
   const searchParams = useSearchParams();
   const requestedTabParam = searchParams?.get('tab') || 'store';
+  const legacyMarketingSection = LEGACY_MARKETING_SECTIONS[requestedTabParam] ?? null;
   const requestedTab =
     requestedTabParam === 'general'
       ? 'store'
       : requestedTabParam === 'printers'
         ? 'receipts-printers'
-        : requestedTabParam;
+        : legacyMarketingSection
+          ? 'marketing'
+          : requestedTabParam;
   const requestedAction = searchParams?.get('action');
   // Deep-link query param state for active tab and database actions.
   const [activeTab, setActiveTab] = useState(requestedTab);
@@ -718,7 +730,9 @@ export default function SettingsPage() {
     // This is navigation state arriving from Next.js, not an async data effect.
     // oxlint-disable-next-line react-hooks/set-state-in-effect
     setActiveTab(requestedTab);
-  }, [requestedTab, router]);
+    if (legacyMarketingSection)
+      setPendingHighlightSection({ id: legacyMarketingSection, tab: 'marketing' });
+  }, [requestedTab, legacyMarketingSection, router]);
 
   const handleSettingsTabChange = (value: string) => {
     setActiveTab(value);
@@ -3508,19 +3522,25 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!currentTenant?.id) return;
-    const key = `${currentTenant.id}:${activeTab}`;
-    if (loadedSettingsTabs.current.has(key)) return;
+    const tenantId = currentTenant.id;
+    const tabs = (activeTab === 'marketing' ? MARKETING_HYDRATED_TABS : [activeTab]).filter(
+      (tab) => !loadedSettingsTabs.current.has(`${tenantId}:${tab}`),
+    );
+    if (tabs.length === 0) return;
     const tabLoadPromises = settingsTabLoadPromises.current;
     const tabLoadControllers = settingsTabLoadControllers.current;
     const controller = new AbortController();
-    void startSettingsTabLoad(activeTab, controller).catch(() => {});
+    for (const tab of tabs) void startSettingsTabLoad(tab, controller).catch(() => {});
     return () => {
       controller.abort();
-      if (tabLoadPromises.has(key)) {
-        tabLoadPromises.delete(key);
-      }
-      if (tabLoadControllers.get(key) === controller) {
-        tabLoadControllers.delete(key);
+      for (const tab of tabs) {
+        const key = `${tenantId}:${tab}`;
+        if (tabLoadPromises.has(key)) {
+          tabLoadPromises.delete(key);
+        }
+        if (tabLoadControllers.get(key) === controller) {
+          tabLoadControllers.delete(key);
+        }
       }
     };
     // The tab and tenant identity are the intentional hydration boundaries.
@@ -4912,26 +4932,6 @@ export default function SettingsPage() {
                 {t('navGroupCustomers')}
               </p>
             </div>
-            {canImportCustomers && (
-              <SettingsNavItem
-                label={t('navGroupCustomers')}
-                value="customers"
-                active={activeTab}
-                onClick={handleSettingsTabChange}
-              />
-            )}
-            <SettingsNavItem
-              label={t('loyalty')}
-              value="loyalty"
-              active={activeTab}
-              onClick={handleSettingsTabChange}
-            />
-            <SettingsNavItem
-              label={t('discounts')}
-              value="discounts"
-              active={activeTab}
-              onClick={handleSettingsTabChange}
-            />
             <SettingsNavItem
               label={t('marketingMembersTitle')}
               value="marketing"
@@ -6618,14 +6618,9 @@ export default function SettingsPage() {
             </SettingsTabShell>
           </TabsContent>
 
-          {canImportCustomers && (
-            <TabsContent value="customers">
-              <CustomersSettingsTab key={currentTenant?.id} />
-            </TabsContent>
-          )}
-
-          <TabsContent value="loyalty">
+          <TabsContent value="marketing">
             <SettingsTabShell>
+              <MarketingMembersCard />
               {/* Loyalty */}
               <div
                 data-setting-section="loyalty-program"
@@ -6718,17 +6713,6 @@ export default function SettingsPage() {
                   )}
                 </div>
               </div>
-            </SettingsTabShell>
-          </TabsContent>
-
-          <TabsContent value="marketing">
-            <SettingsTabShell>
-              <MarketingMembersCard />
-            </SettingsTabShell>
-          </TabsContent>
-
-          <TabsContent value="discounts">
-            <SettingsTabShell>
               {/* Discount Limits */}
               <div
                 data-setting-section="discount-limits"
@@ -6843,6 +6827,7 @@ export default function SettingsPage() {
                   )}
                 </div>
               </div>
+              {canImportCustomers && <CustomersSettingsTab key={currentTenant?.id} />}
             </SettingsTabShell>
           </TabsContent>
 
@@ -7684,6 +7669,7 @@ export default function SettingsPage() {
           <TabsContent value="orderflow">
             <SettingsTabShell title={t('tabOrderflow')}>
               <CloudConnectorSettings guestQrEnabled={guestQrOrderingEnabled} canManage={isAdmin} />
+              <OrderAccessControl canManage={isAdmin} />
               {/* OrderFlow — online orders */}
               <div
                 data-setting-section="orderflow-online-orders"

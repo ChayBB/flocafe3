@@ -1,6 +1,50 @@
 /** Cloud table-QR guests: the order history and bill read the POS bill the Cloud relays. */
 import assert from 'node:assert/strict';
-import { cloudGuestOrder, cloudSentItemLine } from '../frontend/src/lib/cloud-guest-order';
+import {
+  cloudGuestItemStatus,
+  cloudGuestOrder,
+  cloudSentItemLine,
+  guestOrderAccessMessage,
+  isGuestOrderAccessCode,
+  readGuestOrderAccess,
+} from '../frontend/src/lib/cloud-guest-order';
+
+assert.equal(cloudGuestItemStatus('created', 'preparing'), 'cloud_waiting_for_ack');
+assert.equal(cloudGuestItemStatus('sent_to_pos', 'ready'), 'cloud_waiting_for_ack');
+assert.equal(cloudGuestItemStatus('pos_accepted', 'pending'), 'cloud_pos_accepted');
+assert.equal(cloudGuestItemStatus('ready', null), 'cloud_pos_accepted');
+assert.equal(cloudGuestItemStatus('pos_accepted', 'preparing'), 'preparing');
+assert.equal(cloudGuestItemStatus('pos_accepted', 'served'), 'served');
+assert.equal(cloudGuestItemStatus('cancelled', 'preparing'), 'cancelled');
+// P0-05/06: an order the POS never took says so; it never reads as cooking.
+assert.equal(cloudGuestItemStatus('expired', null), 'cloud_expired');
+assert.equal(cloudGuestItemStatus('delivery_unknown', 'preparing'), 'cloud_delivery_unknown');
+assert.equal(cloudGuestItemStatus('rejected', null), 'cloud_rejected');
+// Mixed item statuses stay per item once the POS has the order.
+assert.deepEqual(
+  ['pending', 'preparing', 'served'].map((item) => cloudGuestItemStatus('preparing', item)),
+  ['cloud_pos_accepted', 'preparing', 'served'],
+);
+// Customer QR states come from the API code.
+assert.equal(readGuestOrderAccess({ state: 'OPEN', code: null })?.code, null);
+assert.equal(readGuestOrderAccess(undefined), null);
+for (const [access, key] of [
+  [{ state: 'OPEN', code: null }, null],
+  [{ state: 'CLOSED', code: 'STORE_CLOSED' }, 'orderAccessClosed'],
+  [{ state: 'CLOSED', code: 'BUSINESS_SESSION_CLOSED' }, 'orderAccessClosed'],
+  [{ state: 'CLOSED', code: 'OUTSIDE_BUSINESS_HOURS' }, 'orderAccessClosed'],
+  [{ state: 'CLOSING', code: 'OUTSIDE_BUSINESS_HOURS' }, 'orderAccessClosing'],
+  [{ state: 'PAUSED', code: 'STORE_PAUSED' }, 'orderAccessPaused'],
+  [{ state: 'UNKNOWN', code: 'POS_UNAVAILABLE' }, 'orderAccessPosOffline'],
+  [{ state: 'UNKNOWN', code: 'STORE_STATUS_UNKNOWN' }, 'orderAccessPosOffline'],
+  [{ state: 'OPEN', code: 'TABLE_NOT_OPEN' }, 'orderAccessTableNotOpen'],
+  [{ state: 'OPEN', code: 'TABLE_SESSION_EXPIRED' }, 'orderAccessSessionExpired'],
+  [{ state: 'OPEN', code: 'ORDERING_TOKEN_EXPIRED' }, 'orderAccessSessionExpired'],
+] as const) {
+  assert.equal(guestOrderAccessMessage(access), key, JSON.stringify(access));
+}
+assert.equal(isGuestOrderAccessCode('STORE_PAUSED'), true);
+assert.equal(isGuestOrderAccessCode('bill_awaiting_payment'), false);
 
 const posBill = {
   order_number: 'ORD-26',
@@ -58,7 +102,7 @@ assert.equal(
 const fallback = cloudGuestOrder({ bill: null }, sent);
 assert.deepEqual(
   fallback?.items.map((item) => `${item.product_name}:${item.status}:${item.total}`),
-  ['Rice:preparing:50', 'Soup:cancelled:30', 'Water:pending:0'],
+  ['Rice:preparing:50', 'Soup:cancelled:30', 'Water:cloud_waiting_for_ack:0'],
   'before the POS shares a bill, the guest sees its own Cloud orders, oldest first',
 );
 assert.equal(fallback?.bill.total, 50, 'and a total without cancelled dishes');

@@ -11,10 +11,14 @@ export async function moduleEnabled(q: Sql | TransactionSql, tenantId: string, b
 }
 
 /** Branch ids of a shop that have the module on. */
-export async function branchesWithModule(sql: Sql, tenantId: string, module: Module) {
+export async function branchesWithModule(sql: Sql, tenantId: string, module: Module, managerId: string | null = null) {
   const rows = await sql<{ id: string }[]>`
     SELECT b.id FROM branches b
-    WHERE b.tenant_id = ${tenantId} AND NOT EXISTS (
+    WHERE b.tenant_id = ${tenantId}
+      AND (${managerId}::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM portal_user_branches a
+        WHERE a.user_id = ${managerId} AND a.tenant_id = b.tenant_id AND a.branch_id = b.id))
+      AND NOT EXISTS (
       SELECT 1 FROM branch_modules m WHERE m.tenant_id = b.tenant_id AND m.branch_id = b.id AND m.module = ${module} AND NOT m.enabled)`;
   return rows.map((row) => row.id);
 }

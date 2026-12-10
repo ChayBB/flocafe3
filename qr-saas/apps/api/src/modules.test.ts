@@ -79,6 +79,14 @@ test.skipIf(!databaseUrl || !redisUrl)(
       };
       const northPos = await pair(north.branch_id);
       const centralPos = await pair(central.branch_id);
+      // Public QR orders need a live POS heartbeat.
+      for (const pos of [northPos, centralPos]) expect((await fetch(`${base}/api/v1/connectors/heartbeat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pos}` },
+        body: JSON.stringify({ v: 1, sent_at: new Date().toISOString(), app_version: 'test', device: { os: 'test' },
+          health: { cpu_percent: null, ram_used_percent: null, ram_total_mb: null, disk_used_percent: null, disk_free_mb: null },
+          business_open: true, services: {} }),
+      })).status).toBe(200);
       const inviteReply = await call('/api/v1/portal/admin/users', { session: admin, body: { email: 'owner@kuknop.test', display_name: 'Owner', role: 'owner', tenant_id: north.tenant_id } });
       const owner = await accept(/#invite=([A-Za-z0-9_-]+)/.exec(inviteReply.body.invite_url)![1], 'owner password 1');
       const [tea] = await sql`INSERT INTO menu_items (tenant_id, branch_id, external_id, name, price_satang, pos_product_id)

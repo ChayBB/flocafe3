@@ -93,7 +93,7 @@ export function itemChangeOptions(item: OrderedItem): {
   return {
     takeaway:
       ['pending', 'preparing', 'ready'].includes(item.status) && item.service_change !== 'takeaway',
-    cancel: item.status === 'pending',
+    cancel: item.status === 'pending' || item.status === 'preparing',
     confirmServed: canConfirmServed(item),
   };
 }

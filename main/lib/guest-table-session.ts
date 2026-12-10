@@ -183,6 +183,38 @@ export function findGuestDevice(
   return device ? { device, session } : null;
 }
 
+/**
+ * Why a phone without a live device token may not order: the table was never opened, its session
+ * ran past the daily reset, staff ended it (the token then belongs to a closed session), or the
+ * token was never issued here.
+ */
+export function guestTableAccess(
+  db: Database.Database,
+  tableId: string,
+  token: unknown,
+): 'open' | 'not_open' | 'session_expired' | 'token_expired' | 'invalid_session' {
+  if (findGuestDevice(db, tableId, token)) return 'open';
+  const tokenSession =
+    typeof token === 'string' && token.length >= 20 && token.length <= 64
+      ? (db
+          .prepare(
+            `SELECT s.closed_at FROM guest_session_devices d
+             JOIN guest_table_sessions s ON s.id = d.session_id
+             WHERE d.token_hash = ? AND s.table_id = ?`,
+          )
+          .get(hashToken(token), tableId) as { closed_at: string | null } | undefined)
+      : undefined;
+  if (tokenSession) return tokenSession.closed_at === null ? 'session_expired' : 'token_expired';
+  if (currentGuestTableSession(db, tableId)) return 'invalid_session';
+  const last = db
+    .prepare(
+      `SELECT closed_at FROM guest_table_sessions WHERE table_id = ?
+       ORDER BY created_at DESC LIMIT 1`,
+    )
+    .get(tableId) as { closed_at: string | null } | undefined;
+  return last && last.closed_at === null ? 'session_expired' : 'not_open';
+}
+
 const UNLOCK_KEY_PREFIX = 'unlock-';
 
 /**

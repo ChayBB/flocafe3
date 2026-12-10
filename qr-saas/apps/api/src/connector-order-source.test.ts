@@ -14,7 +14,8 @@ test.skipIf(!testUrl)('Cloud order reads enforce tenant, branch and pending deli
   try {
     await db.begin(async (tx) => {
       await tx`CREATE TEMP TABLE orders (id uuid, tenant_id uuid, branch_id uuid, table_session_id uuid,
-        status text, created_at timestamptz DEFAULT now(), total_satang int, note text) ON COMMIT DROP`;
+        status text, created_at timestamptz DEFAULT now(), total_satang int, note text,
+        pos_fetched_at timestamptz) ON COMMIT DROP`;
       await tx`CREATE TEMP TABLE outbox_events (id uuid, tenant_id uuid, branch_id uuid, kind text,
         payload jsonb, created_at timestamptz DEFAULT now()) ON COMMIT DROP`;
       await tx`CREATE TEMP TABLE connector_deliveries (event_id uuid, tenant_id uuid, branch_id uuid,
@@ -25,7 +26,7 @@ test.skipIf(!testUrl)('Cloud order reads enforce tenant, branch and pending deli
       await tx`CREATE TEMP TABLE menu_items (id uuid, tenant_id uuid, branch_id uuid, external_id text,
         pos_product_id text, pos_variant_id text) ON COMMIT DROP`;
       await tx`CREATE TEMP TABLE order_items (id uuid, order_id uuid, menu_item_id uuid, name_snapshot text,
-        quantity int, unit_price_satang int, note text, addons_snapshot jsonb NOT NULL DEFAULT '[]') ON COMMIT DROP`;
+        quantity int, unit_price_satang int, note text, addons_snapshot jsonb NOT NULL DEFAULT '[]', recommendation_id text) ON COMMIT DROP`;
 
       const scope = { tenantId: randomUUID(), branchId: randomUUID() };
       const otherBranch = { ...scope, branchId: randomUUID() };
@@ -38,7 +39,7 @@ test.skipIf(!testUrl)('Cloud order reads enforce tenant, branch and pending deli
       const addons = [{ id: 'oat', name: 'Oat milk', quantity: 1, price_satang: 500 }];
       await tx`INSERT INTO orders (id, tenant_id, branch_id, table_session_id, status, total_satang)
         VALUES (${order}, ${tenantId}, ${branchId}, ${session}, 'created', 8800)`;
-      await tx`INSERT INTO order_items VALUES (${randomUUID()}, ${order}, ${menu}, 'Coffee', 2, 3900, 'Iced', ${tx.json(addons)})`;
+      await tx`INSERT INTO order_items(id, order_id, menu_item_id, name_snapshot, quantity, unit_price_satang, note, addons_snapshot) VALUES (${randomUUID()}, ${order}, ${menu}, 'Coffee', 2, 3900, 'Iced', ${tx.json(addons)})`;
 
       async function seed(id: string, eventScope = scope, status = 'pending', deliveryScope = eventScope) {
         await tx`INSERT INTO outbox_events (id, tenant_id, branch_id, kind, payload)
@@ -72,6 +73,8 @@ test.skipIf(!testUrl)('Cloud order reads enforce tenant, branch and pending deli
         order_id: order, table_name: 'Table 08', total_satang: 8800,
         items: [{ external_id: 'pos-coffee-id', name: 'Coffee', quantity: 2, unit_price_satang: 3900, note: 'Iced', addons }],
       });
+      const [fetched] = await tx`SELECT pos_fetched_at FROM orders WHERE id = ${order}`;
+      expect(fetched.pos_fetched_at).toBeInstanceOf(Date);
       expect(await readConnectorOrder(tx, otherTenant, event)).toBeNull();
       expect(await readConnectorOrder(tx, otherBranch, event)).toBeNull();
       expect(await readConnectorOrder(tx, scope, wrongDelivery)).toBeNull();

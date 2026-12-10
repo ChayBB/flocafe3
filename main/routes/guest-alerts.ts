@@ -113,6 +113,7 @@ router.post(
         items: payload.items,
         note: payload.note,
         key: alert.idempotency_key ?? '',
+        access: { table: 'open', scope: 'staff' },
       });
       if (outcome.kind !== 'placed') {
         db.prepare(

@@ -11,6 +11,8 @@ import { getJWTSecret } from '../security/jwt-secret';
 import { getServerPort } from '../server-state';
 import { getHttpRequestSignal, trackHttpRequestWork } from '../shutdown';
 import { GUEST_USER_ID, tableAwaitingBillPayment } from './guest-order';
+import { checkGuestOrderAccess } from '../services/guest-order-access';
+import { orderAccessHttpStatus, type TableAccess } from '../../shared/order-access-rules';
 
 /** Calls the main API on behalf of the Guest account that table-QR visitors order as. */
 export async function callMainApiAsGuest(
@@ -96,6 +98,8 @@ export interface GuestOrderInput {
   key: string;
   source?: 'cloud';
   signal?: AbortSignal;
+  /** Checked again inside the table's queue, after a replay answers, so no new order skips it. */
+  access: { table: TableAccess; placedAt?: Date; scope?: 'guest' | 'staff' };
 }
 
 export type GuestOrderOutcome =
@@ -110,6 +114,21 @@ export type GuestOrderOutcome =
   | { kind: 'held'; status: number; body: Record<string, unknown> }
   | { kind: 'failed'; status: number; error: string; code?: string };
 
+const cloudOrderKey = (orderId: string) => `cloud-qr-${orderId}`;
+
+function readGuestOrderResult(db: ReturnType<typeof getDatabase>, key: string) {
+  const stored = db
+    .prepare('SELECT response_json FROM order_idempotency WHERE user_id = ? AND idempotency_key = ?')
+    .get(GUEST_USER_ID, key) as { response_json: string } | undefined;
+  return stored ? { data: JSON.parse(stored.response_json) } : undefined;
+}
+
+export function readCommittedCloudOrder(orderId: string): string | null {
+  const result = readGuestOrderResult(getDatabase(), cloudOrderKey(orderId));
+  const orderNumber = result?.data?.order?.order_number;
+  return typeof orderNumber === 'string' && orderNumber ? orderNumber : null;
+}
+
 /**
  * Places a table-QR order as the Guest account: a retry answers from the stored result, then
  * `gate` may hold the order back (a cooldown, a quota) before it reaches the bill and the kitchen.
@@ -120,26 +139,22 @@ export async function placeGuestOrder(
   gate?: () => { status: number; body: Record<string, unknown> } | null,
 ): Promise<GuestOrderOutcome> {
   const db = getDatabase();
-  const headers = {
-    'Idempotency-Key':
-      input.source === 'cloud' ? `cloud-qr-${input.key}` : `guest-${input.tableId}-${input.key}`,
-  };
+  const key = input.source === 'cloud' ? cloudOrderKey(input.key) : `guest-${input.tableId}-${input.key}`;
+  const headers = { 'Idempotency-Key': key };
   ensureGuestUser();
   const step = await oneGuestOrderAtATime(input.tableId, async () => {
     // A retry whose first try went through answers from the stored result: the bill it opened
     // would now send the retry down the add-items route, where the same key reads as a new request.
-    const stored = db
-      .prepare(
-        'SELECT response_json FROM order_idempotency WHERE user_id = ? AND idempotency_key = ?',
-      )
-      .get(GUEST_USER_ID, headers['Idempotency-Key']) as { response_json: string } | undefined;
+    const stored = readGuestOrderResult(db, key);
     if (stored) {
       return {
-        result: { status: 201, data: JSON.parse(stored.response_json) },
+        result: { status: 201, data: stored.data },
         existingItemIds: new Set<number>(),
         replayed: true,
       };
     }
+    const access = checkGuestOrderAccess(input.access);
+    if (!access.ok) return { refused: access.code };
     if (tableAwaitingBillPayment(db, input.tableId)) {
       return {
         held: {
@@ -187,6 +202,14 @@ export async function placeGuestOrder(
     const result = await (req ? trackHttpRequestWork(req, placement) : placement);
     return { result, existingItemIds, replayed: false };
   });
+  if (step.refused) {
+    return {
+      kind: 'failed',
+      status: orderAccessHttpStatus(step.refused),
+      error: 'The store is not taking this order',
+      code: step.refused,
+    };
+  }
   if (step.held) return { kind: 'held', status: step.held.status, body: step.held.body };
   const { result, existingItemIds, replayed } = step;
   if (result.status >= 400 || !result.data?.order) {

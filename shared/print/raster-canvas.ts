@@ -51,7 +51,11 @@ export function paintRasterRequest(
     const scaleX = styles.includes('double-width') ? 2 : 1;
     const scaleY = styles.includes('double-height') ? 2 : 1;
     const textScale = typeof request.textScale === 'number' ? request.textScale : 1;
-    const logicalLineHeight = Math.round(32 * textScale);
+    const spacingDots = typeof request.lineSpacingDots === 'number' ? request.lineSpacingDots : 0;
+    const logicalLineHeight = Math.round(32 * textScale) + Math.round(spacingDots / scaleY);
+    const framed = styles.includes('boxed') || styles.includes('inverse');
+    const inset = framed ? Math.round(8 * textScale) : 0;
+    const contentWidth = Math.max(1, request.widthDots - 2 * inset);
     const lineHeight = logicalLineHeight * scaleY;
     const fontSize = Math.round((styles.includes('font-b') ? 17 : 24) * textScale);
     const topPad = Math.round(3 * textScale);
@@ -119,6 +123,99 @@ export function paintRasterRequest(
       wrapped.push(current);
       return wrapped;
     };
+    const wordSegmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
+    const wrapWords = (value: string, width: number): string[] => {
+      const wrapped: string[] = [];
+      let current = '';
+      for (const { segment } of wordSegmenter.segment(value)) {
+        const candidate = current + segment;
+        if (measure(candidate) <= width) {
+          current = candidate;
+          continue;
+        }
+        if (current.trim()) wrapped.push(current.trimEnd());
+        current = '';
+        const word = segment.trimStart();
+        if (!word) continue;
+        const pieces = measure(word) <= width ? [word] : wrap(word, width);
+        wrapped.push(...pieces.slice(0, -1));
+        current = pieces[pieces.length - 1];
+      }
+      wrapped.push(current);
+      return wrapped;
+    };
+    const wrapText = request.wrap === 'word' ? wrapWords : wrap;
+    const toResult = (): RasterRenderResult => {
+      const image = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      const pixels = new Uint8Array(canvas.width * canvas.height);
+      for (let i = 0; i < pixels.length; i++) pixels[i] = image[i * 4] < 128 ? 1 : 0;
+      const bands = [];
+      for (let offset = 0; offset < canvas.height; offset += request.maxBandHeight) {
+        const height = Math.min(request.maxBandHeight, canvas.height - offset);
+        bands.push({
+          widthDots: canvas.width,
+          heightDots: height,
+          pixels: pixels.slice(offset * canvas.width, (offset + height) * canvas.width),
+        });
+      }
+      return {
+        version: 1,
+        requestId: request.requestId,
+        ok: true,
+        unit: { unitId: request.requestId, financial: request.financial, complete: true, bands },
+      };
+    };
+    if (request.layout && request.layout.kind === 'kot-item') {
+      const [quantityColumn, nameColumn] = request.layout.columns;
+      const columnFont = (column: (typeof request.layout.columns)[number]) => {
+        const scale = typeof column.textScale === 'number' ? column.textScale : textScale;
+        const bold = typeof column.bold === 'boolean' ? column.bold : styles.includes('bold');
+        return {
+          scale,
+          font: (bold ? '700' : '400') + ' ' + Math.round(24 * scale) + 'px ' + fontSpec,
+          lineHeight: Math.round(32 * scale) + Math.round(spacingDots / scaleY),
+          topPad: Math.round(3 * scale),
+        };
+      };
+      const quantity = columnFont(quantityColumn);
+      const name = columnFont(nameColumn);
+      context.font = quantity.font;
+      const quantityWidth = Math.ceil(measure(quantityColumn.text));
+      const gap = Math.round(12 * quantity.scale);
+      context.font = name.font;
+      const nameLines = wrapText(
+        nameColumn.text,
+        Math.max(1, request.widthDots - quantityWidth - gap),
+      );
+      if (nameLines.length > request.maxLines)
+        return makeFailure('Raster unit exceeds renderer line limit');
+      const firstLine = Math.max(quantity.lineHeight, name.lineHeight);
+      canvas.width = request.widthDots;
+      canvas.height = (firstLine + (nameLines.length - 1) * name.lineHeight) * scaleY;
+      context.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, request.widthDots / scaleX, canvas.height / scaleY);
+      context.fillStyle = '#000';
+      context.textBaseline = 'top';
+      context.direction = request.direction;
+      const quantityRight = quantityColumn.align === 'right';
+      context.font = quantity.font;
+      context.textAlign = quantityRight ? 'right' : 'left';
+      context.fillText(
+        quantityColumn.text,
+        (quantityRight ? request.widthDots : 0) / scaleX,
+        firstLine - quantity.lineHeight + quantity.topPad,
+      );
+      context.font = name.font;
+      context.textAlign = 'left';
+      const nameX = quantityRight ? 0 : quantityWidth + gap;
+      nameLines.forEach((line, index) => {
+        const top =
+          index === 0 ? firstLine - name.lineHeight : firstLine + (index - 1) * name.lineHeight;
+        context.fillText(line, nameX / scaleX, top + name.topPad);
+      });
+      return toResult();
+    }
     type Cell = { text: string; align: 'left' | 'right' | 'center'; width: number };
     const gapDots = Math.max(1, Math.round(request.widthDots / 48));
     const layout = request.layout;
@@ -252,12 +349,13 @@ export function paintRasterRequest(
         })()
       : request.text
           .split(/\r?\n/)
-          .flatMap((source) => wrap(source, request.widthDots))
+          .flatMap((source) => wrapText(source, contentWidth))
           .map((text) => [
             {
               text,
-              align: request.align === 'center' ? 'center' : 'left',
-              width: request.widthDots,
+              align:
+                request.align === 'center' || request.align === 'right' ? request.align : 'left',
+              width: contentWidth,
             },
           ]);
     if (renderLines.length > request.maxLines) {
@@ -268,9 +366,8 @@ export function paintRasterRequest(
       );
     }
     const width = request.widthDots;
-    const pixels = new Uint8Array(width * Math.max(1, renderLines.length * lineHeight));
     canvas.width = width;
-    canvas.height = Math.max(1, renderLines.length * lineHeight);
+    canvas.height = Math.max(1, renderLines.length * lineHeight + (framed ? 2 * inset : 0));
     // Resizing a canvas resets its drawing state, so restore the measured
     // font and bidi direction before painting the final pixels.
     context.font = weight + ' ' + fontSize + 'px ' + fontSpec;
@@ -281,8 +378,19 @@ export function paintRasterRequest(
     context.fillStyle = '#fff';
     context.fillRect(0, 0, width, canvas.height);
     context.fillStyle = '#000';
+    if (styles.includes('inverse')) {
+      context.fillRect(0, 0, width / scaleX, canvas.height / scaleY);
+      context.fillStyle = '#fff';
+    } else if (styles.includes('boxed')) {
+      const edge = Math.max(2, Math.round(2 * textScale));
+      context.fillRect(0, 0, width / scaleX, edge / scaleY);
+      context.fillRect(0, (canvas.height - edge) / scaleY, width / scaleX, edge / scaleY);
+      context.fillRect(0, 0, edge / scaleX, canvas.height / scaleY);
+      context.fillRect((width - edge) / scaleX, 0, edge / scaleX, canvas.height / scaleY);
+    }
+    const insetY = framed ? inset / scaleY : 0;
     renderLines.forEach((line, lineIndex) => {
-      let x = 0;
+      let x = inset;
       line.forEach((cell, cellIndex) => {
         context.textAlign = cell.align;
         const cellX =
@@ -291,25 +399,16 @@ export function paintRasterRequest(
             : cell.align === 'center'
               ? x + cell.width / 2
               : x;
-        context.fillText(cell.text, cellX / scaleX, lineIndex * logicalLineHeight + topPad);
+        context.fillText(
+          cell.text,
+          cellX / scaleX,
+          insetY + lineIndex * logicalLineHeight + topPad,
+        );
         x += cell.width;
         if (cellIndex < line.length - 1) x += gapDots;
       });
     });
-    const image = context.getImageData(0, 0, width, canvas.height).data;
-    for (let i = 0; i < pixels.length; i++) pixels[i] = image[i * 4] < 128 ? 1 : 0;
-    const bands = [];
-    for (let offset = 0; offset < canvas.height; offset += request.maxBandHeight) {
-      const height = Math.min(request.maxBandHeight, canvas.height - offset);
-      const bandPixels = pixels.slice(offset * width, (offset + height) * width);
-      bands.push({ widthDots: width, heightDots: height, pixels: bandPixels });
-    }
-    return {
-      version: 1,
-      requestId: request.requestId,
-      ok: true,
-      unit: { unitId: request.requestId, financial: request.financial, complete: true, bands },
-    };
+    return toResult();
   } catch (error) {
     return makeFailure(error instanceof Error ? error.message : String(error));
   }

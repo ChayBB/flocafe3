@@ -121,6 +121,7 @@ async function requestConnectorJson(
   endpoint: string,
   json?: string,
   anonymous = false,
+  kitchenRevision?: number,
 ): Promise<unknown> {
   const { config, token, caPem, signal } = options;
   if (!config.cloudUrl) throw new QrCloudClientError('not_configured');
@@ -156,6 +157,7 @@ async function requestConnectorJson(
           ...(anonymous ? {} : { Authorization: `Bearer ${token}` }),
           Accept: 'application/json',
           'User-Agent': 'FloCafe-CloudConnector/1',
+          ...(kitchenRevision === undefined ? {} : { 'X-Flo-Kitchen-Revision': String(kitchenRevision) }),
           ...(json === undefined
             ? {}
             : {
@@ -303,11 +305,20 @@ export function acknowledgeConnectorOrder(
   return requestConnectorJson(options, '/api/v1/connectors/ack-receipt', JSON.stringify(receipt));
 }
 
+/** Tells the Cloud the POS refused an order at ingestion, so the guest sees why it never arrived. */
+export function rejectConnectorOrder(
+  options: FetchEventsOptions,
+  rejection: { event_id: string; cloud_order_id: string; reason: string },
+): Promise<unknown> {
+  return requestConnectorJson(options, '/api/v1/connectors/order-reject', JSON.stringify(rejection));
+}
+
 export function reportConnectorKitchenStatus(
   options: FetchEventsOptions,
   report: { order_id: string; statuses: string[] },
+  revision: number,
 ): Promise<unknown> {
-  return requestConnectorJson(options, '/api/v1/connectors/order-status', JSON.stringify(report));
+  return requestConnectorJson(options, '/api/v1/connectors/order-status', JSON.stringify(report), false, revision);
 }
 
 export function connectorGuestSettings(
@@ -360,6 +371,28 @@ export function publishOwnerReports(
   reports: unknown[],
 ): Promise<unknown> {
   return requestConnectorJson(options, '/api/v1/connectors/reports', JSON.stringify({ reports }));
+}
+
+export function publishBusinessLive(
+  options: FetchEventsOptions,
+  snapshot: unknown,
+): Promise<unknown> {
+  return requestConnectorJson(
+    options,
+    '/api/v1/connectors/business-live',
+    JSON.stringify(snapshot),
+  );
+}
+
+export function postConnectorHeartbeat(
+  options: FetchEventsOptions,
+  heartbeat: unknown,
+): Promise<unknown> {
+  return requestConnectorJson(options, '/api/v1/connectors/heartbeat', JSON.stringify(heartbeat));
+}
+
+export function postConnectorEvents(options: FetchEventsOptions, batch: unknown): Promise<unknown> {
+  return requestConnectorJson(options, '/api/v1/connectors/events', JSON.stringify(batch));
 }
 
 export function readConnectorCapabilities(options: FetchEventsOptions): Promise<unknown> {

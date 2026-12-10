@@ -98,6 +98,14 @@ test.skipIf(!databaseUrl || !redisUrl)(
       expect((await manage({ action: 'close' })).status).toBe(200);
       expect((await sync(true, false, false)).status).toBe(401);
       expect((await sync(true, false)).status).toBe(200);
+      // Public QR orders need a live POS heartbeat.
+      expect((await fetch(`${base}/api/v1/connectors/heartbeat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${connector}` },
+        body: JSON.stringify({ v: 1, sent_at: new Date().toISOString(), app_version: 'test', device: { os: 'test' },
+          health: { cpu_percent: null, ram_used_percent: null, ram_total_mb: null, disk_used_percent: null, disk_free_mb: null },
+          business_open: true, services: {} }),
+      })).status).toBe(200);
       const joined = await fetch(`${base}/api/v1/table-qr/session`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

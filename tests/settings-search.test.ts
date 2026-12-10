@@ -65,8 +65,7 @@ const enTranslators = createTranslatorsForLocale(enBundle);
     'whatsapp',
     'qr-menu',
     'counters',
-    'loyalty',
-    'discounts',
+    'marketing',
     'mobile-access',
     'data',
     'orderflow',
@@ -196,7 +195,7 @@ const enTranslators = createTranslatorsForLocale(enBundle);
     canImportCustomers: false,
   };
 
-  assert.equal(searchSettingsCatalog('google contacts', enTranslators)[0]?.tab, 'customers');
+  assert.equal(searchSettingsCatalog('google contacts', enTranslators)[0]?.tab, 'marketing');
   assert.deepEqual(
     searchSettingsCatalog('google contacts', enTranslators, restrictedPermissions),
     [],

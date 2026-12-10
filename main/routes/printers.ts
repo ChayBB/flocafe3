@@ -1,3 +1,4 @@
+import type { KotTicketKind } from '../../shared/print/document';
 import { translateOrderMenuItems } from '../services/menu-translations';
 import { formatPhoneLocal } from '../lib/phone';
 import {
@@ -40,6 +41,9 @@ import {
   renderTestPage,
   printReceiptDetailed,
   printKOTDetailed,
+  announceKotOnPrinter,
+  testPrinterBuzzer,
+  stopPrinterBuzzer,
   printDeliverySlipDetailed,
   printPaymentRequestSlip,
   buildPaymentRequestSlipHtml,
@@ -71,6 +75,7 @@ import { detectPrintLanguageDirection } from '../printers/document-classic';
 import type { DeliverySlipPaymentBill } from '../../shared/print';
 import { PRINTER_TEXT_SIZES, normalizePrinterTextSize } from '../../shared/print/text-size';
 import { isKitchenItem, isTerminalItemStatus } from '../../shared/order-item-status';
+import { buzzerPatternDurationMs, findBuzzerPattern } from '../../shared/buzzer-patterns';
 import {
   BILL_LANGUAGE_POLICY_KEY,
   KOT_LANGUAGE_POLICY_KEY,
@@ -118,6 +123,7 @@ import {
   listUnprintedKots,
   recordUnprintedKot,
 } from '../services/unprinted-kots';
+import { recordPrintedKot } from '../services/printed-kots';
 import { clockNow } from '../lib/clock';
 
 const router = Router();
@@ -181,6 +187,13 @@ function validatePrinterFields(body: any, existing?: any): string | null {
     !(PRINTER_BEEP_COUNTS as readonly unknown[]).includes(body.beep_count)
   ) {
     return 'beep_count must be 1 or 2';
+  }
+  if (
+    body.beep_pattern !== undefined &&
+    body.beep_pattern !== null &&
+    !findBuzzerPattern(body.beep_pattern)
+  ) {
+    return 'beep_pattern must be null or a known buzzer pattern id';
   }
   if (body.paper_width !== undefined && !PRINTER_COLUMN_WIDTHS.includes(body.paper_width)) {
     return 'paper_width must be cols-32, cols-36, cols-40, cols-42, cols-44, or cols-48';
@@ -286,6 +299,7 @@ export function printerShape(printer: any) {
     cash_drawer_pulse_enabled: printer.cash_drawer_pulse_enabled,
     beep_before_print: printer.beep_before_print ?? 'off',
     beep_count: printer.beep_count === 2 ? 2 : 1,
+    beep_pattern: findBuzzerPattern(printer.beep_pattern)?.id ?? null,
     paper_width: printer.paper_width,
     text_size: textSize,
     kot_print_layout: printerKotLayout(printer),
@@ -312,6 +326,7 @@ interface DefaultPrinter {
   kot_print_layout?: string | null;
   beep_before_print?: string | null;
   beep_count?: number | null;
+  beep_pattern?: string | null;
 }
 
 function printerReadinessShape(printer: DefaultPrinter) {
@@ -524,8 +539,8 @@ router.post('/', requirePermission('printers.manage'), (req: Request, res: Respo
       const shouldBeDefault = Boolean(is_default) || isFirstPrinter;
       if (shouldBeDefault) db.prepare('UPDATE printers SET is_default = 0').run();
       db.prepare(`
-        INSERT INTO printers (id, name, device_name, connection_type, ip_address, port, paper_width, text_size, kot_print_layout, prints_kot, prints_bill, profile_id, is_default, cash_drawer_pulse_enabled, beep_before_print, beep_count, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO printers (id, name, device_name, connection_type, ip_address, port, paper_width, text_size, kot_print_layout, prints_kot, prints_bill, profile_id, is_default, cash_drawer_pulse_enabled, beep_before_print, beep_count, beep_pattern, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         name,
@@ -543,6 +558,7 @@ router.post('/', requirePermission('printers.manage'), (req: Request, res: Respo
         cash_drawer_pulse_enabled === true ? 1 : 0,
         req.body.beep_before_print ?? 'off',
         req.body.beep_count ?? 1,
+        req.body.beep_pattern ?? null,
         now(),
         now(),
       );
@@ -606,7 +622,7 @@ router.put('/:id', requirePermission('printers.manage'), (req: Request, res: Res
       db.prepare(`
         UPDATE printers SET
           name = ?, device_name = ?, connection_type = ?, ip_address = ?, port = ?,
-          paper_width = ?, text_size = ?, kot_print_layout = ?, prints_kot = ?, prints_bill = ?, profile_id = ?, is_default = ?, cash_drawer_pulse_enabled = ?, beep_before_print = ?, beep_count = ?, updated_at = ?
+          paper_width = ?, text_size = ?, kot_print_layout = ?, prints_kot = ?, prints_bill = ?, profile_id = ?, is_default = ?, cash_drawer_pulse_enabled = ?, beep_before_print = ?, beep_count = ?, beep_pattern = ?, updated_at = ?
         WHERE id = ?
       `).run(
         name !== undefined ? name : existing.name,
@@ -632,6 +648,9 @@ router.put('/:id', requirePermission('printers.manage'), (req: Request, res: Res
           : existing.cash_drawer_pulse_enabled,
         req.body.beep_before_print ?? existing.beep_before_print ?? 'off',
         req.body.beep_count ?? existing.beep_count ?? 1,
+        req.body.beep_pattern !== undefined
+          ? req.body.beep_pattern
+          : (existing.beep_pattern ?? null),
         now(),
         req.params.id,
       );
@@ -809,6 +828,59 @@ router.post(
       res.status(500).json({ error: 'Internal server error' });
     }
   }),
+);
+
+// POST /api/printers/:id/test-buzzer — sound the buzzer without paper; unsaved form values may override
+router.post(
+  '/:id/test-buzzer',
+  requirePermission('printers.manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const printer = getDatabase()
+      .prepare('SELECT * FROM printers WHERE id = ?')
+      .get(req.params.id) as any;
+    if (!printer) return res.status(404).json({ error: 'Printer not found' });
+    const body = req.body ?? {};
+    if (
+      body.beep_before_print !== undefined &&
+      !(PRINTER_BEEP_MODES as readonly unknown[]).includes(body.beep_before_print)
+    )
+      return res.status(400).json({ error: 'Unknown beep_before_print' });
+    if (body.beep_count !== undefined && ![1, 2].includes(body.beep_count))
+      return res.status(400).json({ error: 'Unknown beep_count' });
+    const patternId = body.beep_pattern ?? null;
+    if (patternId !== null && !findBuzzerPattern(patternId))
+      return res.status(400).json({ error: 'Unknown beep_pattern' });
+    const target = {
+      ...printer,
+      beep_before_print: body.beep_before_print ?? printer.beep_before_print,
+      beep_count: body.beep_count ?? printer.beep_count,
+      beep_pattern: patternId,
+    };
+    const result = await testPrinterBuzzer(target, patternId);
+    const durationMs = patternId ? buzzerPatternDurationMs(findBuzzerPattern(patternId)!) : 0;
+    if (!result.ok)
+      return res
+        .status(result.support === 'none' ? 409 : 502)
+        .json({ error: result.detail, support: result.support });
+    res.json({
+      success: true,
+      support: result.support,
+      duration_ms: result.support === 'pattern' ? durationMs : 0,
+    });
+  }),
+);
+
+// POST /api/printers/:id/test-buzzer/stop — stop a rhythm that is still playing
+router.post(
+  '/:id/test-buzzer/stop',
+  requirePermission('printers.manage'),
+  (req: Request, res: Response) => {
+    const printer = getDatabase()
+      .prepare('SELECT * FROM printers WHERE id = ?')
+      .get(req.params.id) as any;
+    if (!printer) return res.status(404).json({ error: 'Printer not found' });
+    res.json({ success: true, stopped: stopPrinterBuzzer(printer) });
+  },
 );
 
 // POST /api/printers/kick-drawer — send a cash drawer pulse to the default/active printer
@@ -1861,8 +1933,10 @@ export async function printOrderKot(
         printer: ticketPrinter,
       };
       const ids = ticketItems.map((item) => Number(item?.id)).filter(Number.isFinite);
-      if (result.ok) outcome.printedIds.push(...ids);
-      else {
+      if (result.ok) {
+        outcome.printedIds.push(...ids);
+        recordPrintedKot(Number(order.id), station, ids);
+      } else {
         outcome.failure ??= result;
         outcome.failedIds.push(...ids);
       }
@@ -1915,6 +1989,10 @@ export async function printOrderKot(
     for (const [station, outcome] of stationOutcomes) {
       if (outcome.printedIds.length > 0) {
         clearUnprintedKot(order.id, station, outcome.printedIds);
+        if (!retryStation) {
+          const printedKey = [...outcome.printedIds].sort((a, b) => a - b).join(',');
+          announceKotOnPrinter(outcome.printer, `kot:${order.id}:${station}:${printedKey}`);
+        }
       }
       if (outcome.failure) {
         recordUnprintedKot({
@@ -1970,6 +2048,86 @@ export async function printOrderKot(
     console.error('[API] Internal error:', error);
     return { status: 500, body: { error: 'Internal server error' }, error };
   }
+}
+
+/**
+ * Prints a change ticket (cancelled, or changed to takeaway) at each kitchen printer that already
+ * holds a ticket for these items. A cancelled item whose ticket never printed leaves the unprinted
+ * list instead.
+ */
+export async function printKitchenChangeKot(
+  orderId: number | string,
+  itemIds: readonly (number | string)[],
+  kind: KotTicketKind,
+  signal?: AbortSignal,
+): Promise<{ printed: number; failed: number }> {
+  const outcome = { printed: 0, failed: 0 };
+  if (itemIds.length === 0 || !isKotPrintingEnabled()) return outcome;
+  const db = getDatabase();
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId) as
+    | Record<string, unknown>
+    | undefined;
+  if (!order || (order.release_status && order.release_status !== 'released')) return outcome;
+  const wanted = new Set(itemIds.map(String));
+  const items = getEffectiveOrderItems(db, String(orderId)).filter(
+    (item: { id?: unknown; requires_kitchen?: unknown }) =>
+      wanted.has(String(item?.id)) && isKitchenItem(item),
+  );
+  if (items.length === 0) return outcome;
+  if (order.table_id) {
+    const table = db.prepare('SELECT number FROM tables WHERE id = ?').get(order.table_id) as
+      | { number: string }
+      | undefined;
+    if (table) order.table = { name: table.number };
+  }
+  order.kot_ticket_kind = kind;
+  order.show_large_order_number =
+    tenantSettingValue(db, 'bill_show_large_order_number') !== 'false';
+  const fallbackPrinter = db
+    .prepare(
+      `SELECT * FROM printers WHERE connection_type != 'webusb' ORDER BY is_default DESC, name LIMIT 1`,
+    )
+    .get();
+  const kotLanguage = resolveTenantKotLanguage(db);
+
+  const numericOrderId = Number(order.id);
+  for (const group of routeItemsToStations(db, items)) {
+    if (group.kdsOnly || group.items.length === 0) continue;
+    const pending = findUnprintedKot(numericOrderId, group.stationName);
+    const neverPrinted = new Set(pending?.item_ids ?? []);
+    const ids = group.items.map((item) => Number(item?.id)).filter(Number.isFinite);
+    if (kind === 'cancel' && neverPrinted.size > 0) {
+      clearUnprintedKot(numericOrderId, group.stationName, ids);
+    }
+    const ticket = group.items.filter((item) => !neverPrinted.has(Number(item?.id)));
+    const printer = group.printer || fallbackPrinter;
+    if (ticket.length === 0 || !printer) continue;
+    const result = await printKOTDetailed(
+      order,
+      ticket,
+      group.stationName,
+      false,
+      printer,
+      signal,
+      undefined,
+      kotLanguage,
+    );
+    if (result.ok) {
+      outcome.printed++;
+      const key = ticket
+        .map((item) => Number(item?.id))
+        .sort((a, b) => a - b)
+        .join(',');
+      announceKotOnPrinter(printer, `kot-${kind}:${order.id}:${group.stationName}:${key}`);
+    } else {
+      outcome.failed++;
+      console.warn(
+        `[Print KOT] ${kind} ticket for order ${order.id} at ${group.stationName} failed:`,
+        result.detail,
+      );
+    }
+  }
+  return outcome;
 }
 
 router.get(
@@ -2432,7 +2590,7 @@ export function resolveTenantReceiptLanguages(db: ReturnType<typeof getDatabase>
 }
 
 /** Resolves kitchen ticket label language from tenant policy. */
-function resolveTenantKotLanguage(db: ReturnType<typeof getDatabase>): string {
+export function resolveTenantKotLanguage(db: ReturnType<typeof getDatabase>): string {
   const policy = parseStoredLanguagePolicy(
     KOT_LANGUAGE_POLICY_KEY,
     tenantSettingValue(db, KOT_LANGUAGE_POLICY_KEY),
@@ -2514,7 +2672,16 @@ export async function autoPrintReleasedOrderKot(
         arabicShapingOverride,
         kotLanguage,
       );
-      if (result.ok) anyPrinted = true;
+      if (result.ok) {
+        anyPrinted = true;
+        const printedIds = group.items.map((item: { id?: unknown }) => Number(item?.id));
+        recordPrintedKot(Number(orderId), group.stationName, printedIds);
+        const printedKey = [...printedIds].sort((a: number, b: number) => a - b).join(',');
+        announceKotOnPrinter(
+          group.printer || printer,
+          `kot:${orderId}:${group.stationName}:${printedKey}`,
+        );
+      }
     }
     return anyPrinted;
   } catch (error) {

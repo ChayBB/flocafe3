@@ -86,7 +86,7 @@ An owner can flip any configurable cell for a role, or for one user, from the in
 | Orders       | View and create orders                                     |   ✓   |    ✓    |    ✓    |   ✓    |  —   |
 | Orders       | Update order status                                        |   ✓   |    ✓    |    ✓    |   ✓    |  ✓   |
 | Orders       | Change order customers and discounts                       |   ✓   |    ✓    |    —    |   —    |  —   |
-| Orders       | Cancel pending order items                                 |   ✓   |    ✓    |    —    |   —    |  —   |
+| Orders       | Cancel pending or preparing order items                    |   ✓   |    ✓    |    —    |   —    |  —   |
 | Orders       | Void in-progress order items (Staff Approval PIN may be required) |   ✓   |    ✓    |    —    |   —    |  —   |
 | Orders       | Restore cancelled order items                              |   ✓   |    ✓    |    —    |   —    |  —   |
 | Orders       | Edit quantity or replace order items                       |   ✓   |    —    |    —    |   —    |  —   |
@@ -109,6 +109,15 @@ An owner can flip any configurable cell for a role, or for one user, from the in
 | Customers    | Edit customers                                             |   ✓   |    ✓    |    ✓    |   —    |  —   |
 | Customers    | Repair customer phone records                              |   ✓   |    ✓    |    —    |   —    |  —   |
 | Customers    | Clean up customer records                                  |   ✓   |    —    |    —    |   —    |  —   |
+| Customers    | View member profiles, tiers, and segments                  |   ✓   |    ✓    |    —    |   —    |  —   |
+| Customers    | Manage member tiers and segments                           |   ✓   |    ✓    |    —    |   —    |  —   |
+| Customers    | Record customer marketing consent                          |   ✓   |    ✓    |    ✓    |   —    |  —   |
+| Customers    | Switch marketing on or off, change loyalty mode, adjust points |   ✓   |    —    |    —    |   —    |  —   |
+| Customers    | Export or remove a member's personal data                  |   ✓   |    —    |    —    |   —    |  —   |
+| Customers    | Create and preview SMS campaign drafts                     |   ✓   |    ✓    |    —    |   —    |  —   |
+| Customers    | Send SMS campaigns                                         |   ✓   |    —    |    —    |   —    |  —   |
+| Customers    | Draft Facebook posts                                       |   ✓   |    ✓    |    —    |   —    |  —   |
+| Customers    | Publish and schedule Facebook posts                        |   ✓   |    —    |    —    |   —    |  —   |
 | Menu         | Manage products, categories, and addons                    |   ✓   |    ✓    |    —    |   —    |  —   |
 | Menu         | Import and export menu data                                |   ✓   |    ✓    |    —    |   —    |  —   |
 | Menu         | Manage supplies and recipes                                |   ✓   |    ✓    |    —    |   —    |  —   |

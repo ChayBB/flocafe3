@@ -9,38 +9,50 @@ export const FIREWALL_RULE_NAME = 'FloCafe Secure Network';
 /** Every HTTPS port the ladders can land on: 443 for the main surface, then 3441-3470. */
 export const FIREWALL_LOCAL_PORTS = '443,3441-3470';
 
-export function buildAddRuleArgs(executablePath: string): string[] {
+/** Plain-HTTP LAN surfaces the connect screen advertises: API 3001, KDS 3002, Server App 3003, each with a 10-port fallback. */
+export const LAN_FIREWALL_RULE_NAME = 'FloCafe LAN';
+export const LAN_FIREWALL_LOCAL_PORTS = '3001-3012';
+
+export function buildAddRuleArgs(
+  executablePath: string,
+  name = FIREWALL_RULE_NAME,
+  localPorts = FIREWALL_LOCAL_PORTS,
+): string[] {
   return [
     'advfirewall',
     'firewall',
     'add',
     'rule',
-    `name=${FIREWALL_RULE_NAME}`,
+    `name=${name}`,
     'dir=in',
     'action=allow',
     `program=${executablePath}`,
     'protocol=TCP',
-    `localport=${FIREWALL_LOCAL_PORTS}`,
+    `localport=${localPorts}`,
     'profile=private',
     'remoteip=localsubnet',
     'enable=yes',
   ];
 }
 
-export function buildDeleteRuleArgs(): string[] {
-  return ['advfirewall', 'firewall', 'delete', 'rule', `name=${FIREWALL_RULE_NAME}`];
+export function buildDeleteRuleArgs(name = FIREWALL_RULE_NAME): string[] {
+  return ['advfirewall', 'firewall', 'delete', 'rule', `name=${name}`];
 }
 
-export function buildShowRuleArgs(): string[] {
-  return ['advfirewall', 'firewall', 'show', 'rule', `name=${FIREWALL_RULE_NAME}`];
+export function buildShowRuleArgs(name = FIREWALL_RULE_NAME): string[] {
+  return ['advfirewall', 'firewall', 'show', 'rule', `name=${name}`];
 }
 
 /**
  * `netsh ... show rule` exits non-zero when no rule matches. Its field labels are localized, so
  * only the exit code and the (untranslated) rule name in the output are used.
  */
-export function parseRulePresent(output: string, exitCode: number): boolean {
-  return exitCode === 0 && output.toLowerCase().includes(FIREWALL_RULE_NAME.toLowerCase());
+export function parseRulePresent(
+  output: string,
+  exitCode: number,
+  name = FIREWALL_RULE_NAME,
+): boolean {
+  return exitCode === 0 && output.toLowerCase().includes(name.toLowerCase());
 }
 
 export function parseNetworkProfile(output: string): FirewallState['networkProfile'] {
@@ -54,11 +66,16 @@ export function parseNetworkProfile(output: string): FirewallState['networkProfi
   return 'unknown';
 }
 
-/** Inner script: delete then add, exiting with the add's result so a failure is never reported as success. */
+/** Inner script: delete then add each rule, exiting on the first failed add so a failure is never reported as success. */
 export function buildFirewallRepairScript(executablePath: string): string {
   const quote = (arg: string): string => `'${arg.replace(/'/g, "''")}'`;
   const call = (args: string[]): string => `& netsh ${args.map(quote).join(' ')}`;
-  return `${call(buildDeleteRuleArgs())}; ${call(buildAddRuleArgs(executablePath))}; exit $LASTEXITCODE`;
+  const lanAdd = buildAddRuleArgs(executablePath, LAN_FIREWALL_RULE_NAME, LAN_FIREWALL_LOCAL_PORTS);
+  return (
+    `${call(buildDeleteRuleArgs(LAN_FIREWALL_RULE_NAME))}; ${call(lanAdd)}; ` +
+    `if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; ` +
+    `${call(buildDeleteRuleArgs())}; ${call(buildAddRuleArgs(executablePath))}; exit $LASTEXITCODE`
+  );
 }
 
 /**
@@ -98,6 +115,7 @@ export async function readWindowsFirewallState(): Promise<FirewallState> {
     return { supported: false, ruleInstalled: null, networkProfile: 'unknown' };
   }
   const rule = await run('netsh', buildShowRuleArgs());
+  const lanRule = await run('netsh', buildShowRuleArgs(LAN_FIREWALL_RULE_NAME));
   const profile = await run('powershell.exe', [
     '-NoProfile',
     '-NonInteractive',
@@ -106,7 +124,9 @@ export async function readWindowsFirewallState(): Promise<FirewallState> {
   ]);
   return {
     supported: true,
-    ruleInstalled: parseRulePresent(rule.stdout, rule.code),
+    ruleInstalled:
+      parseRulePresent(rule.stdout, rule.code) &&
+      parseRulePresent(lanRule.stdout, lanRule.code, LAN_FIREWALL_RULE_NAME),
     networkProfile: parseNetworkProfile(profile.stdout),
   };
 }

@@ -24,11 +24,16 @@ import { SettingsTabShell } from '@/components/settings/SettingsTabShell';
 import { LanPrinterDiscovery } from '@/components/settings/LanPrinterDiscovery';
 import { PrinterStatusBadge } from '@/components/settings/PrinterStatusBadge';
 import {
+  BuzzerPatternSettings,
+  type PrinterBeepMode,
+} from '@/components/settings/BuzzerPatternSettings';
+import {
   PT_PER_CSS_PX,
   PrinterCalibrationCard,
   SliderTile,
 } from '@/components/settings/PrinterCalibrationCard';
 import { PrinterPaperCalibrationSection } from '@/components/settings/PrinterPaperCalibrationSection';
+import { KotTicketSettings } from '@/components/settings/KotTicketSettings';
 import { resolveThermalPrintArea } from '@/lib/printer/web-print';
 import { printFailureHint } from '@/lib/printer/print-failure-help';
 import { extractPrintErrorToastOptions } from '@/lib/printer/warnings';
@@ -55,7 +60,7 @@ const SELECTABLE_LANGUAGES: Language[] = (Object.keys(LANGUAGES) as Language[]).
   (lang) => LANGUAGES[lang].selectable,
 );
 
-export type PrinterBeepMode = 'off' | 'buzzer' | 'drawer_pin2' | 'drawer_pin5';
+export type { PrinterBeepMode } from '@/components/settings/BuzzerPatternSettings';
 
 export type HwPrinter = {
   id: string;
@@ -67,6 +72,7 @@ export type HwPrinter = {
   cash_drawer_pulse_enabled: number;
   beep_before_print?: PrinterBeepMode;
   beep_count?: 1 | 2;
+  beep_pattern?: string | null;
   paper_width: string;
   text_size?: PrinterTextSize;
   kot_print_layout?: KotPrintLayout;
@@ -106,6 +112,7 @@ export type PrinterForm = {
   prints_bill: boolean;
   beep_before_print: PrinterBeepMode;
   beep_count: 1 | 2;
+  beep_pattern: string | null;
   profile_id: string;
 };
 
@@ -190,6 +197,7 @@ const emptyPrinterForm: PrinterForm = {
   prints_bill: true,
   beep_before_print: 'off',
   beep_count: 1,
+  beep_pattern: null,
   profile_id: '',
 };
 
@@ -411,6 +419,7 @@ export function PrintersSettingsTab({
       prints_bill: p.prints_bill ?? true,
       beep_before_print: p.beep_before_print ?? 'off',
       beep_count: p.beep_count === 2 ? 2 : 1,
+      beep_pattern: p.beep_pattern ?? null,
       profile_id: p.configured_profile_id || '',
     });
     setPaperWidthTouched(false);
@@ -447,6 +456,7 @@ export function PrintersSettingsTab({
         prints_bill: printerForm.prints_bill,
         beep_before_print: printerForm.beep_before_print,
         beep_count: printerForm.beep_count,
+        beep_pattern: printerForm.beep_pattern,
         profile_id: printerForm.profile_id || null,
       };
       if (editingPrinterId) {
@@ -522,6 +532,65 @@ export function PrintersSettingsTab({
       setStatusVersion((version) => version + 1);
     }
   };
+
+  const editingPrinter = editingPrinterId
+    ? hwPrinters.find((printer) => printer.id === editingPrinterId)
+    : undefined;
+
+  const printerSummary = (p: HwPrinter, editing: boolean) => (
+    <>
+      <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-muted shrink-0">
+        {p.connection_type === 'network' ? (
+          <Wifi size={18} className="text-muted-foreground" />
+        ) : p.connection_type === 'webusb' ? (
+          <Usb size={18} className="text-orange-500" />
+        ) : (
+          <Usb size={18} className="text-muted-foreground" />
+        )}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-foreground text-sm">{p.name}</span>
+          {p.is_default === 1 && (
+            <span className="text-[10px] bg-brand/10 text-brand px-2 py-0.5 rounded-full font-medium">
+              {t('defaultPrinter')}
+            </span>
+          )}
+          {editing && (
+            <span className="text-[10px] bg-brand text-white px-2 py-0.5 rounded-full font-medium">
+              {t('editingPrinterBadge')}
+            </span>
+          )}
+          {canManagePrinters && (
+            <PrinterStatusBadge
+              printerId={p.id}
+              connectionType={p.connection_type}
+              enabled={isActive}
+              refreshKey={statusVersion}
+            />
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          {p.connection_type === 'network' ? (
+            <Ltr>
+              {p.ip_address}:{p.port}
+            </Ltr>
+          ) : p.connection_type === 'usb' ? (
+            p.device_name && p.device_name !== p.name ? (
+              `${t('connectionUsb')} · ${p.device_name}`
+            ) : (
+              t('connectionUsb')
+            )
+          ) : (
+            t('browserWebusb')
+          )}
+          {' · '}
+          {printWidthLabel(p.paper_width)}
+          {p.profile_name ? ` · ${p.profile_name}` : ''}
+        </p>
+      </div>
+    </>
+  );
 
   return (
     <SettingsTabShell maxWidth="wide">
@@ -734,55 +803,16 @@ export function PrintersSettingsTab({
             {hwPrinters.map((p) => (
               <div
                 key={p.id}
+                data-editing={showPrinterForm && editingPrinterId === p.id ? 'true' : undefined}
                 className={`flex items-center gap-3 rounded-xl border p-4 ${
-                  p.is_default ? 'border-brand bg-brand/5' : 'border-border'
+                  showPrinterForm && editingPrinterId === p.id
+                    ? 'border-brand ring-2 ring-brand/40 bg-brand/5'
+                    : p.is_default
+                      ? 'border-brand bg-brand/5'
+                      : 'border-border'
                 }`}
               >
-                <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-muted shrink-0">
-                  {p.connection_type === 'network' ? (
-                    <Wifi size={18} className="text-muted-foreground" />
-                  ) : p.connection_type === 'webusb' ? (
-                    <Usb size={18} className="text-orange-500" />
-                  ) : (
-                    <Usb size={18} className="text-muted-foreground" />
-                  )}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-foreground text-sm">{p.name}</span>
-                    {p.is_default === 1 && (
-                      <span className="text-[10px] bg-brand/10 text-brand px-2 py-0.5 rounded-full font-medium">
-                        {t('defaultPrinter')}
-                      </span>
-                    )}
-                    {canManagePrinters && (
-                      <PrinterStatusBadge
-                        printerId={p.id}
-                        connectionType={p.connection_type}
-                        enabled={isActive}
-                        refreshKey={statusVersion}
-                      />
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {p.connection_type === 'network' ? (
-                      <Ltr>
-                        {p.ip_address}:{p.port}
-                      </Ltr>
-                    ) : p.connection_type === 'usb' ? (
-                      p.device_name && p.device_name !== p.name ? (
-                        `${t('connectionUsb')} · ${p.device_name}`
-                      ) : (
-                        t('connectionUsb')
-                      )
-                    ) : (
-                      t('browserWebusb')
-                    )}
-                    {' · '}
-                    {printWidthLabel(p.paper_width)}
-                    {p.profile_name ? ` · ${p.profile_name}` : ''}
-                  </p>
-                </div>
+                {printerSummary(p, showPrinterForm && editingPrinterId === p.id)}
                 {canManagePrinters && (
                   <div className="flex items-center gap-1 shrink-0">
                     <button
@@ -828,6 +858,14 @@ export function PrintersSettingsTab({
               <h3 className="font-semibold text-foreground text-sm mb-4">
                 {editingPrinterId ? t('editPrinter') : t('addPrinter')}
               </h3>
+              {editingPrinter && (
+                <div
+                  data-testid="editing-printer-card"
+                  className="mb-4 flex items-center gap-3 rounded-xl border border-brand bg-brand/5 p-4 ring-2 ring-brand/40"
+                >
+                  {printerSummary(editingPrinter, true)}
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs text-muted-foreground mb-1">
@@ -1065,98 +1103,17 @@ export function PrintersSettingsTab({
                 <p className="mt-1 text-xs text-muted-foreground">{t('printerRolesHint')}</p>
               </div>
 
-              <div className="mt-4">
-                <label
-                  htmlFor="printer-beep-before-print"
-                  className="text-xs text-muted-foreground mb-1 block"
-                >
-                  {t('printerBeepBeforePrint')}
-                </label>
-                <div className="flex gap-2">
-                  <select
-                    id="printer-beep-before-print"
-                    data-testid="printer-beep-before-print"
-                    value={printerForm.beep_before_print}
-                    onChange={(event) =>
-                      setPrinterForm((p) => ({
-                        ...p,
-                        beep_before_print: event.target.value as PrinterBeepMode,
-                      }))
-                    }
-                    className="min-w-0 flex-1 px-3 py-2 border border-border rounded-lg bg-card text-foreground text-sm"
-                  >
-                    <option value="off">{t('printerBeepOff')}</option>
-                    <option value="buzzer">{t('printerBeepBuzzer')}</option>
-                    <option value="drawer_pin2">{t('printerBeepDrawerPin2')}</option>
-                    <option value="drawer_pin5">{t('printerBeepDrawerPin5')}</option>
-                  </select>
-                  {printerForm.beep_before_print !== 'off' && (
-                    <select
-                      aria-label={t('printerBeepCount')}
-                      data-testid="printer-beep-count"
-                      value={printerForm.beep_count}
-                      onChange={(event) =>
-                        setPrinterForm((p) => ({
-                          ...p,
-                          beep_count: event.target.value === '2' ? 2 : 1,
-                        }))
-                      }
-                      className="w-32 shrink-0 px-3 py-2 border border-border rounded-lg bg-card text-foreground text-sm"
-                    >
-                      <option value="1">{t('printerBeepOnce')}</option>
-                      <option value="2">{t('printerBeepTwice')}</option>
-                    </select>
-                  )}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">{t('printerBeepHint')}</p>
-              </div>
-
-              {printerForm.prints_kot && (
-                <div
-                  className="mt-4 rounded-lg border border-border overflow-hidden"
-                  data-testid="printer-kot-layout"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setPrinterLayoutOpen((open) => !open)}
-                    aria-expanded={printerLayoutOpen}
-                    className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-start text-sm font-medium text-foreground hover:bg-muted"
-                  >
-                    <span>{t('kotPrintLayout')}</span>
-                    <ChevronDown
-                      size={16}
-                      className={`text-muted-foreground transition-transform ${
-                        printerLayoutOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                  {printerLayoutOpen && (
-                    <div className="border-t border-border bg-muted/30 px-3 py-2 space-y-2">
-                      {(
-                        [
-                          ['separate', t('kotPrintLayoutSeparate')],
-                          ['combined', t('kotPrintLayoutCombined')],
-                          ['both', t('kotPrintLayoutBoth')],
-                        ] as const
-                      ).map(([value, label]) => (
-                        <label
-                          key={value}
-                          className="flex items-center gap-2 text-sm text-foreground"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={printerForm.kot_print_layout === value}
-                            onChange={() =>
-                              setPrinterForm((p) => ({ ...p, kot_print_layout: value }))
-                            }
-                            className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
-                          />
-                          {label}
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              {!printerForm.prints_kot && (
+                <BuzzerPatternSettings
+                  value={{
+                    beep_before_print: printerForm.beep_before_print,
+                    beep_count: printerForm.beep_count,
+                    beep_pattern: printerForm.beep_pattern,
+                  }}
+                  onChange={(next) => setPrinterForm((p) => ({ ...p, ...next }))}
+                  printerId={editingPrinterId}
+                  connectionType={printerForm.connection_type}
+                />
               )}
 
               {printerForm.prints_bill && (
@@ -1236,20 +1193,102 @@ export function PrintersSettingsTab({
               )}
 
               {printerForm.prints_kot && (
-                <PrinterPaperCalibrationSection
+                <KotTicketSettings
                   printerId={editingPrinterId}
                   printerName={printerForm.name}
-                  connectionType={printerForm.connection_type}
-                  columns={Number.parseInt(printerForm.paper_width.replace(/^cols-/, ''), 10) || 42}
-                  legacyOffsetMm={printingForm.billPrintCalibration.offsetMm}
-                  editable={canEditPrintingOptions}
-                  printMethod={printingForm.printMethod}
-                  paperSize={printingForm.printerPaperSize}
-                  onPaperSizeChange={(printerPaperSize) => {
-                    markHydrationTouched('printerPaperSize');
-                    setPrintingForm((previous) => ({ ...previous, printerPaperSize }));
-                  }}
-                  onSavePaperSize={onSavePrinting}
+                  editable={canManagePrinters}
+                  otherPrinters={hwPrinters
+                    .filter(
+                      (p) =>
+                        p.id !== editingPrinterId &&
+                        p.prints_kot !== false &&
+                        p.connection_type !== 'webusb',
+                    )
+                    .map((p) => ({ id: p.id, name: p.name }))}
+                  layoutUnsupported={
+                    printerForm.connection_type === 'webusb' ||
+                    (printingForm.printMethod === 'browser' &&
+                      typeof window !== 'undefined' &&
+                      !window.electronAPI)
+                  }
+                  buzzer={
+                    <BuzzerPatternSettings
+                      value={{
+                        beep_before_print: printerForm.beep_before_print,
+                        beep_count: printerForm.beep_count,
+                        beep_pattern: printerForm.beep_pattern,
+                      }}
+                      onChange={(next) => setPrinterForm((p) => ({ ...p, ...next }))}
+                      printerId={editingPrinterId}
+                      connectionType={printerForm.connection_type}
+                    />
+                  }
+                  ticketMode={
+                    <div
+                      className="mt-4 rounded-lg border border-border overflow-hidden"
+                      data-testid="printer-kot-layout"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPrinterLayoutOpen((open) => !open)}
+                        aria-expanded={printerLayoutOpen}
+                        className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-start text-sm font-medium text-foreground hover:bg-muted"
+                      >
+                        <span>{t('kotPrintLayout')}</span>
+                        <ChevronDown
+                          size={16}
+                          className={`text-muted-foreground transition-transform ${
+                            printerLayoutOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      {printerLayoutOpen && (
+                        <div className="border-t border-border bg-muted/30 px-3 py-2 space-y-2">
+                          {(
+                            [
+                              ['separate', t('kotPrintLayoutSeparate')],
+                              ['combined', t('kotPrintLayoutCombined')],
+                              ['both', t('kotPrintLayoutBoth')],
+                            ] as const
+                          ).map(([value, label]) => (
+                            <label
+                              key={value}
+                              className="flex items-center gap-2 text-sm text-foreground"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={printerForm.kot_print_layout === value}
+                                onChange={() =>
+                                  setPrinterForm((p) => ({ ...p, kot_print_layout: value }))
+                                }
+                                className="h-4 w-4 rounded border-border text-brand focus:ring-brand"
+                              />
+                              {label}
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  }
+                  paper={
+                    <PrinterPaperCalibrationSection
+                      printerId={editingPrinterId}
+                      printerName={printerForm.name}
+                      connectionType={printerForm.connection_type}
+                      columns={
+                        Number.parseInt(printerForm.paper_width.replace(/^cols-/, ''), 10) || 42
+                      }
+                      legacyOffsetMm={printingForm.billPrintCalibration.offsetMm}
+                      editable={canEditPrintingOptions}
+                      printMethod={printingForm.printMethod}
+                      paperSize={printingForm.printerPaperSize}
+                      onPaperSizeChange={(printerPaperSize) => {
+                        markHydrationTouched('printerPaperSize');
+                        setPrintingForm((previous) => ({ ...previous, printerPaperSize }));
+                      }}
+                      onSavePaperSize={onSavePrinting}
+                    />
+                  }
                 />
               )}
 

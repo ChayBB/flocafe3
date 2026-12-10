@@ -206,3 +206,71 @@ test('a Cloud QR guest sees the POS bill, asks for it and can no longer order', 
   await page.reload();
   await expect(page.getByTestId('cloud-bill-lock')).toBeVisible();
 });
+
+test('the order sheet totals what was sent to the kitchen instead of a ฿0 draft', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route(`${origin}/api/v1/**`, async (route) => {
+    const url = new URL(route.request().url());
+    const json = (body: unknown, status = 200) =>
+      route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    switch (url.pathname) {
+      case '/api/v1/table-qr/session':
+        return json({ table_token: TOKEN });
+      case '/api/v1/menu':
+        return json({
+          items: [
+            {
+              id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+              name: 'Pad Thai',
+              price_satang: 12000,
+              category: 'Noodles',
+            },
+          ],
+        });
+      case '/api/v1/table-session/orders':
+        return json({
+          table_name: 'A1',
+          bill_awaiting_payment: false,
+          bill_requested: false,
+          orders: [
+            {
+              id: 'cloud-order-1',
+              status: 'pos_accepted',
+              pos_order_number: 'ORD-7',
+              items: [
+                {
+                  name: 'Pad Thai',
+                  quantity: 1,
+                  addons: [],
+                  status: 'preparing',
+                  total_satang: 19000,
+                },
+                {
+                  name: 'Pad Thai',
+                  quantity: 1,
+                  addons: [],
+                  status: 'cancelled',
+                  total_satang: 12000,
+                },
+              ],
+            },
+          ],
+        });
+      default:
+        return json({ error: 'not mocked' }, 404);
+    }
+  });
+
+  await page.goto(`${origin}/#table=${TABLE}`);
+  await page.getByRole('button', { name: 'ใบสั่งปัจจุบัน' }).click();
+  await expect(page.getByTestId('cloud-sent-total')).toContainText('190.00');
+  await expect(page.getByText('ยอดรวมร่าง', { exact: true })).toHaveCount(0);
+
+  await page.keyboard.press('Escape');
+  await page.getByRole('heading', { name: 'Pad Thai', exact: true }).click();
+  await page.getByRole('button', { name: 'ใบสั่งปัจจุบัน' }).click();
+  await expect(page.getByTestId('cloud-sent-total')).toContainText('190.00');
+  await expect(page.getByText('ยอดรวมร่าง', { exact: true })).toBeVisible();
+});

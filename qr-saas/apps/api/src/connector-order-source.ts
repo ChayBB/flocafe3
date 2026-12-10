@@ -27,7 +27,7 @@ export async function readConnectorOrder(
   { tenantId, branchId, installationId = null }: ConnectorScope & { installationId?: string | null },
   eventId: string,
 ) {
-  const [order] = await sql<{ items: { addons?: unknown[] }[] | null }[]>`
+  const [order] = await sql<{ order_id: string; items: { addons?: unknown[] }[] | null }[]>`
     SELECT o.id AS order_id, d.name AS table_name, d.pos_table_id, o.created_at, o.total_satang, o.note, e.payload->>'menu_locale' AS menu_locale,
       CASE WHEN s.qr_generation IS NULL THEN NULL ELSE coalesce(
         s.qr_generation = d.qr_session_generation AND d.qr_ordering_until > now(), false
@@ -53,7 +53,12 @@ export async function readConnectorOrder(
     WHERE e.id = ${eventId} AND e.tenant_id = ${tenantId}
       AND e.branch_id = ${branchId} AND e.kind = 'order.created'
       AND (d.pos_installation_id IS NULL OR d.pos_installation_id = ${installationId}::uuid)
-      AND delivery.status = 'pending' AND o.status IN ('created', 'sent_to_pos')
+      AND delivery.status = 'pending' AND o.status IN ('created', 'sent_to_pos', 'delivery_unknown')
   `;
+  if (order) {
+    // Once fetched, an unacknowledged order may already be on the POS: it can no longer simply expire.
+    await sql`UPDATE orders SET pos_fetched_at = coalesce(pos_fetched_at, clock_timestamp())
+      WHERE id = ${order.order_id} AND tenant_id = ${tenantId} AND branch_id = ${branchId}`;
+  }
   return order ?? null;
 }

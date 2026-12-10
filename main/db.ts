@@ -11034,6 +11034,456 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
       }
     },
   },
+  {
+    version: 164,
+    name: 'add_printer_beep_pattern',
+    up: () => {
+      // NULL keeps the 1- or 2-beep setting; a rhythm id from shared/buzzer-patterns replaces it.
+      if (!getColumns(db, 'printers').includes('beep_pattern')) {
+        db.exec('ALTER TABLE printers ADD COLUMN beep_pattern TEXT');
+      }
+    },
+  },
+  {
+    version: 165,
+    name: 'add_marketing_membership',
+    up: () => {
+      // Marketing ships switched off; the send mode never starts live.
+      insertSettingIfMissing('marketing_center_enabled', '0');
+      insertSettingIfMissing('marketing_membership_enabled', '0');
+      insertSettingIfMissing('marketing_send_mode', 'dry_run');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS customer_consents (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          customer_id TEXT NOT NULL REFERENCES customers(id),
+          purpose TEXT NOT NULL CHECK (purpose IN (
+            'marketing_sms', 'marketing_whatsapp', 'marketing_social_audience', 'profiling'
+          )),
+          status TEXT NOT NULL CHECK (status IN ('granted', 'withdrawn')),
+          source TEXT NOT NULL CHECK (source IN ('pos', 'qr', 'import', 'staff')),
+          notice_version TEXT,
+          actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_customer_consents_customer
+          ON customer_consents(customer_id, purpose, created_at);
+        CREATE TRIGGER IF NOT EXISTS customer_consents_no_update BEFORE UPDATE ON customer_consents
+        BEGIN SELECT RAISE(ABORT, 'customer_consents is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS customer_consents_no_delete BEFORE DELETE ON customer_consents
+        BEGIN SELECT RAISE(ABORT, 'customer_consents is append-only'); END;
+
+        CREATE TABLE IF NOT EXISTS marketing_segments (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          rules_json TEXT NOT NULL DEFAULT '{}',
+          created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS marketing_audit_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+          action TEXT NOT NULL,
+          target_type TEXT,
+          target_id TEXT,
+          details_json TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_marketing_audit_created
+          ON marketing_audit_log(created_at, id);
+        CREATE TRIGGER IF NOT EXISTS marketing_audit_log_no_update BEFORE UPDATE ON marketing_audit_log
+        BEGIN SELECT RAISE(ABORT, 'marketing_audit_log is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS marketing_audit_log_no_delete BEFORE DELETE ON marketing_audit_log
+        BEGIN SELECT RAISE(ABORT, 'marketing_audit_log is append-only'); END;
+      `);
+    },
+  },
+  {
+    version: 166,
+    name: 'add_marketing_campaigns',
+    up: () => {
+      insertSettingIfMissing('marketing_campaigns_enabled', '0');
+      insertSettingIfMissing('marketing_quiet_hours_start', '21:00');
+      insertSettingIfMissing('marketing_quiet_hours_end', '09:00');
+      insertSettingIfMissing('marketing_frequency_cap_days', '7');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS marketing_campaigns (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          channel TEXT NOT NULL DEFAULT 'sms' CHECK (channel IN ('sms')),
+          segment_id TEXT,
+          message TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'draft'
+            CHECK (status IN ('draft', 'sending', 'sent', 'cancelled')),
+          send_mode TEXT CHECK (send_mode IS NULL OR send_mode IN ('dry_run', 'mock', 'live')),
+          provider TEXT,
+          recipient_count INTEGER NOT NULL DEFAULT 0,
+          sent_count INTEGER NOT NULL DEFAULT 0,
+          skipped_count INTEGER NOT NULL DEFAULT 0,
+          failed_count INTEGER NOT NULL DEFAULT 0,
+          created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          sent_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          sent_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_marketing_campaigns_status
+          ON marketing_campaigns(status, created_at);
+
+        CREATE TABLE IF NOT EXISTS marketing_campaign_recipients (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          campaign_id TEXT NOT NULL REFERENCES marketing_campaigns(id) ON DELETE CASCADE,
+          customer_id TEXT NOT NULL REFERENCES customers(id),
+          phone TEXT,
+          body TEXT,
+          status TEXT NOT NULL
+            CHECK (status IN ('dry_run', 'sent', 'skipped', 'failed')),
+          skip_reason TEXT,
+          provider_message_id TEXT,
+          error TEXT,
+          created_at TEXT NOT NULL,
+          UNIQUE (campaign_id, customer_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_marketing_recipients_customer
+          ON marketing_campaign_recipients(customer_id, status, created_at);
+      `);
+    },
+  },
+  {
+    version: 167,
+    name: 'add_marketing_social_posts',
+    up: () => {
+      insertSettingIfMissing('marketing_facebook_enabled', '0');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS marketing_social_posts (
+          id TEXT PRIMARY KEY,
+          channel TEXT NOT NULL DEFAULT 'facebook' CHECK (channel IN ('facebook')),
+          message TEXT NOT NULL DEFAULT '',
+          link TEXT,
+          status TEXT NOT NULL DEFAULT 'draft'
+            CHECK (status IN ('draft', 'scheduled', 'publishing', 'published', 'failed')),
+          scheduled_at TEXT,
+          send_mode TEXT CHECK (send_mode IS NULL OR send_mode IN ('dry_run', 'mock', 'live')),
+          provider TEXT,
+          external_id TEXT,
+          error TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          published_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          published_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_marketing_social_posts_due
+          ON marketing_social_posts(status, scheduled_at);
+      `);
+    },
+  },
+  {
+    version: 168,
+    name: 'add_marketing_calendar_events',
+    up: () => {
+      insertSettingIfMissing('marketing_calendar_enabled', '0');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS marketing_calendar_events (
+          id TEXT PRIMARY KEY,
+          festival_key TEXT,
+          name_th TEXT NOT NULL,
+          name_en TEXT NOT NULL,
+          rule TEXT NOT NULL CHECK (rule IN ('fixed', 'nth_weekday', 'lunar', 'dated')),
+          month INTEGER CHECK (month IS NULL OR month BETWEEN 1 AND 12),
+          day INTEGER CHECK (day IS NULL OR day BETWEEN 1 AND 31),
+          weekday INTEGER CHECK (weekday IS NULL OR weekday BETWEEN 0 AND 6),
+          nth INTEGER CHECK (nth IS NULL OR nth BETWEEN 1 AND 5),
+          date TEXT,
+          duration_days INTEGER NOT NULL DEFAULT 1 CHECK (duration_days BETWEEN 1 AND 31),
+          category TEXT NOT NULL DEFAULT 'custom'
+            CHECK (category IN ('public', 'buddhist', 'cultural', 'commercial', 'custom')),
+          source TEXT NOT NULL CHECK (source IN ('bundled', 'owner')),
+          active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_marketing_calendar_lunar_year
+          ON marketing_calendar_events(festival_key, date) WHERE rule = 'dated';
+        CREATE INDEX IF NOT EXISTS idx_marketing_calendar_rule
+          ON marketing_calendar_events(rule, active);
+      `);
+      // Lunar festivals ship without dates: the owner enters each year's date, so none is guessed.
+      const seed: [
+        string,
+        string,
+        string,
+        string,
+        string,
+        number | null,
+        number | null,
+        number | null,
+        number | null,
+        number,
+      ][] = [
+        ['new_year', 'วันขึ้นปีใหม่', "New Year's Day", 'fixed', 'public', 1, 1, null, null, 1],
+        [
+          'childrens_day',
+          'วันเด็กแห่งชาติ',
+          "Children's Day",
+          'nth_weekday',
+          'public',
+          1,
+          null,
+          6,
+          2,
+          1,
+        ],
+        ['teachers_day', 'วันครู', "Teachers' Day", 'fixed', 'cultural', 1, 16, null, null, 1],
+        [
+          'valentines_day',
+          'วันวาเลนไทน์',
+          "Valentine's Day",
+          'fixed',
+          'commercial',
+          2,
+          14,
+          null,
+          null,
+          1,
+        ],
+        ['chakri_day', 'วันจักรี', 'Chakri Memorial Day', 'fixed', 'public', 4, 6, null, null, 1],
+        ['songkran', 'วันสงกรานต์', 'Songkran', 'fixed', 'public', 4, 13, null, null, 3],
+        ['labour_day', 'วันแรงงานแห่งชาติ', 'Labour Day', 'fixed', 'public', 5, 1, null, null, 1],
+        ['coronation_day', 'วันฉัตรมงคล', 'Coronation Day', 'fixed', 'public', 5, 4, null, null, 1],
+        [
+          'queen_birthday',
+          'วันเฉลิมพระชนมพรรษาสมเด็จพระราชินี',
+          "Queen Suthida's Birthday",
+          'fixed',
+          'public',
+          6,
+          3,
+          null,
+          null,
+          1,
+        ],
+        [
+          'king_birthday',
+          'วันเฉลิมพระชนมพรรษาพระบาทสมเด็จพระเจ้าอยู่หัว',
+          "King's Birthday",
+          'fixed',
+          'public',
+          7,
+          28,
+          null,
+          null,
+          1,
+        ],
+        ['mothers_day', 'วันแม่แห่งชาติ', "Mother's Day", 'fixed', 'public', 8, 12, null, null, 1],
+        [
+          'king_bhumibol_memorial',
+          'วันนวมินทรมหาราช',
+          'King Bhumibol Memorial Day',
+          'fixed',
+          'public',
+          10,
+          13,
+          null,
+          null,
+          1,
+        ],
+        [
+          'chulalongkorn_day',
+          'วันปิยมหาราช',
+          'Chulalongkorn Day',
+          'fixed',
+          'public',
+          10,
+          23,
+          null,
+          null,
+          1,
+        ],
+        ['halloween', 'วันฮาโลวีน', 'Halloween', 'fixed', 'commercial', 10, 31, null, null, 1],
+        ['double_eleven', '11.11', '11.11 Sale', 'fixed', 'commercial', 11, 11, null, null, 1],
+        ['fathers_day', 'วันพ่อแห่งชาติ', "Father's Day", 'fixed', 'public', 12, 5, null, null, 1],
+        [
+          'constitution_day',
+          'วันรัฐธรรมนูญ',
+          'Constitution Day',
+          'fixed',
+          'public',
+          12,
+          10,
+          null,
+          null,
+          1,
+        ],
+        ['double_twelve', '12.12', '12.12 Sale', 'fixed', 'commercial', 12, 12, null, null, 1],
+        ['christmas', 'วันคริสต์มาส', 'Christmas', 'fixed', 'commercial', 12, 25, null, null, 1],
+        ['new_years_eve', 'วันสิ้นปี', "New Year's Eve", 'fixed', 'public', 12, 31, null, null, 1],
+        [
+          'chinese_new_year',
+          'วันตรุษจีน',
+          'Chinese New Year',
+          'lunar',
+          'cultural',
+          null,
+          null,
+          null,
+          null,
+          1,
+        ],
+        ['makha_bucha', 'วันมาฆบูชา', 'Makha Bucha', 'lunar', 'buddhist', null, null, null, null, 1],
+        [
+          'visakha_bucha',
+          'วันวิสาขบูชา',
+          'Visakha Bucha',
+          'lunar',
+          'buddhist',
+          null,
+          null,
+          null,
+          null,
+          1,
+        ],
+        [
+          'asahna_bucha',
+          'วันอาสาฬหบูชา',
+          'Asahna Bucha',
+          'lunar',
+          'buddhist',
+          null,
+          null,
+          null,
+          null,
+          1,
+        ],
+        [
+          'khao_phansa',
+          'วันเข้าพรรษา',
+          'Buddhist Lent begins',
+          'lunar',
+          'buddhist',
+          null,
+          null,
+          null,
+          null,
+          1,
+        ],
+        [
+          'ok_phansa',
+          'วันออกพรรษา',
+          'Buddhist Lent ends',
+          'lunar',
+          'buddhist',
+          null,
+          null,
+          null,
+          null,
+          1,
+        ],
+        [
+          'loy_krathong',
+          'วันลอยกระทง',
+          'Loy Krathong',
+          'lunar',
+          'cultural',
+          null,
+          null,
+          null,
+          null,
+          1,
+        ],
+      ];
+      const stamp = new Date().toISOString().replace('T', ' ').replace(/\..*$/, '');
+      const insert = db.prepare(
+        `INSERT OR IGNORE INTO marketing_calendar_events
+           (id, festival_key, name_th, name_en, rule, category, month, day, weekday, nth,
+            duration_days, source, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'bundled', ?, ?)`,
+      );
+      for (const [key, th, en, rule, category, month, day, weekday, nth, duration] of seed)
+        insert.run(
+          `bundled:${key}`,
+          key,
+          th,
+          en,
+          rule,
+          category,
+          month,
+          day,
+          weekday,
+          nth,
+          duration,
+          stamp,
+          stamp,
+        );
+    },
+  },
+  {
+    version: 169,
+    name: 'add_marketing_automation',
+    up: () => {
+      insertSettingIfMissing('marketing_automation_enabled', '0');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS marketing_automation_rules (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          trigger TEXT NOT NULL
+            CHECK (trigger IN ('birthday', 'winback', 'tier_promoted', 'points_expiry', 'festival')),
+          days INTEGER NOT NULL DEFAULT 0 CHECK (days BETWEEN 0 AND 365),
+          calendar_event_id TEXT,
+          segment_id TEXT REFERENCES marketing_segments(id) ON DELETE SET NULL,
+          message TEXT NOT NULL DEFAULT '',
+          enabled INTEGER NOT NULL DEFAULT 0,
+          created_by TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS marketing_automation_runs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          rule_id TEXT NOT NULL REFERENCES marketing_automation_rules(id) ON DELETE CASCADE,
+          customer_id TEXT NOT NULL,
+          period_key TEXT NOT NULL,
+          phone TEXT,
+          body TEXT,
+          status TEXT NOT NULL
+            CHECK (status IN ('pending', 'dry_run', 'sent', 'skipped', 'failed')),
+          skip_reason TEXT,
+          send_mode TEXT,
+          provider TEXT,
+          provider_message_id TEXT,
+          error TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          UNIQUE (rule_id, customer_id, period_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_marketing_automation_runs_customer
+          ON marketing_automation_runs(customer_id, status, created_at);
+        CREATE INDEX IF NOT EXISTS idx_marketing_automation_runs_rule
+          ON marketing_automation_runs(rule_id, created_at);
+      `);
+    },
+  },
+  {
+    version: 170,
+    name: 'add_order_access_audit',
+    up: () => {
+      // Who opened, paused or closed QR ordering, or changed its hours, and when.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS order_access_audit (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+          action TEXT NOT NULL CHECK (action IN ('state_changed', 'settings_changed')),
+          from_state TEXT,
+          to_state TEXT,
+          details_json TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_order_access_audit_created
+          ON order_access_audit(created_at);
+      `);
+    },
+  },
 ];
 
 export const MENU_TRANSLATION_TABLES = [

@@ -42,6 +42,10 @@ const INSERT_CUSTOMER_SQL = `
   INSERT INTO customers (id, phone, name, email, country_code, address, notes, created_at, updated_at)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `;
+const INSERT_NAMED_CUSTOMER_SQL = `
+  INSERT INTO customers (id, phone, name, first_name, last_name, birthday, email, country_code, address, notes, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`;
 const customerReadRateLimit = expressRateLimit({
   windowMs: 60 * 1000,
   limit: 120,
@@ -831,7 +835,7 @@ router.post(
 
       const id = `cust-${randomUUID()}`;
       const timestamp = now();
-      db.prepare(INSERT_CUSTOMER_SQL).run(
+      db.prepare(INSERT_NAMED_CUSTOMER_SQL).run(
         id,
         finalPhone,
         fullName,

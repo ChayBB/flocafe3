@@ -143,6 +143,7 @@ import {
 import expressRateLimit from 'express-rate-limit';
 import { orderTableOwner } from '../services/table-owner-rotation';
 import { randomUUID } from 'crypto';
+import { printKitchenChangeKot } from './printers';
 import {
   isAllowedPrivateIp,
   checkPinRateLimit,
@@ -6543,13 +6544,6 @@ router.patch(
       }
 
       const isItemVoidInProgress = item.status === 'ready';
-      // A dish the kitchen flagged out of stock was never cooked, so it may still be cancelled.
-      if (item.status === 'preparing' && !item.out_of_stock_at) {
-        return res.status(409).json({
-          error: 'Cannot cancel an item while it is preparing',
-          code: 'ITEM_PREPARING',
-        });
-      }
       const suppliedApproverIds = [req.body.approver_id, req.body.manager_id, req.body.user_id]
         .filter((val) => val !== undefined && val !== null && String(val).trim() !== '')
         .map((val) => String(val).trim());
@@ -6685,14 +6679,14 @@ router.patch(
           });
         }
 
-        // Preparation cannot be cancelled, even with manager approval, unless the kitchen ran out.
-        if (currentItem.status === 'preparing' && !currentItem.out_of_stock_at) {
-          throw Object.assign(new Error('Cannot cancel an item while it is preparing'), {
+        const isItemVoid = currentItem.status === 'ready';
+        // A void approved for a ready item does not carry over to an item the kitchen took back.
+        if (preVerifiedVoidApprover && item.status === 'ready' && !isItemVoid) {
+          throw Object.assign(new Error('The item changed while the PIN was checked'), {
             statusCode: 409,
-            code: 'ITEM_PREPARING',
+            code: 'ITEM_STATUS_CHANGED',
           });
         }
-        const isItemVoid = currentItem.status === 'ready';
         const requiredPermission = isItemVoid ? 'orders.item.void' : 'orders.item.cancel';
         if (!hasPermission(actorId, requiredPermission)) {
           throw Object.assign(new Error('Only owner or manager can cancel this item'), {
@@ -6779,8 +6773,11 @@ router.patch(
           cancelOrderItemAndRestoreStock(db, currentItem, actorId, reason, {
             skipStockRestore: isUnreleasedOrderRow(currentOrder),
           });
-          if (currentItem.status === 'pending' || currentItem.out_of_stock_at) {
-            // The kitchen had not started it, or ran out: flag the cancellation on the KDS.
+          if (
+            currentItem.status === 'pending' ||
+            currentItem.status === 'preparing' ||
+            currentItem.out_of_stock_at
+          ) {
             db.prepare(
               "UPDATE order_items SET service_change = 'cancelled', service_change_at = ? WHERE id = ?",
             ).run(now(), itemId);
@@ -6936,6 +6933,10 @@ router.patch(
           updatedOrder,
           items,
           orderCancelled,
+          kitchenCancelled:
+            !isItemVoid &&
+            ['pending', 'preparing'].includes(currentItem.status) &&
+            !currentItem.out_of_stock_at,
           eventType: orderCancelled
             ? 'order.cancelled'
             : isItemVoid
@@ -6951,6 +6952,11 @@ router.patch(
         } else {
           notifyKdsUpdate();
         }
+      }
+      if ('kitchenCancelled' in result && result.kitchenCancelled) {
+        void printKitchenChangeKot(orderId, [itemId], 'cancel').catch((error) =>
+          console.error('[Orders] Cancellation ticket error:', error),
+        );
       }
       res.json({ order: { ...result.updatedOrder, items: result.items } });
     } catch (error: any) {
@@ -7936,7 +7942,7 @@ router.patch(
       const itemId = String(req.params.itemId);
       const actorId = String((req as any).user?.userId || '');
       const db = getDatabase();
-      const order = withTxn(() => {
+      const result = withTxn(() => {
         const currentOrder = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId) as any;
         if (!currentOrder) throw Object.assign(new Error('Order not found'), { statusCode: 404 });
         if (['completed', 'cancelled'].includes(currentOrder.status)) {
@@ -7954,7 +7960,8 @@ router.patch(
             statusCode: 409,
           });
         }
-        if (item.service_change !== 'takeaway') {
+        const changed = item.service_change !== 'takeaway';
+        if (changed) {
           db.prepare(
             "UPDATE order_items SET service_change = 'takeaway', service_change_at = ?, updated_at = ? WHERE id = ?",
           ).run(now(), now(), itemId);
@@ -7978,11 +7985,16 @@ router.patch(
             .all(orderId)
             .map(parseItemJson) as { id: number }[],
         );
-        return { ...updatedOrder, items };
+        return { order: { ...updatedOrder, items }, changed };
       });
       cloudSync.recordOrderChanged(orderId, 'order.item_edited');
       notifyKdsUpdate();
-      res.json({ order });
+      if (result.changed) {
+        void printKitchenChangeKot(orderId, [itemId], 'takeaway').catch((error) =>
+          console.error('[Orders] Takeaway ticket error:', error),
+        );
+      }
+      res.json({ order: result.order });
     } catch (err) {
       const error = err as { statusCode?: number; message?: string };
       if (!error.statusCode) console.error('[Orders] Takeaway change error:', error);

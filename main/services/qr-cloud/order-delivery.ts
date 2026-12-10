@@ -11,6 +11,7 @@ import { notifyOrderUpdated } from '../kds';
 import { isTerminalItemStatus } from '../../../shared/order-item-status';
 import {
   acknowledgeConnectorOrder,
+  rejectConnectorOrder,
   syncConnectorTableStates,
   type CloudTableBill,
   QrCloudClientError,
@@ -19,9 +20,11 @@ import {
 import { readConfig, readConnectorSetting, type QrCloudConfig } from './config';
 import { openInbox } from './inbox';
 import { acceptCloudOrder, CloudOrderError } from './order-acceptance';
+import { emitPortalEvent } from './event-outbox';
 import { readApprovedCa } from './tls';
 import { syncOwnerMenuChanges } from './owner-menu';
 import { syncOwnerReports } from './owner-report';
+import { syncBusinessLive } from './business-live';
 import { syncStoreBranding } from './branding';
 import { syncCloudBestsellers } from './bestsellers';
 import { pullCloudRecommendationEvents, syncCloudSmartMenu } from './smart-menu';
@@ -80,6 +83,10 @@ export async function processCloudOrderDelivery(config: QrCloudConfig, signal: A
           error instanceof CloudOrderError || error instanceof QrCloudClientError
             ? error.code
             : 'pos_retry_required';
+        emitPortalEvent('qr.order_failed', {
+          correlation_id: job.event_id,
+          metadata: { reason_code: code },
+        });
         const retry =
           job.attempts + 1 < config.retryMax &&
           (!(error instanceof CloudOrderError) || error.code === 'pos_retry_required');
@@ -129,6 +136,10 @@ export async function processCloudOrderDelivery(config: QrCloudConfig, signal: A
       db.prepare(
         "UPDATE order_ack_jobs SET acknowledged_at = datetime('now'), last_error = NULL WHERE event_id = ?",
       ).run(receipt.event_id);
+      emitPortalEvent('qr.order_acked', {
+        order_ref: receipt.pos_order_number,
+        correlation_id: receipt.event_id,
+      });
     } catch (error) {
       if (signal.aborted) return;
       const code = error instanceof QrCloudClientError ? error.code : 'ack_failed';
@@ -138,11 +149,49 @@ export async function processCloudOrderDelivery(config: QrCloudConfig, signal: A
     }
   }
 
+  const rejections = db
+    .prepare(`
+    SELECT event_id, cloud_order_id, reason, attempts FROM order_reject_jobs
+    WHERE cloud_url = ? AND reported_at IS NULL AND retry_at <= ?
+    ORDER BY retry_at, event_id LIMIT 5
+  `)
+    .all(config.cloudUrl, Date.now()) as {
+    event_id: string;
+    cloud_order_id: string;
+    reason: string;
+    attempts: number;
+  }[];
+  for (const { attempts, ...rejection } of rejections) {
+    if (signal.aborted || readConfig().cloudUrl !== config.cloudUrl) return;
+    try {
+      const response = (await rejectConnectorOrder(
+        {
+          config,
+          token: readConnectorSetting(),
+          caPem: readApprovedCa()?.pem,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(config.timeoutMs)]),
+        },
+        rejection,
+      )) as { ok?: boolean } | null;
+      if (response?.ok !== true) throw new QrCloudClientError('bad_response');
+      db.prepare(
+        "UPDATE order_reject_jobs SET reported_at = datetime('now'), last_error = NULL WHERE event_id = ?",
+      ).run(rejection.event_id);
+    } catch (error) {
+      if (signal.aborted) return;
+      const code = error instanceof QrCloudClientError ? error.code : 'reject_failed';
+      db.prepare(
+        'UPDATE order_reject_jobs SET attempts = attempts + 1, retry_at = ?, last_error = ? WHERE event_id = ?',
+      ).run(nextAttempt(attempts), code, rejection.event_id);
+    }
+  }
+
   // Kitchen progress is informational for guests; it must never fail order delivery.
   await syncKitchenStatus(config, signal).catch(() => undefined);
   await syncTableStates(config, signal).catch(() => undefined);
   await syncOwnerMenuChanges(config, signal).catch(() => undefined);
   await syncOwnerReports(config, signal).catch(() => undefined);
+  setImmediate(() => void syncBusinessLive(config, signal));
   await syncStoreBranding(config, signal).catch(() => undefined);
   await syncCloudBestsellers(config, signal).catch(() => undefined);
   await syncCloudSmartMenu(config, signal).catch(() => undefined);
@@ -317,6 +366,10 @@ async function syncKitchenStatus(config: QrCloudConfig, signal: AbortSignal) {
       continue;
     }
     try {
+      const { last_revision: revision } = db.prepare(`
+        UPDATE order_status_sync SET last_revision = max(last_revision + 1, ?)
+        WHERE event_id = ? RETURNING last_revision
+      `).get(Date.now(), row.event_id) as { last_revision: number };
       const response = (await reportConnectorKitchenStatus(
         {
           config,
@@ -325,6 +378,7 @@ async function syncKitchenStatus(config: QrCloudConfig, signal: AbortSignal) {
           signal: AbortSignal.any([signal, AbortSignal.timeout(config.timeoutMs)]),
         },
         { order_id: row.cloud_order_id, statuses },
+        revision,
       )) as { ok?: boolean } | null;
       if (response?.ok !== true) throw new QrCloudClientError('bad_response');
       db.prepare(

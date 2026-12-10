@@ -15,9 +15,11 @@ import { malformedOrderBodyPayload } from './routes/orders';
 import { getJWTSecret } from './security/jwt-secret';
 import {
   databaseMaintenanceMiddleware,
+  getDatabase,
   getDbHealth,
   isDatabaseMaintenanceActive,
   isKdsEnabled,
+  now,
 } from './db';
 import { checkKdsWebSocketAdmission, setupKdsWebSocket } from './services/kds';
 import expressRateLimit from 'express-rate-limit';
@@ -31,6 +33,8 @@ import {
 } from './middleware/security';
 import { initFromDb as initWhatsAppFromDb } from './services/whatsapp';
 import { startScheduledOrderSweep, stopScheduledOrderSweep } from './services/scheduled-orders';
+import { startSocialPublishSweep, stopSocialPublishSweep } from './services/marketing/social';
+import { startAutomationSweep, stopAutomationSweep } from './services/marketing/automation';
 import { startTableOwnerRotation, stopTableOwnerRotation } from './services/table-owner-rotation';
 import { startBestsellerScheduler, stopBestsellerScheduler } from './services/bestseller';
 import { postHogApiFailureMiddleware, apiSlowRequestMiddleware } from './services/posthog';
@@ -447,6 +451,8 @@ export function startServer(): Promise<void> {
         startScheduledOrderSweep();
         startTableOwnerRotation();
         startBestsellerScheduler();
+        startSocialPublishSweep(getDatabase, now);
+        startAutomationSweep(getDatabase, now);
 
         resolve();
       };
@@ -488,6 +494,8 @@ export function stopServer(): Promise<void> {
   stopScheduledOrderSweep();
   stopTableOwnerRotation();
   stopBestsellerScheduler();
+  stopSocialPublishSweep();
+  stopAutomationSweep();
   const rejectStart = startReject;
   startReject = null;
   rejectStart?.(createShutdownCancellationError('Main server'));

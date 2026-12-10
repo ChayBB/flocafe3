@@ -15,8 +15,15 @@ const MAX_RASTER_WIDTH_DOTS = 8192;
 export const GS_V_0_MODE = 0;
 
 export type RasterTextDirection = 'ltr' | 'rtl';
-export type RasterStyle = 'normal' | 'bold' | 'double-height' | 'double-width' | 'font-b';
-export type RasterLayoutKind = 'financial-summary' | 'financial-item';
+export type RasterStyle =
+  | 'normal'
+  | 'bold'
+  | 'double-height'
+  | 'double-width'
+  | 'font-b'
+  | 'inverse'
+  | 'boxed';
+export type RasterLayoutKind = 'financial-summary' | 'financial-item' | 'kot-item';
 
 export interface RasterTextLayout {
   readonly kind: RasterLayoutKind;
@@ -24,6 +31,10 @@ export interface RasterTextLayout {
     readonly text: string;
     readonly align: 'left' | 'right' | 'center';
     readonly widthRatio?: number;
+    /** Per-column font multiplier; only `kot-item` layouts use it. */
+    readonly textScale?: number;
+    /** Per-column weight; only `kot-item` layouts use it. */
+    readonly bold?: boolean;
   }[];
 }
 
@@ -51,6 +62,16 @@ export interface RasterSemanticLineGroup {
   readonly sourceLayouts?: readonly (RasterTextLayout | undefined)[];
   /** Per source line font scale for raster rows, e.g. 1.3 prints that row 30% larger. */
   readonly sourceTextScales?: readonly (number | undefined)[];
+  /** Per source line alignment, overriding the control line's centring. */
+  readonly sourceAligns?: readonly ('left' | 'center' | 'right' | undefined)[];
+  /** Per source line styles added to those the control line asks for. */
+  readonly sourceStyles?: readonly (readonly RasterStyle[] | undefined)[];
+  /** Extra dots between wrapped lines of every row in the group. */
+  readonly lineSpacingDots?: number;
+  /** Rasterize the group even when the printer could print its text natively. */
+  readonly forceRaster?: boolean;
+  /** Scale glyphs evenly by the text scale alone, ignoring double height and width. */
+  readonly exactSize?: boolean;
   readonly financialSourceLines?: readonly boolean[];
   readonly financial?: boolean;
   /** Paints the group as one configured header band instead of line by line. */
@@ -64,12 +85,16 @@ export interface RasterRenderRequest {
   readonly widthDots: number;
   readonly maxBandHeight: number;
   readonly direction: RasterTextDirection;
-  readonly align?: 'left' | 'center';
+  readonly align?: 'left' | 'center' | 'right';
   readonly layout?: RasterTextLayout;
   readonly style: RasterStyle;
   readonly styles?: readonly RasterStyle[];
   /** Font and line-height multiplier, between 1 and {@link MAX_RASTER_TEXT_SCALE}. */
   readonly textScale?: number;
+  /** Extra dots between wrapped lines. */
+  readonly lineSpacingDots?: number;
+  /** Break long text between words where possible; the default breaks between characters. */
+  readonly wrap?: 'word';
   readonly financial: boolean;
   readonly maxLines: number;
   /** An optional data: URL for a font bundled by the application, never a network URL. */
@@ -353,7 +378,23 @@ export function isBundledFontDataUrl(dataUrl: unknown): boolean {
   );
 }
 
-export const MAX_RASTER_TEXT_SCALE = 2;
+export const MAX_RASTER_TEXT_SCALE = 4;
+export const MIN_RASTER_TEXT_SCALE = 0.5;
+export const MAX_RASTER_LINE_SPACING_DOTS = 64;
+const RASTER_STYLES: readonly RasterStyle[] = [
+  'normal',
+  'bold',
+  'double-height',
+  'double-width',
+  'font-b',
+  'inverse',
+  'boxed',
+];
+const isTextScale = (value: unknown): boolean =>
+  typeof value === 'number' &&
+  Number.isFinite(value) &&
+  value >= MIN_RASTER_TEXT_SCALE &&
+  value <= MAX_RASTER_TEXT_SCALE;
 
 export function isRasterRenderRequest(value: unknown): value is RasterRenderRequest {
   if (!value || typeof value !== 'object') return false;
@@ -372,15 +413,21 @@ export function isRasterRenderRequest(value: unknown): value is RasterRenderRequ
     (request.maxBandHeight as number) > 0 &&
     (request.maxBandHeight as number) <= DEFAULT_RASTER_MAX_BAND_HEIGHT &&
     (request.direction === 'ltr' || request.direction === 'rtl') &&
-    (request.align === undefined || request.align === 'left' || request.align === 'center') &&
-    (request.textScale === undefined ||
-      (typeof request.textScale === 'number' &&
-        Number.isFinite(request.textScale) &&
-        request.textScale >= 1 &&
-        request.textScale <= MAX_RASTER_TEXT_SCALE)) &&
+    (request.align === undefined ||
+      request.align === 'left' ||
+      request.align === 'center' ||
+      request.align === 'right') &&
+    (request.textScale === undefined || isTextScale(request.textScale)) &&
+    (request.wrap === undefined || request.wrap === 'word') &&
+    (request.lineSpacingDots === undefined ||
+      (Number.isSafeInteger(request.lineSpacingDots) &&
+        (request.lineSpacingDots as number) >= 0 &&
+        (request.lineSpacingDots as number) <= MAX_RASTER_LINE_SPACING_DOTS)) &&
     (request.layout === undefined ||
       (!!request.layout &&
-        (request.layout.kind === 'financial-summary' || request.layout.kind === 'financial-item') &&
+        (request.layout.kind === 'financial-summary' ||
+          request.layout.kind === 'financial-item' ||
+          (request.layout.kind === 'kot-item' && request.layout.columns.length === 2)) &&
         Array.isArray(request.layout.columns) &&
         request.layout.columns.length >= 2 &&
         (request.layout.columns.length <= 3 ||
@@ -398,22 +445,20 @@ export function isRasterRenderRequest(value: unknown): value is RasterRenderRequ
               (typeof column.widthRatio === 'number' &&
                 Number.isFinite(column.widthRatio) &&
                 column.widthRatio > 0 &&
-                column.widthRatio <= 1)),
+                column.widthRatio <= 1)) &&
+            (column.textScale === undefined || isTextScale(column.textScale)) &&
+            (column.bold === undefined || typeof column.bold === 'boolean'),
         ) &&
         request.layout.columns.reduce(
           (sum, col) => sum + (typeof col?.widthRatio === 'number' ? col.widthRatio : 0),
           0,
         ) <= 1.000001)) &&
-    ['normal', 'bold', 'double-height', 'double-width', 'font-b'].includes(
-      request.style as string,
-    ) &&
+    RASTER_STYLES.includes(request.style as RasterStyle) &&
     (request.styles === undefined ||
       (Array.isArray(request.styles) &&
         request.styles.length > 0 &&
-        request.styles.length <= 4 &&
-        request.styles.every((style) =>
-          ['normal', 'bold', 'double-height', 'double-width', 'font-b'].includes(style),
-        ))) &&
+        request.styles.length <= RASTER_STYLES.length &&
+        request.styles.every((style) => RASTER_STYLES.includes(style)))) &&
     typeof request.financial === 'boolean' &&
     (request.header === undefined || isRasterHeaderSpec(request.header)) &&
     Number.isSafeInteger(request.maxLines) &&

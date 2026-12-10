@@ -33,7 +33,11 @@ import {
   deriveDiagnosticSignature,
   errorClassOf,
 } from '../lib/diagnostic-signature';
-import { isOperationReference, serializeOperationFailure } from '../lib/operation-failure';
+import {
+  isOperationReference,
+  serializeOperationFailure,
+  type OperationFailure,
+} from '../lib/operation-failure';
 import { getTenantCurrency } from './refund';
 import { getCurrencyMinorUnitFactor, resolveRegionalSnapshot } from '../countries';
 import { businessDateForInstant } from '../../shared/business-date';
@@ -1253,6 +1257,32 @@ interface BillSnapshotSource extends Record<string, unknown> {
   order_id?: string | number;
   payment_status?: string;
   payment_details?: string | null;
+}
+
+type OrderChangeListener = (orderId: string, eventType: string) => void;
+type OperationFailureListener = (failure: OperationFailure) => void;
+const orderChangeListeners = new Set<OrderChangeListener>();
+const operationFailureListeners = new Set<OperationFailureListener>();
+
+/** Observers run before the Cloud Sync settings checks and can never break the caller. */
+export function onOrderChanged(listener: OrderChangeListener): () => void {
+  orderChangeListeners.add(listener);
+  return () => orderChangeListeners.delete(listener);
+}
+
+export function onOperationFailure(listener: OperationFailureListener): () => void {
+  operationFailureListeners.add(listener);
+  return () => operationFailureListeners.delete(listener);
+}
+
+function notify<T extends unknown[]>(listeners: Set<(...args: T) => void>, ...args: T): void {
+  for (const listener of listeners) {
+    try {
+      listener(...args);
+    } catch {
+      // An observer failure must not affect the operation being observed.
+    }
+  }
 }
 
 export class CloudSyncService {
@@ -2640,8 +2670,9 @@ export class CloudSyncService {
     facts?: unknown;
     occurred_at?: unknown;
   }): void {
-    if (this.cloudDeletionInProgress || this.shutdownRequested) return;
     const failure = serializeOperationFailure(input);
+    if (failure) notify(operationFailureListeners, failure);
+    if (this.cloudDeletionInProgress || this.shutdownRequested) return;
     if (!failure) return;
     const occurredAt = diagnosticOccurrenceTime(input.occurred_at);
     const windowStart = diagnosticWindowStart(occurredAt);
@@ -3232,6 +3263,7 @@ export class CloudSyncService {
 
   // Customer PII is never pushed to the cloud.
   recordOrderChanged(orderId: number | string, eventType = 'order.updated') {
+    notify(orderChangeListeners, String(orderId), eventType);
     try {
       if (!this.loadSettings()?.orders_enabled) return;
       const snapshot = this.buildOrderSnapshot(orderId);

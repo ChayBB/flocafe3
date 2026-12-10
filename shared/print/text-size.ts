@@ -34,7 +34,7 @@ const ANY_TOKEN_RE =
  */
 export function applyTextSizeToLine(line: string, textSize: PrinterTextSize): string {
   if (textSize === 'normal') return line;
-  if (line.startsWith('{RAW_BYTES:')) return line;
+  if (line.startsWith('{RAW_BYTES:') || line.startsWith('{FEED_DOTS:')) return line;
   if (line.replace(ANY_TOKEN_RE, '').trim() === '') return line;
 
   const body = line.replace(FONT_B_TOKEN_RE, '');

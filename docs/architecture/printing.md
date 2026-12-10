@@ -87,6 +87,45 @@ The contact block also records
 `addressSource`, so a printed slip records whether the address came from the order or from the
 customer's standing record.
 
+### Kitchen change tickets
+
+`printKitchenChangeKot` in `main/routes/printers.ts` prints a kitchen ticket for items that changed
+after their ticket printed. It sets `ticketKind` on `KotPrintData`: `cancel` (banner
+`print.kot.cancelBanner`) when service staff cancel a `pending` or `preparing` item, and `takeaway`
+(banner `print.kot.takeawayBanner`) when an item changes to takeaway. The banner prints above the
+ticket title, and the ticket lists only the changed items, routed to the same stations as the
+original ticket. A station whose original ticket is still unprinted gets no change ticket; a
+cancelled item leaves that station's unprinted entry. A change ticket that fails to print is logged
+and is not added to the unprinted list.
+
+### Kitchen ticket layouts
+
+`shared/print/kot-layout.ts` defines `KotLayoutConfig` (schema version 2): presets, typography,
+spacing, footer, and visibility, with `normalizeKotLayout` clamping values and keeping unknown
+fields. `active: false` (general mode) keeps a layout saved but unused: `activeKotLayout` returns
+none, so the printer prints the built-in ticket. Layouts are stored per printer in the
+`printer_kot_layout` setting and served by
+`main/routes/printer-kot-layout.ts`. With no layout, `renderKotDocumentToLines` produces the
+built-in ticket byte for byte. With one, it delegates to `renderKotDocumentWithLayout`, which emits
+every row as a raster group with `forceRaster` and `exactSize`: `kotElementSize` converts each
+96-per-inch pixel size to dots and a `textScale` of target dots / 24, and item rows use the
+`kot-item` raster layout (quantity and name in separate fonts). Spacing uses `{FEED_DOTS:n}` lines,
+sent as `ESC J n`. `exactSize` requests set `wrap: 'word'`, so `paintRasterRequest` breaks text at
+`Intl.Segmenter` word boundaries (including Thai) before falling back to graphemes; other requests
+keep grapheme wrapping. On a profile without raster, rows fall back to text with double height for
+targets of at least 36 dots. `previewKotLayout` in `main/printers/thermal.ts` runs the same renderer
+over the samples in `shared/print/kot-layout-samples.ts` and returns the raster requests, which the
+settings preview paints with `paintRasterRequest`.
+
+Before rendering, `prepareKotLayoutItems` applies the layout's item options: rows with the same
+name, variant, add-ons, notes, weight, and status merge, and category sorting uses each product's
+category and `sort_order` (looked up by `kotLayoutRenderOptions` in `thermal.ts`), returning a
+heading per row. The same function adds the banners: `kotAddOnRound` clusters the order's
+`order_items.created_at` values (a gap over 5 seconds starts a new round) to number the ticket's
+round, and `isKotReprint` checks `main/services/printed-kots.ts`, an in-memory record that
+`printOrderKot` and `autoPrintReleasedOrderKot` fill with the item ids of each ticket that printed. Bill
+`print_logs` do not record kitchen tickets, so neither banner reads them.
+
 ### Item names on bills, order slips, and kitchen tickets
 
 Receipts and kitchen tickets (both render paths) and the browser order slip name an item through

@@ -23,6 +23,7 @@ test.skipIf(!testUrl)(
       bill_awaiting_payment boolean NOT NULL DEFAULT false,
       pos_active_order_numbers jsonb,
       pos_active_orders_synced_at timestamptz,
+      bill_requested_at timestamptz, pos_bill jsonb,
       UNIQUE(tenant_id, branch_id, pos_table_id)
     )`;
       await sql`CREATE TEMP TABLE table_sessions (

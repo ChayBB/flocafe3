@@ -24,7 +24,7 @@ type BatchResult = {
 const ALL_TABLES = '__all_cloud_qr_tables__';
 const A4_PX_PER_MM = 300 / 25.4;
 const A4_COLUMNS = 3;
-const A4_ROWS = 4;
+const A4_ROWS = 3;
 
 async function renderA4Pages(cards: { dataUrl: string; heading: string; caption: string }[]) {
   const images = await Promise.all(
@@ -36,15 +36,19 @@ async function renderA4Pages(cards: { dataUrl: string; heading: string; caption:
     }),
   );
   const px = (mm: number) => Math.round(mm * A4_PX_PER_MM);
-  const margin = px(10);
-  const gap = px(5);
   const width = px(210);
   const height = px(297);
-  const cardWidth = (width - margin * 2 - gap * (A4_COLUMNS - 1)) / A4_COLUMNS;
-  const cardHeight = (height - margin * 2 - gap * (A4_ROWS - 1)) / A4_ROWS;
+  const gap = px(5);
+  const stickerPadding = px(10);
   const headingSize = px(7);
   const captionSize = px(4.5);
-  const qrSize = Math.min(cardWidth - px(8), cardHeight - headingSize - captionSize - px(14));
+  const qrSize = px(40);
+  const spacing = px(2);
+  const contentHeight = headingSize + spacing + qrSize + spacing + captionSize;
+  const cardWidth = qrSize + stickerPadding * 2;
+  const cardHeight = contentHeight + stickerPadding * 2;
+  const marginX = (width - A4_COLUMNS * cardWidth - (A4_COLUMNS - 1) * gap) / 2;
+  const marginY = (height - A4_ROWS * cardHeight - (A4_ROWS - 1) * gap) / 2;
   const perPage = A4_COLUMNS * A4_ROWS;
   const pages: { jpeg: Uint8Array; width: number; height: number }[] = [];
   for (let start = 0; start < cards.length; start += perPage) {
@@ -59,8 +63,8 @@ async function renderA4Pages(cards: { dataUrl: string; heading: string; caption:
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     cards.slice(start, start + perPage).forEach((card, offset) => {
-      const x = margin + (offset % A4_COLUMNS) * (cardWidth + gap);
-      const top = margin + Math.floor(offset / A4_COLUMNS) * (cardHeight + gap);
+      const x = marginX + (offset % A4_COLUMNS) * (cardWidth + gap);
+      const top = marginY + Math.floor(offset / A4_COLUMNS) * (cardHeight + gap);
       const center = x + cardWidth / 2;
       ctx.strokeStyle = '#bbb';
       ctx.lineWidth = px(0.3);
@@ -68,14 +72,14 @@ async function renderA4Pages(cards: { dataUrl: string; heading: string; caption:
       ctx.roundRect(x, top, cardWidth, cardHeight, px(3));
       ctx.stroke();
       ctx.fillStyle = '#000';
-      let y = top + px(4);
+      let y = top + stickerPadding;
       ctx.font = `700 ${headingSize}px sans-serif`;
-      ctx.fillText(card.heading, center, y, cardWidth - px(6));
-      y += headingSize + px(3);
+      ctx.fillText(card.heading, center, y, cardWidth - px(4));
+      y += headingSize + spacing;
       ctx.drawImage(images[start + offset], center - qrSize / 2, y, qrSize, qrSize);
-      y += qrSize + px(3);
+      y += qrSize + spacing;
       ctx.font = `700 ${captionSize}px sans-serif`;
-      ctx.fillText(card.caption, center, y, cardWidth - px(6));
+      ctx.fillText(card.caption, center, y, cardWidth - px(4));
     });
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, 'image/jpeg', 0.95),

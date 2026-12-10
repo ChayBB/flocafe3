@@ -494,7 +494,8 @@ does not wrap the handler again.
 
 `PATCH .../cancel` is a policy switch, not a plain status write:
 
-- `409` (`ITEM_PREPARING`) for an item in `preparing`, for every role even with a valid manager PIN.
+- `409` (`ITEM_STATUS_CHANGED`) when a void was approved for a `ready` item that the kitchen moved
+  back to `preparing` while the PIN was checked.
 - `403` without `orders.item.void` (shipped to `ROLE_ACCESS.sales`) when the item is already in
   `ready`, and `403` without it again for an item that is already `voided`,
   `void_adjustment` or `refunded`. Every other status, including `pending`, `served` and an item
@@ -512,15 +513,18 @@ does not wrap the handler again.
   `cancelled` and restores the recorded inventory deduction and recipe components.
 - Cancelling the last active item cancels the order and frees its table.
 - `orders.item.cancel` ships to `owner`, `manager` and `server`, so service staff can take back an
-  item the kitchen has not started. Cancelling a `pending` item also sets `service_change` to
-  `cancelled` and `service_change_at`. The KDS shows the notice in Preparing for 30 seconds from
+  item without a PIN while it is `pending` or `preparing`. Cancelling a `pending` or `preparing`
+  item also sets `service_change` to `cancelled` and `service_change_at`, and prints a
+  cancellation ticket at each kitchen printer that already printed its ticket (see
+  [Kitchen change tickets](../architecture/printing.md#kitchen-change-tickets)). The KDS shows the notice in Preparing for 30 seconds from
   cancellation, then in Served for the rest of the 15-minute visibility period, subject to the
   display's enabled stages. It retains the cancelled status. Restoring the item clears the flag.
 - `override_pin` attempts are rate limited per canonical client IP, not per item, to slow brute force (counting only failed attempts; 429 after 5 failed attempts within 15 minutes; serialized to prevent concurrent brute-force races).
 
 `PATCH /:orderId/items/:itemId/takeaway` (`orders.create`, item cancel limiter) packs an item that
 is `pending`, `preparing` or `ready` to go: it sets `service_change` to `takeaway` and records an
-`item_changed_to_takeaway` audit entry, and the KDS shows the item flagged. It returns
+`item_changed_to_takeaway` audit entry, the KDS shows the item flagged, and the kitchen printer
+that printed its ticket gets a takeaway change ticket. It returns
 `{ order: { ...order, items } }`; `409` for an item already served or cancelled, `400` for a
 completed or cancelled order.
 
@@ -785,6 +789,112 @@ Router: `main/routes/customers.ts`. Full path: `/api/customers`.
 | `PUT` | `/:id` | `ROLE_ACCESS.ownerManagerCashier` + customer write limiter | path: `id`; body: `phone`, `first_name`, `last_name`, `name`, `birthday`, `email`, `address`, `notes`, `country_code` | `{ customer }`. Omitted fields are kept. `first_name`/`last_name` rejoin `name`; a changed `name` sent alone clears them. An empty `birthday` clears it. |
 | `GET` | `/:id/points` | `customers.view` + customer read limiter | path: `id` | Settles due point expiry and tier changes first, then returns `balance`, `tier`, `qualifyingCents`, override and grace dates, `tiers`, the last 100 `points_ledger` rows and the last 50 `member_tier_audit` rows. |
 
+### Marketing
+
+Router: `main/routes/marketing.ts`. Full path: `/api/marketing`. Every route except `/flags` answers
+`404` with code `marketing_disabled` unless `marketing_center_enabled` is `1`. Member, tier, and
+segment routes also need `marketing_membership_enabled`; campaign routes need membership and
+`marketing_campaigns_enabled`; `/social-posts` routes need `marketing_facebook_enabled`;
+`/calendar` routes need `marketing_calendar_enabled`; automation routes need membership,
+`marketing_campaigns_enabled`, and `marketing_automation_enabled`; `/analytics` routes need
+membership and `marketing_analytics_enabled`;
+`/campaign-settings` opens when campaigns or Facebook posts are open. Every flag defaults to `0`; `marketing_analytics_enabled` has no seeded row and reads as `0` until saved. Validation failures return
+`{ error, code }`. Every write appends to the append-only `marketing_audit_log`.
+
+| Method | Path | Authorization | Parameters | Response |
+| --- | --- | --- | --- | --- |
+| `GET` | `/flags` | `marketing.view` | none | `{ center, membership, campaigns, facebook, calendar, automation, analytics, loyaltyMode }`. Answers while marketing is off. |
+| `PUT` | `/flags` | `marketing.settings.manage` | body: `center`, `membership`, `campaigns`, `facebook`, `calendar`, `automation`, `analytics` (booleans, each optional) | Saved flags. |
+| `GET` | `/members/:id` | `marketing.view` | path: `id` | `{ customer, stats, loyaltyMode, pointsBalance, walletBalance, consents }`; `stats` counts paid bills. `consents` lists every purpose with its latest status or `null`. |
+| `GET` | `/members/:id/timeline` | `marketing.view` | query: `?before`, `?limit` (1 to 100, default 50) | Events newest first from `bills`, `points_ledger`, `loyalty_ledger`, `member_tier_audit`, `customer_consents`, and `whatsapp_messages`: `{ kind, ref, at, label, amount, detail }`. |
+| `POST` | `/members/:id/points-adjust` | `marketing.settings.manage` | body: `points` (non-zero integer, at most 100000 either way), `reason` | `{ balance }`. Writes an `adjust` row. `409` `points_disabled` outside points mode, `409` `points_insufficient` below zero. |
+| `GET` | `/members/:id/consents` | `marketing.view` | path: `id` | Consent history, newest first. |
+| `POST` | `/members/:id/consents` | `marketing.consent.manage` | body: `purpose`, `status` (`granted` or `withdrawn`), `source` (default `staff`), `notice_version` | Current consent per purpose. Rows in `customer_consents` cannot be updated or deleted. |
+| `GET` | `/members/:id/export` | `marketing.member.export` | path: `id` | The customer row, consent history, both ledgers, tier history, bills, and WhatsApp messages. |
+| `POST` | `/members/:id/anonymize` | `marketing.member.export` | body: `confirm: true` | `{ ok }`. Clears name, names, email, phone, address, notes, birthday, and tags, sets `is_active = 0`, and withdraws granted consent. Bills and ledgers stay linked. |
+| `GET` | `/tiers` | `marketing.view` | none | `member_tiers` rows. |
+| `PUT` | `/tiers` | `marketing.manage` | body: `tiers` (1 to 10 of `code`, `name`, `min_qualifying_cents`, `multiplier`, `benefits`) | Saved tiers. The lowest tier starts at 0, thresholds differ, and multipliers do not fall. `409` `tier_in_use` when a removed code is still assigned. Customers with a tier are re-evaluated. |
+| `PUT` | `/loyalty-mode` | `marketing.settings.manage` | body: `mode` (`cashback` or `points`), `confirm: true` | `{ mode }`. Existing ledgers are untouched. |
+| `GET` | `/segments` | `marketing.view` | none | Saved segments with parsed `rules`. |
+| `POST` | `/segments/preview` | `marketing.view` | body: `rules` | `{ count, members }` for unsaved rules, up to 50 members. |
+| `POST` | `/segments` | `marketing.manage` | body: `name`, `rules` | Saved segment. |
+| `PUT` | `/segments/:id` | `marketing.manage` | body: `name`, `rules` | Saved segment. |
+| `DELETE` | `/segments/:id` | `marketing.manage` | path: `id` | `{ ok }`. |
+| `GET` | `/segments/:id/preview` | `marketing.view` | path: `id` | `{ count, members }`. |
+| `GET` | `/campaign-settings` | `marketing.view` | none | `{ sendMode, quietHoursStart, quietHoursEnd, frequencyCapDays }`. |
+| `PUT` | `/campaign-settings` | `marketing.settings.manage` | body: `sendMode` (`dry_run` or `mock`), `quietHoursStart`, `quietHoursEnd` (`HH:MM`), `frequencyCapDays` (0 to 90), each optional | Saved settings. `live` answers `live_unavailable`. |
+| `GET` | `/campaigns` | `marketing.view` | none | Campaigns, newest first. |
+| `GET` | `/campaigns/:id` | `marketing.view` | path: `id` | The campaign. |
+| `GET` | `/campaigns/:id/recipients` | `marketing.view` | path: `id` | One row per planned recipient: `status` (`dry_run`, `sent`, `skipped`, `failed`), `skip_reason`, rendered `body`. |
+| `POST` | `/campaigns` | `marketing.campaigns.manage` | body: `name` (up to 80), `segment_id`, `message` (up to 480) | Saved draft. |
+| `PUT` | `/campaigns/:id` | `marketing.campaigns.manage` | body: `name`, `segment_id`, `message` | Saved draft. `409` `campaign_not_draft` after sending. |
+| `DELETE` | `/campaigns/:id` | `marketing.campaigns.manage` | path: `id` | `{ ok }`. Drafts only. |
+| `POST` | `/campaigns/:id/preview` | `marketing.campaigns.manage` | path: `id` | `{ matched, eligible, skipped, samples, sms, sendMode, quietHours }`. |
+| `POST` | `/campaigns/:id/send` | `marketing.campaigns.send` | body: `confirm: true` | The finished campaign with counts. `409` `quiet_hours` inside quiet hours, `live_unavailable` for live mode, `campaign_not_draft` when already sent. |
+| `GET` | `/social-posts` | `marketing.view` | none | Facebook posts, newest first. |
+| `GET` | `/social-posts/:id` | `marketing.view` | path: `id` | The post. |
+| `POST` | `/social-posts` | `marketing.social.manage` | body: `message` (up to 2000), `link` (optional `http` or `https` URL) | Saved draft. `link_invalid`, `message_too_long`. |
+| `PUT` | `/social-posts/:id` | `marketing.social.manage` | body: `message`, `link` | Saved draft; a failed post returns to `draft`. `409` `post_locked` once scheduled, publishing, or published. |
+| `DELETE` | `/social-posts/:id` | `marketing.social.manage` | path: `id` | `{ ok }`. Not for published posts. |
+| `POST` | `/social-posts/:id/schedule` | `marketing.social.publish` | body: `scheduled_at` (ISO instant, future, within 90 days), `confirm: true` | Scheduled post. `schedule_invalid`. |
+| `POST` | `/social-posts/:id/unschedule` | `marketing.social.publish` | path: `id` | Post back in `draft`. |
+| `POST` | `/social-posts/:id/publish` | `marketing.social.publish` | body: `confirm: true` | The post as `published` or `failed` with `error`. `409` `live_unavailable` for live mode, `post_locked` when already published. |
+| `GET` | `/calendar` | `marketing.view` | query: `?from`, `?to` (`YYYY-MM-DD`, at most 400 days apart; default today to today + 90 in the store timezone) | `{ today, from, to, occurrences, missing }`. `occurrences` holds `{ eventId, festivalKey, nameTh, nameEn, category, start, end }`; `missing` lists active lunar festivals with no date entered for a year the range touches. `range_invalid`. |
+| `GET` | `/calendar/events` | `marketing.view` | none | Every festival and owner date, including entered lunar dates (`rule` `dated` with a `festival_key`). |
+| `POST` | `/calendar/events` | `marketing.manage` | body: `name_th`, `name_en` (up to 80; English falls back to Thai), `rule` (`fixed` with `month` and `day`, or `dated` with `date`), `duration_days` (1 to 31), `category`, `active` | Saved owner event. `name_invalid`, `date_invalid`, `rule_invalid`, `duration_invalid`. |
+| `PUT` | `/calendar/events/:id` | `marketing.manage` | body: as `POST` | Saved event. A bundled festival changes only names, `duration_days`, and `active`. |
+| `DELETE` | `/calendar/events/:id` | `marketing.manage` | path: `id` | `{ ok }`. `409` `event_locked` for bundled festivals. |
+| `PUT` | `/calendar/lunar-dates` | `marketing.manage` | body: `festival_key`, `year` (2000 to 2100), `date` (`YYYY-MM-DD` inside `year`, or `null` to clear) | That festival's entered dates. Replaces any date already entered for the year. `date_invalid`. |
+| `GET` | `/automation-rules` | `marketing.view` | none | Automation rules, oldest first. |
+| `POST` | `/automation-rules` | `marketing.campaigns.manage` | body: `name` (up to 80), `trigger` (`birthday`, `winback`, `tier_promoted`, `points_expiry`, `festival`), `days` (0 to 365), `calendar_event_id` (festival only), `segment_id` (optional), `message` (up to 480) | Saved rule, switched off. `trigger_invalid`, `days_invalid`, `festival_invalid`. |
+| `PUT` | `/automation-rules/:id` | `marketing.campaigns.manage` | body: as `POST`; `trigger` cannot change | Saved rule. A switched-on rule needs a message. |
+| `DELETE` | `/automation-rules/:id` | `marketing.campaigns.manage` | path: `id` | `{ ok }`. `409` `automation_has_runs` once the rule has run. |
+| `POST` | `/automation-rules/:id/enable` | `marketing.campaigns.send` | body: `enabled` (boolean) | The rule. Switching on needs a message (`message_required`). |
+| `GET` | `/automation-rules/:id/preview` | `marketing.campaigns.manage` | path: `id` | `{ matched, alreadyHandled, eligible, skipped, samples, sendMode, quietHours }` for today, without writing. |
+| `GET` | `/automation-rules/:id/runs` | `marketing.view` | path: `id` | The last 200 runs: `period_key`, `status` (`pending`, `dry_run`, `sent`, `skipped`, `failed`), `skip_reason`, rendered `body`. |
+| `POST` | `/automation/run` | `marketing.campaigns.send` | body: `confirm: true` | `{ status, rules, dryRun, sent, skipped, failed }`; `status` is `done`, `quiet_hours`, or `live_unavailable`. |
+| `GET` | `/analytics/members` | `marketing.view` | query: `from`, `to` (store-local `YYYY-MM-DD`, at most 400 days apart) | `{ from, to, members: { active, joined }, repeat: { customers, repeatCustomers, rate, bills, revenue }, tierMix, points: { mode, outstanding, value }, rfm }`. `range_invalid`. |
+| `GET` | `/analytics/attribution` | `marketing.view` | query: `from`, `to`, `window` (1 to 90 days, default 7) | `{ from, to, windowDays, campaigns, automations }`; each row has `messaged`, `returned`, `redeemed`, `bills`, `revenue`, and automation rows a `dryRun` flag. `range_invalid`, `window_invalid`. |
+
+Segment `rules` are all optional and combine with AND over active customers: `tiers` (effective
+tier codes), `lastVisitWithinDays`, `lastVisitOlderThanDays` (has visited, not within the window),
+`minVisits`, `minTotalSpent` (major currency units over paid bills), `birthdayMonth` (1 to 12), and
+`consentPurpose` (latest consent for that purpose is `granted`). Unknown keys are refused.
+
+A campaign targets one saved segment over SMS. Members without a phone, without granted
+`marketing_sms` consent, or sent another campaign within `frequencyCapDays` are recorded as
+skipped. Messages render `{name}`, `{first_name}`, `{tier}`, `{points}`, and `{store_name}`.
+`dry_run` records recipients without calling a provider; `mock` hands each message to the
+in-process mock in `main/services/marketing/providers/sms.ts`. No live SMS provider exists.
+
+Facebook posts use the same send mode. `dry_run` marks a post published without calling a
+publisher; `mock` hands it to the in-process mock in
+`main/services/marketing/providers/facebook.ts`. No Graph API publisher exists. A sweep publishes
+due scheduled posts every minute while the center and Facebook flags are on.
+
+The festival calendar ships fixed-date Thai festivals and Children's Day (second Saturday of
+January). Lunar festivals (Chinese New Year, Makha Bucha, Visakha Bucha, Asahna Bucha, Buddhist
+Lent, Loy Krathong) ship without dates: the owner enters each year's date, and a year without one
+is reported in `missing` rather than guessed.
+
+Automations send SMS through the campaign send mode with the same consent, phone, quiet-hour, and
+frequency-cap rules; the cap counts campaign and automation sends together. A sweep runs every
+15 minutes while the automation flags are on. Each run is unique per rule, customer, and period
+(birthday year, last-visit date, tier audit row, first expiry date, or festival start), so a
+second sweep or a restart never sends twice. WhatsApp automation is a separate module and keeps
+its own rules.
+
+Analytics is read-only and writes no audit row. It counts paid bills with a customer, timed by
+`paid_at` (falling back to `created_at`), over store-local days. Repeat rate is the
+share of visiting members with two or more bills in the range. Points liability sums
+`points_ledger` for active members and values it at the current redeem rate in points mode. RFM
+bands use days from the last paid visit to the range end and visits inside the range: within 30
+days, `champion` (4 or more visits) or `recent`; within 90 days, `loyal` (4 or more) or `at_risk`;
+older, `lapsed`; no paid visit, `no_visits`. Attribution covers campaigns sent in the range (up to
+200) and automation rules with runs in the range; a member counts as returned after a paid bill,
+and as redeemed after a `redeem` ledger row, within `window` days after their message. Dry-run
+messages are counted; nothing was delivered, so they serve as a baseline.
+
 ### Staff and users
 
 Router: `main/routes/staff.ts`. Full path: `/api/staff`, also mounted at `/api/users`.
@@ -850,6 +960,19 @@ Router: `main/routes/printers.ts`. Full path: `/api/printers`.
 | `DELETE` | `/unprinted-kots/:id`             | `printing.execute`                      | path: `id`                                                                                                                                                             | Dismisses a listed ticket; `404` if it is not listed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `GET`    | `/delivery-slip-payment/:orderId` | `printing.execute`                      | path: `orderId`                                                                                                                                                        | `200` with optional `payment` fields `status`, `amount`, `amountDue`, `formattedAmount`, `formattedAmountDue`, `method`, `methods`, and `expectedMethod` (the order's expected collection method, absent when unknown); `404` if the order does not exist. Uses the order total when no bill exists, otherwise the latest bill or all same-order bills in that bill's split group and their stored balances.                                                                                                                                                                                                                                                                                                      |
 | `POST`   | `/print-delivery-slip`            | `printing.execute`                      | body: `orderId`, `useUnicode`, `arabicShaping`                                                                                                                         | Body `orderId` plus optional `useUnicode` and `arabicShaping`. Includes the full customer number when either `bill_delivery_show_customer_phone_always` or `bill_show_customer_phone` is on, and omits it only when both are off. Prints the delivery address, delivery note, order note, items, and payment status; an unpaid balance names the expected collection method. No bill is required: without a bill the slip shows the order total; otherwise it uses the selected bill balance(s), including any positive balance on refund-marked bills, as the amount due. Paid bills show the captured method(s) and total; refunds retain their refund status; see [product invariants](product-invariants.md). |
+
+### Kitchen ticket layouts
+
+Router: `main/routes/printer-kot-layout.ts`. Full path: `/api/printer-kot-layout`. Every route
+requires `printers.manage`; every route except `DELETE` returns `404` for an unknown printer.
+
+| Method   | Path                  | Parameters                                 | Response                                                                                                                                       |
+| -------- | --------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/:printerId`         | path: `printerId`                          | `{ layout, head }`; `layout` is `null` for the built-in ticket, `head` gives the print-head dots and resolution.                                |
+| `PUT`    | `/:printerId`         | path: `printerId`; body: `KotLayoutConfig` | `{ layout }` after normalizing; other printers' layouts are untouched. `400` when the body is not an object or has another `schemaVersion`.     |
+| `DELETE` | `/:printerId`         | path: `printerId`                          | `{ success: true }`; the printer goes back to the built-in ticket.                                                                             |
+| `POST`   | `/:printerId/preview` | body: `layout` (or `null`), `sample`       | `{ units, columns, raster, head }` for a sample ticket; prints nothing. `400` on an invalid layout.                                            |
+| `POST`   | `/:printerId/test`    | body: `layout` (or `null`), `sample`       | `{ success: true }` after printing the sample ticket, creating no order; `502` with `error` when printing fails.                               |
 
 ### Merchant print templates
 
@@ -1381,7 +1504,7 @@ The routes that are not forwards:
 | `POST` | `/api/auth/login` | none, `loginAuthRateLimit` + shared failed-login limiter | Body `{ staff_code }` for code-only login: exactly 4 numeric digits, matched against active accounts' staff-code, PIN and password hashes. Also accepts `identifier` (staff name/email; `email` is accepted) plus `password` for existing API clients. Returns `{ access_token, user: { id, name, email, role } }`; the token expires at the next 06:00 in the store time zone. `400` for invalid code format or missing credentials; `401 ambiguous_credentials` if several active accounts match; `401` for bad credentials with `attempts_remaining`; `429` after 5 failed attempts across local login listeners; `403` without `server-app.use`. |
 | `GET`  | `/api/auth/me`              | `ROLE_ACCESS.serverApp`                                                                 | `{ user: { id, name, email, role, has_pin, permission_ids, authorization_revision } }`                                                                                                                                                                                                                                                                                              |
 | `POST` | `/api/auth/logout`     | `ROLE_ACCESS.serverApp`                                  | `{ success: true }`, revoking the token                                                                                                                                                                                                                                                                  |
-| `POST` | `/api/guest/join`      | none, `serverAppApiRateLimit` + 30 refused joins per 10 minutes per IP | Body `table_id` plus one of `device_token` (a phone already in the open session), `table_token` (the slip QR's `t`) or `sticker` (the sticker QR's `s`), with `unlock_key` once the guest has tapped to start. `{ table, device_token }`; `404` for an unknown table, `410` `qr_expired` for a code that is not current, `429` `devices_full` past 20 phones in the session. A sticker at a table with no open session answers `409` `table_not_open` without `unlock_key`, `202` `waiting_for_staff` while staff have not answered that key, and `409` `unlock_declined` once they turn it down. |
+| `POST` | `/api/guest/join`      | none, `serverAppApiRateLimit` + 30 refused joins per 10 minutes per IP | Body `table_id` plus one of `device_token` (a phone already in the open session), `table_token` (the slip QR's `t`) or `sticker` (the sticker QR's `s`), with `unlock_key` once the guest has tapped to start. `{ table, device_token }`; `404` for an unknown table, `410` `qr_expired` for a code that is not current, `429` `devices_full` past 20 phones in the session. A sticker at a table with no open session opens one while Cloud QR Ordering accepts orders automatically; otherwise it answers `409` `table_not_open` without `unlock_key`, `202` `waiting_for_staff` while staff have not answered that key, and `409` `unlock_declined` once they turn it down. |
 | `GET`  | `/api/guest/table`     | none, `serverAppApiRateLimit`                            | `{ table: { id, name } }` for an active table named by `?table_id=` whose open session holds the phone `?d=` or matches the slip token `?t=`; `404` for an unknown table, `410` `qr_expired` otherwise.                                                                                                      |
 | `GET`  | `/api/guest/menu`      | none, `serverAppApiRateLimit`                            | `{ categories, products }` fetched from the main API as the Guest account, with product cost and inventory-linking fields removed. One read serves every guest for 30 seconds; a successful catalog write drops it.                                                                                      |
 | `POST` | `/api/guest/order`     | none, `serverAppApiRateLimit` + 60 per 10 minutes per IP | Body `table_id`, `device_token`, `items`, `special_instructions`, `idempotency_key`. Rebuilds the lines from the catalog (add-on names and prices never come from the request); each line's quantity is a whole number from 1 to 50, at most 100 items in all, and a body over 100 KB answers `413` `body_too_large`. It then creates the table's order or appends to its open one as the Guest account and prints the kitchen ticket. Orders for one table run one at a time, so guests ordering together share one bill. `idempotency_key` (8 to 80 letters, digits, `_` or `-`) is required, `400` `idempotency_key_required` without it; a retry with a key already used answers from the stored result without printing again, before any limit is checked. In one transaction a phone then waits 2 seconds between orders (`429` `order_cooldown` with `retry_after`), and an order that takes the session past 20 orders or 150 items is held for staff (`202` `order_held`, the same answer for every resend, `409` `order_rejected` once staff turn it down). `201 { success, order_number }`. |
@@ -1400,14 +1523,16 @@ All four `/api/guest/*` routes answer `403` with `code` `guest_ordering_disabled
 `guest_qr_ordering_enabled` setting is `false`. A phone joins the table's open guest session once:
 the slip QR's `t` (an HMAC of the session id under the `guest_qr_secret` setting) joins on its own,
 and the sticker QR's `s` (an HMAC of the table id and its sticker version) joins whatever session
-is open, so friends arriving later share the bill. The guest view joins from a sticker only after the
-guest taps to start; at a table with no open session that tap opens one `unlock_request` staff alert
-per table, and the view asks again every 3 seconds until staff unlock the table. A join
+is open, so friends arriving later share the bill. The guest view joins from a sticker as soon as it
+loads; at a table with no open session it asks the guest to tap, that tap opens one `unlock_request`
+staff alert per table, and the view asks again every 3 seconds until staff unlock the table. While
+Cloud QR Ordering is enabled with automatic acceptance, a sticker join at a table with no open
+session opens one instead, recorded as `unlocked` with no staff actor. A join
 returns a random device token, stored as a SHA-256 hash in `guest_session_devices`, that the phone
 sends with its orders; a new session drops every phone of the old one. An unknown table answers
 `404`; a known table without a matching open session answers `410` `qr_expired`, and the guest view
 asks for a new QR from staff, or for another tap when it came from a sticker.
-`GET /api/guest/table` also accepts the sticker code `s`, for the table name on the tap screen.
+`GET /api/guest/table` also accepts the sticker code `s`.
 `POST /api/tables/:id/guest-session` puts the slip token in the link as `t`, builds
 the link on `guest_qr_public_base_url` when it is set (otherwise the shop-network address), and
 reports `public`. The Server App's `trust proxy` accepts `X-Forwarded-For` only from the address in

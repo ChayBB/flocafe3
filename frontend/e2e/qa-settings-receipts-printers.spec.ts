@@ -49,6 +49,13 @@ async function login(page: Page): Promise<void> {
   await page.waitForURL((u) => !u.pathname.includes('/auth/login'), { timeout: 30_000 });
 }
 
+async function openKotSection(page: Page, id: string): Promise<void> {
+  const section = page.getByTestId(`kot-section-${id}`);
+  if ((await section.count()) === 0) return;
+  const toggle = section.getByRole('button').first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+}
+
 async function openPrintersTab(page: Page): Promise<void> {
   await page.goto(`${BASE}/settings?tab=receipts-printers`);
   await expect(page.locator('select').first()).toBeVisible({ timeout: 30_000 });
@@ -389,6 +396,7 @@ test.describe('@ci-tier2 Settings > Printers', () => {
           .last()
           .getByTitle('Edit', { exact: true })
           .click();
+        await openKotSection(page, 'layout');
         const box = page.getByTestId('printer-kot-layout');
         const toggle = box.getByRole('button', { name: 'Print layout', exact: true });
         if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
@@ -431,12 +439,17 @@ test.describe('@ci-tier2 Settings > Printers', () => {
     const beep = async () =>
       (
         (await (await page.request.get(`${BASE}/api/printers`, { headers })).json())
-          .printers as Array<{ id: string; beep_before_print: string; beep_count: number }>
+          .printers as Array<{
+          id: string;
+          beep_before_print: string;
+          beep_count: number;
+          beep_pattern: string | null;
+        }>
       ).find((p) => p.id === printerId);
     try {
       expect((await beep())?.beep_before_print).toBe('off');
       await openPrintersTab(page);
-      const choose = async (label: string, count?: string) => {
+      const openForm = async () => {
         await page
           .locator('div')
           .filter({ has: page.getByText('E2E Beep Printer', { exact: true }) })
@@ -444,18 +457,49 @@ test.describe('@ci-tier2 Settings > Printers', () => {
           .last()
           .getByTitle('Edit', { exact: true })
           .click();
-        await page.getByLabel('Beep before printing').selectOption({ label });
-        if (count) await page.getByLabel('Number of beeps').selectOption({ label: count });
+        await openKotSection(page, 'buzzer');
+      };
+      const choose = async (label: string, output?: string) => {
+        await openForm();
+        await page.getByLabel('Alert sound pattern').selectOption({ label });
+        if (output) await page.getByLabel('Sound through').selectOption({ label: output });
         await page.getByRole('button', { name: 'Update', exact: true }).click();
       };
-      await choose('Buzzer on drawer port (pin 5)', '2 beeps');
-      await expect
-        .poll(async () => {
-          const p = await beep();
-          return `${p?.beep_before_print}:${p?.beep_count}`;
-        })
-        .toBe('drawer_pin5:2');
-      await choose('Off');
+      const saved = async () => {
+        const p = await beep();
+        return `${p?.beep_before_print}:${p?.beep_count}:${p?.beep_pattern}`;
+      };
+      await openForm();
+      const patternSelect = page.getByLabel('Alert sound pattern');
+      await expect(patternSelect.locator('option')).toHaveText([
+        'No sound',
+        '1 beep (classic)',
+        '2 beeps (classic)',
+        'Pattern 6 — 2 short, 1 long, 2 short (2.75 s)',
+        'Pattern 7 — Short–long alternating (3.15 s)',
+        'Pattern 8 — 2 short × 3 sets (3.55 s)',
+        'Pattern 9 — 3 short, 1 long × 2 sets (4.20 s) — recommended',
+        'Pattern 10 — Speeding up (4.50 s)',
+      ]);
+      await patternSelect.selectOption('kot_pattern_09');
+      await expect(page.getByTestId('printer-beep-total')).toHaveText('4.20 s in total');
+      await expect(page.getByTestId('printer-beep-rhythm').locator('[data-tone="on"]')).toHaveCount(
+        8,
+      );
+      await page.getByRole('button', { name: 'Preview sound' }).click();
+      await expect(page.getByText('Playing the preview through the speaker')).toBeVisible();
+      await page.getByRole('button', { name: 'Stop sound' }).click();
+      await expect(page.getByRole('button', { name: 'Preview sound' })).toBeVisible();
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+      await choose(
+        'Pattern 9 — 3 short, 1 long × 2 sets (4.20 s) — recommended',
+        'Buzzer on drawer port (pin 5)',
+      );
+      await expect.poll(saved).toBe('drawer_pin5:1:kot_pattern_09');
+      await choose('2 beeps (classic)');
+      await expect.poll(saved).toBe('drawer_pin5:2:null');
+      await choose('No sound');
       await expect.poll(async () => (await beep())?.beep_before_print).toBe('off');
     } finally {
       await page.request.delete(`${BASE}/api/printers/${printerId}`, { headers });

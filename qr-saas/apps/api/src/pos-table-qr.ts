@@ -199,7 +199,7 @@ export function posTableQr({ sql, authorize, publicOrigin }: Options) {
             ))
           FOR UPDATE
         `;
-          if (!table) return reply(409, { error: 'table closed' });
+          if (!table) return reply(409, { error: 'table closed', code: 'TABLE_NOT_OPEN' });
           await enterTenant(tx, { tenantId: table.tenant_id, branchId: table.branch_id });
           if (!(await moduleEnabled(tx, table.tenant_id, table.branch_id, 'qr_ordering')))
             return reply(403, { error: 'qr_ordering_disabled', code: 'qr_ordering_disabled' });

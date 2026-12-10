@@ -285,9 +285,41 @@ default). The printer form shows KOT settings only for a KOT printer and printer
 for a cashier printer. These flags shape the settings form only; kitchen routing and the default
 bill printer are unchanged.
 
-**Settings > Printers > Print layout** (`kot_print_layout`) chooses whether a kitchen ticket holds
-every item sent together (`combined`, the default) or each menu line prints on its own ticket
-(`separate`). Items from different orders never share a ticket.
+A KOT printer's form shows a **Kitchen ticket (KOT)** panel with two modes. **General**, the
+default, prints the built-in kitchen ticket and shows the buzzer, **Print layout**, and paper
+settings as they were before. **Print layout** (`kot_print_layout`) chooses whether a kitchen
+ticket holds every item sent together (`combined`, the default) or each menu line prints on its own
+ticket (`separate`). Items from different orders never share a ticket. These controls save with the
+printer form or their own save button.
+
+**Advanced** (available once the printer is saved) prints with the printer's own layout and shows
+six sections: **Preset**, **Font size**, **Ticket layout** (which also holds **Print layout**),
+**Information shown**, **Buzzer**, and **Paper and margins**, beside a live preview of a sample
+order. Switching mode takes effect at once and never deletes the layout: General only switches it
+off (`active: false`), and switching back restores it. Presets **A - Compact**,
+**B - Standard**, and **C - Large**, or **Custom**, set font sizes for the table, item names,
+quantities, notes and options, and details (in screen pixels at 96 per inch, converted to the
+printer's resolution), plus spacing, separators, footer lines, the quantity position and format,
+the note style, and which header details print. Item names, quantities, notes, options, and order
+notes always print. **Ticket layout > Items** can merge identical lines (same options and notes)
+into one with the summed quantity, and sort items by menu category with optional category
+headings; uncategorized items print last under "Other". **Information shown** also controls two
+banners: "Add-on order #N" on tickets for items sent after the first round of the order (items
+created within 5 seconds of each other count as one round), and "Reprint" when every item on the
+ticket already printed on that station since the app started (tracked in memory for 12 hours).
+Change tickets for cancelled or takeaway items never show these banners.
+
+The preview estimates the paper length and warns when text is too large for the head; **Compare
+paper** estimates the length of the current sample with the built-in ticket and presets A, B, and
+C. **Save ticket** stores the layout for that printer only (`printer_kot_layout`, keyed by printer
+id); **Reset to standard** returns the form to preset B, and **Test print** prints the sample order
+with the unsaved values without creating an order. Under **Template**, a layout can be
+copied from another KOT printer, exported to a JSON file, or imported from one; these change the
+form only until **Save ticket**. A layout applies to ESC/POS
+kitchen tickets over USB and the network; the browser and WebUSB paths keep the built-in ticket,
+and the panel says so for a WebUSB printer or a browser terminal set to Browser Print.
+On a printer without raster support, sizes round to normal or double height and boxed or
+white-on-black notes print bold.
 
 The backend sends jobs to each printer one at a time, in the order they arrive, with a short pause
 between them (`main/printers/print-queue.ts`). A printer is identified by its IP address and port,

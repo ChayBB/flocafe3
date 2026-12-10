@@ -54,6 +54,11 @@ async function openPrinter(page: Page, ip: string): Promise<void> {
     .first()
     .getByTitle('Edit')
     .click();
+  await expect(page.getByTestId('kot-mode')).toBeVisible();
+  const section = page.getByTestId('kot-section-paper');
+  if ((await section.count()) === 0) return;
+  const toggle = section.getByRole('button').first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
 }
 
 test.describe('@ci-tier2 Paper feed and cut', () => {

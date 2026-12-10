@@ -174,58 +174,15 @@ async function main() {
     (db.prepare('SELECT status FROM order_items WHERE id = ?').get(itemId) as any).status;
 
   try {
-    for (const [role, headers] of [
-      ['owner', ownerAuth],
-      ['manager', managerAuth],
-      ['cashier', cashierAuth],
-      ['server', waiterAuth],
-      ['chef', chefAuth],
+    for (const [role, headers, allowed] of [
+      ['owner', ownerAuth, true],
+      ['manager', managerAuth, true],
+      ['cashier', cashierAuth, false],
+      ['server', waiterAuth, true],
+      ['chef', chefAuth, false],
     ] as const) {
-      const order = seedOrderWithItem(db, `PREPARING-BLOCK-${role}`, 'prod-cancel', 'preparing', 1);
-      const stockBefore = stockOf(db, 'prod-cancel');
-      for (const body of [{}, { override_pin: '1234' }]) {
-        const response = await cancel(order.orderId, order.itemId, body, headers);
-        assertEqualOrThrow(
-          response.status,
-          409,
-          `${role} cannot cancel preparing items even with manager approval`,
-        );
-        assertEqualOrThrow(
-          response.data.code,
-          'ITEM_PREPARING',
-          'the preparing policy is explicit',
-        );
-      }
-      assertEqualOrThrow(
-        itemStatus(order.itemId),
-        'preparing',
-        'rejected cancellation preserves the item',
-      );
-      assertEqualOrThrow(
-        stockOf(db, 'prod-cancel'),
-        stockBefore,
-        'rejected cancellation preserves stock',
-      );
-      assertEqualOrThrow(
-        db.prepare('SELECT total FROM orders WHERE id = ?').get(order.orderId).total,
-        100,
-        'rejected cancellation preserves the total',
-      );
-      assertEqualOrThrow(
-        db
-          .prepare('SELECT COUNT(*) AS count FROM order_audit_log WHERE order_id = ?')
-          .get(String(order.orderId)).count,
-        0,
-        'rejected cancellation writes no mutation audit',
-      );
-      assertEqualOrThrow(
-        db
-          .prepare('SELECT COUNT(*) AS count FROM order_items WHERE order_id = ?')
-          .get(order.orderId).count,
-        1,
-        'no void adjustment was inserted',
-      );
       if (role === 'manager' || role === 'owner') {
+        const order = seedOrderWithItem(db, `PREPARING-ORDER-${role}`, 'prod-cancel', 'preparing');
         const response = await api(baseUrl, `/api/orders/${order.orderId}/status`, {
           method: 'PATCH',
           body: { status: 'cancelled', override_pin: '1234' },
@@ -247,6 +204,38 @@ async function main() {
           'whole-order rejection preserves the item',
         );
       }
+      const order = seedOrderWithItem(
+        db,
+        `PREPARING-CANCEL-${role}`,
+        'prod-cancel',
+        'preparing',
+        1,
+      );
+      const stockBefore = stockOf(db, 'prod-cancel');
+      const response = await cancel(order.orderId, order.itemId, {}, headers);
+      if (!allowed) {
+        assertEqualOrThrow(response.status, 403, `${role} cannot cancel a preparing item`);
+        assertEqualOrThrow(itemStatus(order.itemId), 'preparing', 'rejection keeps the item');
+        continue;
+      }
+      assertEqualOrThrow(response.status, 200, `${role} cancels a preparing item without a PIN`);
+      const row = db
+        .prepare('SELECT status, service_change FROM order_items WHERE id = ?')
+        .get(order.itemId) as any;
+      assertEqualOrThrow(row.status, 'cancelled', 'the preparing item is cancelled');
+      assertEqualOrThrow(row.service_change, 'cancelled', 'the KDS is told about the cancellation');
+      assertEqualOrThrow(
+        stockOf(db, 'prod-cancel'),
+        stockBefore + 1,
+        'cancelling a preparing item restores stock like any cancel',
+      );
+      assertEqualOrThrow(
+        db
+          .prepare('SELECT COUNT(*) AS count FROM order_items WHERE order_id = ?')
+          .get(order.orderId).count,
+        1,
+        'no void adjustment was inserted',
+      );
     }
     {
       const order = seedOrderWithItem(db, 'PREPARING-DURING-PIN', 'prod-cancel', 'ready');
@@ -263,6 +252,11 @@ async function main() {
         response.status,
         409,
         'preparation is checked again after asynchronous PIN verification',
+      );
+      assertEqualOrThrow(
+        response.data.code,
+        'ITEM_STATUS_CHANGED',
+        'a ready-item void does not turn into a cancel',
       );
       assertEqualOrThrow(
         itemStatus(order.itemId),
@@ -456,9 +450,10 @@ async function main() {
 
       const started = seedOrderWithItem(db, 'CANCEL-WAITER-STARTED', 'prod-cancel', 'preparing');
       const startedByServer = await cancel(started.orderId, started.itemId, {}, waiterAuth);
-      assertOrThrow(
-        startedByServer.status === 409,
-        `a server cannot void an item the kitchen started while it is preparing (got ${startedByServer.status})`,
+      assertEqualOrThrow(
+        startedByServer.status,
+        200,
+        'a server cancels an item the kitchen started, and the kitchen gets a cancellation ticket',
       );
     }
     {

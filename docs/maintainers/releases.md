@@ -105,14 +105,16 @@ write` and `organization read` scopes.
 To check a release, open a served chunk in the packaged app and look for a `//# chunkId=` comment,
 then confirm the symbol sets under Error tracking settings in PostHog.
 
-## Windows firewall rule for Secure Network
+## Windows firewall rules for LAN devices
 
 The NSIS installer includes [`build/installer.nsh`](../../build/installer.nsh), wired through
-`build.nsis.include`. On install it deletes and recreates one inbound rule named
-`FloCafe Secure Network`, scoped to the installed program, TCP ports `443,3441-3470`, the Private
-profile, and the local subnet; on uninstall it deletes only that rule. The rule needs an elevated
-installer. When the installer is not elevated, `netsh` fails quietly and Settings offers a one-time
-**Allow other devices in Windows Firewall** action that shows a single Windows elevation prompt. The
+`build.nsis.include`; the update-only installer mirrors it. On install it deletes and recreates two
+inbound rules scoped to the installed program, the Private profile, and the local subnet:
+`FloCafe LAN` for the plain-HTTP surfaces (TCP `3001-3012`, covering the API, KDS, and Server App
+port fallbacks) and `FloCafe Secure Network` for HTTPS (TCP `443,3441-3470`). Uninstall deletes only
+those two rules. The rules need an elevated installer, and the default per-user install is not
+elevated, so `netsh` usually fails quietly; Settings then offers a one-time **Allow other devices in
+Windows Firewall** action that recreates both rules behind a single Windows elevation prompt. The
 installer and uninstaller never touch certificate stores, so a device's trust in the FloCafe CA is
 never removed silently. The APPX packages do not run installer scripts and create no firewall rule.
 `tests/secure-network-windows.test.ts` pins the rule's scope and keeps the installer and the app's

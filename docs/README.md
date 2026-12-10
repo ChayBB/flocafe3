@@ -91,6 +91,20 @@ was rejected, so a future reader does not re-open a settled question.
 | [0004-data-only-tax-packs.md](decisions/0004-data-only-tax-packs.md) | Country tax packs are data, never executable plugins. |
 | [0005-owner-configurable-permissions-with-fixed-context-policy.md](decisions/0005-owner-configurable-permissions-with-fixed-context-policy.md) | Permissions are owner-configurable; sensitive context-policy checks are not. |
 
+## Marketing and Membership Center
+
+The membership, SMS campaign, and Facebook post modules are built and switched off by default.
+The plan and progress pages describe later phases pending approval; move them to an issue or spec
+once those phases are built.
+
+| Page | Subject |
+| --- | --- |
+| [EXISTING_SYSTEM_AUDIT.md](marketing/EXISTING_SYSTEM_AUDIT.md) | What customers, loyalty, promotions, smart menu, QR, and messaging code already provides. |
+| [GAP_ANALYSIS.md](marketing/GAP_ANALYSIS.md) | Requested capabilities against the existing modules: reuse, extend, or new. |
+| [IMPLEMENTATION_PLAN.md](marketing/IMPLEMENTATION_PLAN.md) | Phases, flags, migrations, risks, and verification. |
+| [ARCHITECTURE.md](marketing/ARCHITECTURE.md) | Marketing module boundaries, files, permissions, tables, and data-protection behaviour. |
+| [PROGRESS.md](marketing/PROGRESS.md) | Built phases, test evidence, known issues, and next actions. |
+
 ## Operator guides
 
 These sit at flat paths under `docs/` because they are referenced from outside this tree: the
@@ -107,3 +121,12 @@ metadata. Do not move them without a coordinated change to those references.
 
 - [`images/flo-cafe-pos.webp`](images/flo-cafe-pos.webp): the POS screenshot used in `README.md`
   and in the Linux AppStream metadata. Do not move it.
+
+## Upstream integration
+
+- [Safe upstream merge protocol](protocols/SAFE_UPSTREAM_MERGE.md)
+- [Merge checklist](protocols/MERGE_CHECKLIST.md)
+- [Rollback protocol](protocols/ROLLBACK_PROTOCOL.md)
+- [Protected features](protocols/PROTECTED_FEATURES.md)
+- [Approval gates](protocols/MERGE_APPROVAL_GATES.md)
+- [Runtime isolation](protocols/RUNTIME_ISOLATION.md)

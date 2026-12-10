@@ -33,6 +33,8 @@ import {
 } from '../services/promotions';
 import { notifyKdsUpdate, notifyOrderUpdated } from '../services/kds';
 import { printReceipt } from '../services/receipt';
+import { pulseCashDrawerForPayments } from '../printers/thermal';
+import { resolveStaffBillPrinter } from './printers';
 import { sortBillItems } from '../lib/bill-item-order';
 import { billRetentionRoutes } from './bill-retention';
 import { isOrderPrepaidById } from '../services/service-model';
@@ -3678,6 +3680,7 @@ function applyPaymentBatch(
     orderFullyPaid,
     ...(kitchenStatus.overridden ? { kitchenDeliveryOverridden: true } : {}),
   };
+  receivedPaymentLines.set(result, newPayments);
   if (idempotencyKey && requestHash && idempotencyUserId) {
     db.prepare(
       'INSERT INTO payment_idempotency (user_id, idempotency_key, bill_id, request_hash, response_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -3691,6 +3694,17 @@ function applyPaymentBatch(
     );
   }
   return result;
+}
+
+/** Lines a committed batch just received; kept off the response so replays never re-pulse. */
+const receivedPaymentLines = new WeakMap<object, unknown[]>();
+
+function openCashDrawerForReceivedPayments(result: object, actorUserId: unknown): void {
+  const lines = receivedPaymentLines.get(result);
+  if (!lines?.length) return;
+  void pulseCashDrawerForPayments(lines, resolveStaffBillPrinter(getDatabase(), actorUserId)).catch(
+    (error) => console.error('[Printer] Cash drawer pulse failed:', error),
+  );
 }
 
 interface InFlightPaymentAttempt {
@@ -3910,6 +3924,7 @@ router.post(
       );
       operationCommitted = true;
       resolveAttempt?.(result);
+      openCashDrawerForReceivedPayments(result, idempotencyUserId);
 
       if (result.orderFullyPaid) {
         await handlePostPaymentRelease(db, result.bill.order_id, idempotencyUserId);
@@ -4186,6 +4201,7 @@ router.post(
       );
       operationCommitted = true;
       resolveAttempt?.(result);
+      openCashDrawerForReceivedPayments(result, idempotencyUserId);
 
       if (result.orderFullyPaid) {
         await handlePostPaymentRelease(db, result.bill.order_id, idempotencyUserId);

@@ -33,14 +33,16 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { readLanguageOverride, writeLanguageOverride } from '@/lib/i18n';
+import {
+  guestOrderAccessMessage,
+  isGuestOrderAccessCode,
+  readGuestOrderAccess,
+  type GuestOrderAccess,
+} from '@/lib/cloud-guest-order';
 import { isTableBackup, isTableMain } from '@/lib/table-staff';
 import type { Language } from '@/lib/i18n/languages';
 import { usePosSettingsStore } from '@/store/pos-settings';
-import {
-  HEADER_PILL_FILLED,
-  HEADER_WHITE_ACTION,
-  ServerAppHeader,
-} from '@/components/server-app/ServerAppHeader';
+import { HEADER_WHITE_ACTION, ServerAppHeader } from '@/components/server-app/ServerAppHeader';
 import { StaffProfile } from '@/components/server-app/StaffProfile';
 import {
   clampFontScale,
@@ -298,21 +300,21 @@ const guestJoinBody = (
 });
 
 const STAFF_DARK_KEY = 'flocafe:server-app-dark';
+const GUEST_DARK_KEY = 'flocafe-guest-dark';
 
-/** Staff start in daylight unless they explicitly chose dark mode on this device. */
-function readStaffDark(): boolean {
+/** Staff and guests start in daylight unless they chose dark mode on this device. */
+function readStoredDark(key: string): boolean {
   try {
-    const stored =
-      typeof window === 'undefined' ? null : window.localStorage.getItem(STAFF_DARK_KEY);
+    const stored = typeof window === 'undefined' ? null : window.localStorage.getItem(key);
     return stored === '1';
   } catch {
     return false;
   }
 }
 
-function writeStaffDark(dark: boolean) {
+function writeStoredDark(key: string, dark: boolean) {
   try {
-    window.localStorage.setItem(STAFF_DARK_KEY, dark ? '1' : '0');
+    window.localStorage.setItem(key, dark ? '1' : '0');
   } catch {}
 }
 
@@ -584,7 +586,7 @@ export default function ServerStandalonePage() {
   const guestMenuPrefetchRef = useRef<{
     startedAt: number;
     request: Promise<Settled<AxiosResponse>>;
-    join: { key: string; request: Promise<Settled<AxiosResponse>> } | null;
+    join: { key: string; request: Promise<Settled<AxiosResponse>> };
   } | null>(null);
   const [guestTable, setGuestTable] = useState<{ id: string; name: string } | null>(null);
   const customerFacingRef = useRef(true);
@@ -609,6 +611,7 @@ export default function ServerStandalonePage() {
   }, []);
   const [guestDeviceToken, setGuestDeviceToken] = useState<string | null>(null);
   const [guestOrder, setGuestOrder] = useState<GuestOrder | null>(null);
+  const [guestOrderAccess, setGuestOrderAccess] = useState<GuestOrderAccess | null>(null);
   const [guestOrderLoaded, setGuestOrderLoaded] = useState(false);
   const [guestOrderAsOf, setGuestOrderAsOf] = useState<string | null>(null);
   const [guestHistoryOpen, setGuestHistoryOpen] = useState(false);
@@ -1175,13 +1178,14 @@ export default function ServerStandalonePage() {
     let cancelled = false;
     const load = () =>
       api
-        .get<{ order: GuestOrder | null; as_of: string }>('/api/guest/order', {
+        .get<{ order: GuestOrder | null; as_of: string; order_access?: unknown }>('/api/guest/order', {
           params: { table_id: guestTable.id, d: guestDeviceToken },
         })
         .then((res) => {
           if (cancelled) return;
           setGuestOrder(res.data.order);
           setGuestOrderAsOf(res.data.as_of);
+          setGuestOrderAccess(readGuestOrderAccess(res.data.order_access));
         })
         .catch(() => {})
         .finally(() => {
@@ -1256,19 +1260,14 @@ export default function ServerStandalonePage() {
       // Without a staff token the guest join cannot depend on /info or /me, so it races the menu.
       const storedDevice = readGuestDevice(guestDeviceStorageKey(guestTableId));
       const sticker = guestTableToken ? null : guestSticker;
-      const joinBody =
-        sticker && !storedDevice
-          ? null
-          : guestJoinBody(guestTableId, storedDevice, guestTableToken, sticker, null);
+      const joinBody = guestJoinBody(guestTableId, storedDevice, guestTableToken, sticker, null);
       guestMenuPrefetchRef.current = {
         startedAt: Date.now(),
         request: settle(api.get('/api/guest/menu')),
-        join: joinBody
-          ? {
-              key: JSON.stringify(joinBody),
-              request: settle(api.post('/api/guest/join', joinBody)),
-            }
-          : null,
+        join: {
+          key: JSON.stringify(joinBody),
+          request: settle(api.post('/api/guest/join', joinBody)),
+        },
       };
     }
     // A guest phone has no staff token, so it skips the guaranteed-401 /me round trip.
@@ -1607,19 +1606,8 @@ export default function ServerStandalonePage() {
     const done = () => {
       if (!cancelled) setGuestChecked(true);
     };
+    // A sticker at an open table goes straight to the menu; only a closed table asks for a tap.
     const sticker = guestTableToken ? null : guestSticker;
-    if (sticker && !storedDevice && !guestTapped) {
-      api
-        .get('/api/guest/table', { params: { table_id: guestTableId, s: sticker } })
-        .then((res) => {
-          if (!cancelled) setGuestGate({ kind: 'tap', table: res.data.table });
-        })
-        .catch(fail)
-        .finally(done);
-      return () => {
-        cancelled = true;
-      };
-    }
     if (guestTapped && !guestUnlockKeyRef.current) {
       guestUnlockKeyRef.current = createPaymentIdempotencyKey();
     }
@@ -1635,7 +1623,7 @@ export default function ServerStandalonePage() {
       sticker && guestTapped ? guestUnlockKeyRef.current : null,
     );
     const joinPromise =
-      fresh && prefetched.join?.key === JSON.stringify(joinBody)
+      fresh && prefetched.join.key === JSON.stringify(joinBody)
         ? prefetched.join.request.then((result) => {
             if (!result.response) throw result.error;
             return result.response;
@@ -2440,7 +2428,13 @@ export default function ServerStandalonePage() {
       } else if (code === 'order_rejected') {
         guestAttemptRef.current = null;
         showError(t('guestOrderRejected'));
-      } else if (code === 'qr_expired') {
+      } else if (
+        isGuestOrderAccessCode(code) &&
+        guestOrderAccessMessage({ state: '', code }) !== 'orderAccessSessionExpired'
+      ) {
+        setGuestOrderAccess({ state: '', code });
+        showError(t(guestOrderAccessMessage({ state: '', code }) ?? 'orderAccessClosed'));
+      } else if (code === 'qr_expired' || isGuestOrderAccessCode(code)) {
         // The party's session ended; a sticker can join the next one after another tap.
         removeGuestDevice(guestDeviceStorageKey(guestTable.id));
         if (guestSticker) {
@@ -2670,8 +2664,11 @@ export default function ServerStandalonePage() {
   }, [activeServeConfirmFlag, selectedTableId]);
   // A guest's table stops taking orders once anyone has asked for its bill, as the server enforces.
   const guestBillLocked = !user && Boolean(guestOrder?.bill_requested_at);
+  // The store, POS or table may stop guest orders; the server refuses them either way.
+  const guestAccessMessage = user ? null : guestOrderAccessMessage(guestOrderAccess);
   const orderingLocked =
     guestBillLocked ||
+    guestAccessMessage !== null ||
     awaitingPayment(currentOrder) ||
     awaitingPayment(activeTable?.activeOrder || activeTable?.current_order);
   const headerTableText = activeTable
@@ -2884,18 +2881,16 @@ export default function ServerStandalonePage() {
           ranks: staffBestsellers.ranks,
         }
       : null;
-  // Customers ordering from a table QR always see the day theme; staff pick theirs on this device.
+  // Customers ordering from a table QR and staff each keep their own theme on this device.
   const customerFacing = !user;
-  const [staffDark, setStaffDark] = useState(() => readStaffDark());
-  const staffSeesDark = staffDark;
-  const toggleStaffDark = () => {
-    writeStaffDark(!staffSeesDark);
-    setStaffDark(!staffSeesDark);
+  const [staffDark, setStaffDark] = useState(() => readStoredDark(STAFF_DARK_KEY));
+  const [guestDark, setGuestDark] = useState(() => readStoredDark(GUEST_DARK_KEY));
+  const seesDark = customerFacing ? guestDark : staffDark;
+  const toggleDark = () => {
+    writeStoredDark(customerFacing ? GUEST_DARK_KEY : STAFF_DARK_KEY, !seesDark);
+    (customerFacing ? setGuestDark : setStaffDark)(!seesDark);
   };
-  useEffect(() => {
-    if (customerFacing) return holdDarkClass(false);
-    return holdDarkClass(staffDark);
-  }, [customerFacing, staffDark]);
+  useEffect(() => holdDarkClass(seesDark), [seesDark]);
   useRootFontScale(fontScale, Boolean(user));
   const waitingForGuest =
     !user && (guestTableId === undefined || (!!guestTableId && !guestChecked));
@@ -3326,8 +3321,8 @@ export default function ServerStandalonePage() {
         onTablesChanged={() => void refreshLive()}
         language={language}
         onLanguage={chooseLanguage}
-        dark={staffSeesDark}
-        onDark={toggleStaffDark}
+        dark={seesDark}
+        onDark={toggleDark}
         fontScale={fontScale}
         onFontScale={(next) => {
           const scale = clampFontScale(next);
@@ -3406,8 +3401,8 @@ export default function ServerStandalonePage() {
             : undefined
         }
         tableSelectionDisabled={sending}
-        dark={staffSeesDark}
-        onDark={user ? toggleStaffDark : undefined}
+        dark={seesDark}
+        onDark={toggleDark}
         onHistory={() => (user ? setOrderedItemsOpen(true) : setGuestHistoryOpen(true))}
         historyDisabled={user ? !activeTable : !guestTable}
         staffButton={
@@ -3427,31 +3422,20 @@ export default function ServerStandalonePage() {
               </span>
             </button>
           ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => setTableQrOpen(true)}
-                disabled={!guestTable || !guestDeviceToken}
-                aria-label={t('showQr')}
-                title={tTables('guestQrButton')}
-                data-testid="server-app-table-qr-button"
-                className={`${HEADER_WHITE_ACTION} min-w-0 max-w-[8rem] shrink! sm:max-w-[11rem]`}
-              >
-                <QrCode size={17} aria-hidden="true" className="shrink-0 text-brand" />
-                <span data-testid="server-app-qr-label" className="truncate">
-                  {t('showQr')}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowLogin(true)}
-                title={tAuth('signIn')}
-                data-testid="server-app-login-button"
-                className={HEADER_PILL_FILLED}
-              >
-                {t('staffButton')}
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setTableQrOpen(true)}
+              disabled={!guestTable || !guestDeviceToken}
+              aria-label={t('showQr')}
+              title={tTables('guestQrButton')}
+              data-testid="server-app-table-qr-button"
+              className={`${HEADER_WHITE_ACTION} min-w-0 max-w-[8rem] shrink! sm:max-w-[11rem]`}
+            >
+              <QrCode size={17} aria-hidden="true" className="shrink-0 text-brand" />
+              <span data-testid="server-app-qr-label" className="truncate">
+                {t('showQr')}
+              </span>
+            </button>
           )
         }
       />
@@ -3752,7 +3736,11 @@ export default function ServerStandalonePage() {
                 className="mb-3 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800"
               >
                 <Clock size={17} className="shrink-0 text-amber-600" />
-                {guestBillLocked ? t('guestBillLockedNotice') : t('tableAwaitingPaymentLocked')}
+                {guestAccessMessage
+                  ? t(guestAccessMessage)
+                  : guestBillLocked
+                    ? t('guestBillLockedNotice')
+                    : t('tableAwaitingPaymentLocked')}
               </div>
             )}
             {guestPriceAlerts.length > 0 && (

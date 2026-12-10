@@ -154,6 +154,16 @@ export function readConfig(): QrCloudConfig {
   };
 }
 
+/** Orders go to the kitchen without staff confirmation: the owner chose automatic acceptance. */
+export function guestOrdersSkipStaff(config: QrCloudConfig = readConfig()): boolean {
+  return (
+    config.enabled &&
+    config.mode === 'integrated' &&
+    !config.cutoverPending &&
+    Boolean(config.automaticSince)
+  );
+}
+
 export interface QrCloudConfigPatch {
   enabled?: boolean;
   mode?: QrCloudMode;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { IntlProvider, useTranslations } from 'use-intl';
-import { Check, Minus, Plus, QrCode, Send, ShoppingCart, SquarePen, Trash2 } from 'lucide-react';
+import { Minus, Plus, QrCode, Send, ShoppingCart, SquarePen, Trash2 } from 'lucide-react';
 import QRCode from 'qrcode';
 import toast, { Toaster } from 'react-hot-toast';
 import ProductGrid from '@/components/pos/ProductGrid';
@@ -22,7 +22,15 @@ import {
   type GuestOrderItem,
 } from '@/components/server-app/GuestOrderHistory';
 import type { GuestBillRequestFailure } from '@/components/server-app/GuestBill';
-import { cloudGuestOrder, cloudSentItemLine } from '@/lib/cloud-guest-order';
+import {
+  cloudGuestItemStatus,
+  cloudGuestOrder,
+  cloudSentItemLine,
+  guestOrderAccessMessage,
+  isGuestOrderAccessCode,
+  readGuestOrderAccess,
+  type GuestOrderAccess,
+} from '@/lib/cloud-guest-order';
 import { Ltr } from '@/components/layout/Ltr';
 import {
   presentCloudMenu,
@@ -215,6 +223,7 @@ async function readMenu(response: Response): Promise<{
   branding?: Branding;
   bestsellerBadge: BestsellerBadgeConfig | null;
   smartMeta: SmartMenuMeta | null;
+  orderAccess: GuestOrderAccess | null;
 }> {
   if (!response.ok) throw new Error('โหลดเมนูไม่สำเร็จ กรุณาลองอีกครั้ง');
   const data = await response.json();
@@ -235,6 +244,7 @@ async function readMenu(response: Response): Promise<{
     throw new Error('โหลดเมนูไม่สำเร็จ');
   return {
     items: data.items,
+    orderAccess: readGuestOrderAccess(data.order_access),
     revision: uuid.test(data.menu_revision ?? '') ? data.menu_revision : undefined,
     scrollPercent:
       Number.isInteger(data.scroll_percent) &&
@@ -296,17 +306,6 @@ function readSentOrders(data: unknown): SentOrder[] | null {
   )
     ? orders
     : null;
-}
-
-function SentStatus({ status }: { status: string }) {
-  if (status === 'created' || status === 'sent_to_pos') {
-    return (
-      <span className="shrink-0 whitespace-nowrap rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-        รอร้านรับออเดอร์
-      </span>
-    );
-  }
-  return <ItemStatusBadge status={status === 'pos_accepted' ? 'pending' : status} />;
 }
 
 function staffAreaUrl(address: string) {
@@ -382,6 +381,9 @@ function Ordering({
   const [orderNote, setOrderNote] = useState('');
   const [sent, setSent] = useState<SentOrder[]>([]);
   const [billAwaitingPayment, setBillAwaitingPayment] = useState(false);
+  const [orderAccess, setOrderAccess] = useState<GuestOrderAccess | null>(null);
+  const accessMessage = guestOrderAccessMessage(orderAccess);
+  const orderingClosed = accessMessage !== null;
   const [guestOrder, setGuestOrder] = useState<GuestOrder | null>(null);
   const [guestOrderLoaded, setGuestOrderLoaded] = useState(false);
   const [asOf, setAsOf] = useState<string | null>(null);
@@ -389,7 +391,8 @@ function Ordering({
   const billRequested = Boolean(guestOrder?.bill_requested_at);
   const announced = useRef(new Map<string, string | null>());
   const [pending, setPending] = useState<Attempt>();
-  const [sentCart, setSentCart] = useState<Line[] | null>(null);
+  const [sentCart, setSentCart] = useState<{ cart: Line[]; orderId: string } | null>(null);
+  const submittedOrder = sent.find((order) => order.id === sentCart?.orderId);
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -423,6 +426,7 @@ function Ordering({
           );
           context.current = null;
           setMenu(data.items);
+          setOrderAccess(data.orderAccess);
           setScrollPercent(data.scrollPercent);
           if (data.branding) setLiveBranding(data.branding);
           setBestsellerBadge(data.bestsellerBadge);
@@ -468,6 +472,7 @@ function Ordering({
         const data = await readMenu(response);
         context.current.revision = data.revision;
         setMenu(data.items);
+        setOrderAccess(data.orderAccess);
         setScrollPercent(data.scrollPercent);
         if (data.branding) setLiveBranding(data.branding);
         setBestsellerBadge(data.bestsellerBadge);
@@ -498,6 +503,7 @@ function Ordering({
       const orders = readSentOrders(body);
       if (!orders || requestId !== sentRequest.current || context.current !== current) return;
       setBillAwaitingPayment(body.bill_awaiting_payment === true);
+      setOrderAccess(readGuestOrderAccess(body.order_access));
       setGuestOrder(cloudGuestOrder(body, orders));
       setAsOf(typeof body.as_of === 'string' ? body.as_of : new Date().toISOString());
       setGuestOrderLoaded(true);
@@ -506,7 +512,7 @@ function Ordering({
       for (const order of orders) {
         order.items.forEach((item, index) => {
           const key = `${order.id}:${index}`;
-          const status = item.status ?? null;
+          const status = cloudGuestItemStatus(order.status, item.status);
           const before = seen.get(key);
           seen.set(key, status);
           if (before === undefined || before === status) return;
@@ -590,6 +596,13 @@ function Ordering({
           ))
     );
   }, 0);
+  const sentTotal = sent
+    .flatMap((order) =>
+      order.status === 'cancelled' || order.status === 'rejected' ? [] : order.items,
+    )
+    .filter((item) => item.status !== 'cancelled' && Number.isSafeInteger(item.total_satang))
+    .reduce((sum, item) => sum + (item.total_satang as number), 0);
+  const hasSent = sent.some((order) => order.items.length > 0);
   const lineInfo = (line: Line) => {
     const item = presentation.itemById.get(line.menu_item_id);
     const product =
@@ -760,6 +773,7 @@ function Ordering({
   async function send() {
     const current = context.current;
     if (!current || flight.current || expired || !lines.length) return;
+    if (orderingClosed && !pending) return;
     if (billAwaitingPayment && !pending) {
       toast.error(t('tableAwaitingPaymentLocked'));
       return;
@@ -797,6 +811,16 @@ function Ordering({
         body: JSON.stringify(attempt.body),
       });
       const result = await response.json();
+      if (context.current !== current) return;
+      if (response.status !== 401 && isGuestOrderAccessCode(result.code)) {
+        sessionStorage.removeItem(current.storageKey);
+        setCart(attempt.body.items);
+        setOrderNote(attempt.body.note ?? '');
+        setPending(undefined);
+        setOrderAccess({ state: '', code: result.code });
+        setStatus('');
+        return;
+      }
       if (response.status === 409 && result.code === 'bill_awaiting_payment') {
         sessionStorage.removeItem(current.storageKey);
         setCart(attempt.body.items);
@@ -831,12 +855,10 @@ function Ordering({
       setPending(undefined);
       const emptied: Line[] = [];
       setCart(emptied);
-      setSentCart(emptied);
+      setSentCart({ cart: emptied, orderId: result.order_id });
       setOrderNote('');
-      setStatus('ได้รับออเดอร์แล้ว กำลังดำเนินการ');
-      const sentNotice = 'ได้รับออเดอร์แล้ว กำลังดำเนินการ';
+      setStatus('');
       void refreshSent();
-      window.setTimeout(() => setStatus((s) => (s === sentNotice ? '' : s)), 5000);
     } catch {
       setStatus('ยังไม่ทราบผลการส่ง กรุณากดส่งรายการเดิมอีกครั้งจากแท็บนี้');
     } finally {
@@ -945,12 +967,12 @@ function Ordering({
         />
       )}
       <main className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col bg-background px-3 text-foreground">
-        {status && (
+        {(status || accessMessage) && (
           <p
             className="my-2 rounded-lg bg-muted px-3 py-2 text-center text-sm break-all"
             role="status"
           >
-            {status}
+            {status || (accessMessage && t(accessMessage))}
           </p>
         )}
         {(billAwaitingPayment || billRequested) && (
@@ -1068,9 +1090,9 @@ function Ordering({
                     {t('tableAwaitingPaymentLocked')}
                   </p>
                 )}
-                {status && (
+                {(status || accessMessage) && (
                   <p role="status" className="mb-2 rounded-lg bg-muted p-2 text-center text-sm">
-                    {status}
+                    {status || (accessMessage && t(accessMessage))}
                   </p>
                 )}
                 <div className="border-t border-border pt-3">
@@ -1250,7 +1272,7 @@ function Ordering({
                                   <Ltr>x {item.quantity}</Ltr>
                                 </p>
                               </div>
-                              <SentStatus status={item.status ?? order.status} />
+                              <ItemStatusBadge status={cloudGuestItemStatus(order.status, item.status)} />
                             </li>
                           );
                         })}
@@ -1259,12 +1281,22 @@ function Ordering({
                 )}
 
                 <div className="sticky bottom-0 z-10 -mx-3 mt-4 bg-background px-3 pb-3">
-                  <div className="flex items-center justify-between border-t border-border pt-3">
-                    <span className="text-sm text-muted-foreground">{t('draftTotal')}</span>
-                    <span className="text-lg font-bold">
-                      <Ltr>{Number.isFinite(total) ? money.format(total / 100) : '-'}</Ltr>
-                    </span>
-                  </div>
+                  {hasSent && (
+                    <div className="flex items-center justify-between border-t border-border pt-3">
+                      <span className="text-sm text-muted-foreground">{t('sentTotal')}</span>
+                      <span className="text-lg font-bold" data-testid="cloud-sent-total">
+                        <Ltr>{money.format(sentTotal / 100)}</Ltr>
+                      </span>
+                    </div>
+                  )}
+                  {(lines.length > 0 || !hasSent) && (
+                    <div className="flex items-center justify-between border-t border-border pt-3">
+                      <span className="text-sm text-muted-foreground">{t('draftTotal')}</span>
+                      <span className="text-lg font-bold">
+                        <Ltr>{Number.isFinite(total) ? money.format(total / 100) : '-'}</Ltr>
+                      </span>
+                    </div>
+                  )}
                   {hasWeighed && (
                     <p className="mt-1 text-end text-xs text-muted-foreground">
                       ยังไม่รวมเมนูตามน้ำหนัก ร้านจะแจ้งราคาหลังชั่ง
@@ -1275,20 +1307,19 @@ function Ordering({
                       {t('cloudKitchenPriceExcluded')}
                     </p>
                   )}
-                  {sentCart === cart && !pending ? (
+                  {sentCart?.cart === cart && !pending ? (
                     <div
                       role="status"
                       data-testid="cloud-order-sent"
-                      className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 font-semibold text-white"
+                      className="mt-3 flex h-12 w-full items-center justify-center rounded-lg bg-muted font-semibold text-foreground"
                     >
-                      <Check size={18} />
-                      {t('sentToKitchenCooking')}
+                      <ItemStatusBadge status={cloudGuestItemStatus(submittedOrder?.status ?? 'created')} />
                     </div>
                   ) : (
                     <button
                       type="button"
                       onClick={() => void send()}
-                      disabled={!count || sending || expired || (billAwaitingPayment && !pending)}
+                      disabled={!count || sending || expired || ((billAwaitingPayment || orderingClosed) && !pending)}
                       className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand font-semibold text-white disabled:opacity-50"
                     >
                       <Send size={17} />

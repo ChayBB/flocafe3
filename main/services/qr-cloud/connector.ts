@@ -26,6 +26,13 @@ import {
   type InboxSummary,
 } from './inbox';
 import { caStatus, readApprovedCa } from './tls';
+import { startQrCloudHeartbeat, stopQrCloudHeartbeat } from './heartbeat';
+import {
+  closePortalEventOutbox,
+  emitPortalEvent,
+  startPortalEventOutbox,
+  stopPortalEventOutbox,
+} from './event-outbox';
 import { cloudReceiptSummary, processCloudOrderDelivery } from './order-delivery';
 
 /**
@@ -69,6 +76,7 @@ let authenticatedScope: CloudEventsResponse['scope'];
 let loopTimer: NodeJS.Timeout | null = null;
 let inFlight: AbortController | null = null;
 let failures = 0;
+let syncFailedAt: number | null = null;
 let lastSuccessAt: string | null = null;
 let lastError: ConnectorErrorEntry | null = null;
 let errorHistory: ConnectorErrorEntry[] = [];
@@ -194,6 +202,12 @@ async function pollOnce(generationAtPoll: number): Promise<void> {
     lastDuplicateCount = result.duplicates;
     recordPoll(response.events.length, 'ok');
     lastSuccessAt = lastPollAt;
+    if (syncFailedAt !== null) {
+      emitPortalEvent('sync.recovered', {
+        metadata: { down_s: Math.round((Date.now() - syncFailedAt) / 1000) },
+      });
+      syncFailedAt = null;
+    }
     failures = 0;
     lastError = null;
     state = 'CONNECTED_POLLING';
@@ -207,6 +221,10 @@ async function pollOnce(generationAtPoll: number): Promise<void> {
     const detail = error instanceof QrCloudClientError ? error.detail : null;
     if (code === 'auth_failed') authentication = 'rejected';
     failures += 1;
+    if (syncFailedAt === null) {
+      syncFailedAt = Date.now();
+      emitPortalEvent('sync.failed', { metadata: { reason_code: code } });
+    }
     recordPoll(0, 'error', code);
     recordError(code, detail ?? null);
     state =
@@ -222,6 +240,9 @@ async function pollOnce(generationAtPoll: number): Promise<void> {
 }
 
 function stopLoop(nextState: QrCloudState): void {
+  stopQrCloudHeartbeat();
+  stopPortalEventOutbox();
+  syncFailedAt = null;
   pendingPageCursor = undefined;
   authenticatedScope = undefined;
   generation += 1;
@@ -252,13 +273,40 @@ export function startQrCloudConnector(options: { force?: boolean } = {}): void {
   failures = 0;
   state = 'CONNECTING';
   const current = generation;
+  startPortalEventOutbox();
+  installPortalHooks();
   void pollOnce(current);
+  startQrCloudHeartbeat({
+    connectorState: () => state,
+    localApiRunning: () => lazyProbe('../../server', 'isServerRunning'),
+    kdsRunning: () => lazyProbe('../../kds-server', 'isKdsServerRunning'),
+  });
+}
+
+/** Loaded lazily so the connector never pulls Cloud Sync in at module load. */
+function installPortalHooks(): void {
+  try {
+    (require('./portal-events') as { installPortalEventHooks(): void }).installPortalEventHooks();
+  } catch {
+    // Events are optional; the connector keeps working without them.
+  }
+}
+
+/** Reads a running flag from a module loaded lazily, so the connector never imports the servers at load time. */
+function lazyProbe(path: string, name: string): boolean | null {
+  try {
+    const probe = (require(path) as Record<string, unknown>)[name];
+    return typeof probe === 'function' ? Boolean(probe()) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Stops polling and cancels an in-flight request. Safe to call when not running. */
 export function stopQrCloudConnector(): void {
   stopLoop('STOPPING');
   state = 'DISABLED';
+  closePortalEventOutbox();
 }
 
 /** Shutdown hook: stop, flush and close the inbox file so the process can exit cleanly. */
@@ -266,6 +314,7 @@ export function shutdownQrCloudConnector(): void {
   stopLoop('STOPPING');
   state = 'DISABLED';
   closeInbox();
+  closePortalEventOutbox();
 }
 
 /** Synchronous settings writes and generation cancellation keep one polling loop. */
