@@ -179,6 +179,7 @@ export function LocalOfflineModeSettings({ canManage }: { canManage: boolean }) 
   const [selfCheckError, setSelfCheckError] = useState(false);
   const [checking, setChecking] = useState(false);
   const [certBusy, setCertBusy] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   function apply(data: GatewayStatus) {
     setStatus(data);
@@ -269,6 +270,8 @@ export function LocalOfflineModeSettings({ canManage }: { canManage: boolean }) 
     Number(port) <= 65535 &&
     ![3001, 3002, 3003].includes(Number(port));
   const dirty = enabled !== status.settings.enabled || port !== String(status.settings.port);
+  const offlineInUse = status.settings.enabled || runtime.running;
+  const showDetails = offlineInUse || expanded;
 
   return (
     <section
@@ -306,229 +309,259 @@ export function LocalOfflineModeSettings({ canManage }: { canManage: boolean }) 
         </div>
       </div>
 
-      {!status.guest_qr_enabled && (
-        <p
-          role="alert"
-          className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
-        >
-          {t('lomGuestQrOff')}
-        </p>
-      )}
-
-      <div className="space-y-4 border-t border-border pt-4">
-        <h3 className="text-sm text-muted-foreground">{t('lomNetwork')}</h3>
-        <div className="space-y-1">
-          <p className="text-sm font-medium">{t('lomGatewayIp')}</p>
-          <p className={fieldClass} data-testid="lom-gateway-ip">
-            {network.primary_ip}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {t('lomGatewayIpHint', { others: others.length ? others.join(', ') : '-' })}
-          </p>
-        </div>
-        <div className="space-y-1">
-          <p className="text-sm font-medium">{t('lomDomain')}</p>
-          {status.branch_host ? (
-            <p className={fieldClass} data-testid="lom-domain">
-              {status.branch_host}
-            </p>
-          ) : (
-            <p className="text-sm text-amber-700 dark:text-amber-300">{t('lomDomainNone')}</p>
-          )}
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1">
-            <label htmlFor={portId} className="text-sm font-medium">
-              {t('lomPort')}
-            </label>
-            <input
-              id={portId}
-              inputMode="numeric"
-              value={port}
-              disabled={!canManage || saving || runtime.source === 'env'}
-              onChange={(event) => setPort(event.target.value.trim())}
-              aria-invalid={!portValid}
-              className={fieldClass}
-            />
-            <p className="text-xs text-muted-foreground">{t('lomPortHint')}</p>
-          </div>
-          <div className="space-y-1">
-            <p className="text-sm font-medium">{t('lomConnectionMode')}</p>
-            <p className={fieldClass}>
-              {t(status.cloud_enabled ? 'lomModeHybrid' : 'lomModeLocal')}
-            </p>
-          </div>
-        </div>
-        <div className="space-y-1">
-          <p className="text-sm font-medium">{t('lomProtocol')}</p>
-          <p className="text-sm text-muted-foreground" data-testid="lom-protocol">
-            {status.certificate.state === 'installed' || status.certificate.state === 'renewing'
-              ? t('lomProtocolHttps', {
-                  date: new Date(status.certificate.not_after ?? '').toLocaleDateString(),
-                })
-              : t('lomProtocolHttp')}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {t(certificateLabel[status.certificate.state])}
-            {status.certificate.last_error && (
-              <span className="ms-2 text-amber-700 dark:text-amber-300">
-                {t('lomCertError', { code: status.certificate.last_error })}
-              </span>
-            )}
-          </p>
-          {!status.certificate.secure_storage && (
-            <p className="text-xs text-destructive">{t('lomCertNoStorage')}</p>
-          )}
-          {canManage && status.certificate.host && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={certBusy}
-              onClick={() => void requestCertificate()}
-            >
-              {t(certBusy ? 'lomCertWorking' : 'lomCertRequest')}
-            </Button>
-          )}
-        </div>
-        {canManage && dirty && (
-          <Button
-            type="button"
-            size="sm"
-            disabled={saving || !portValid}
-            onClick={() => void save()}
-          >
-            {t('lomSave')}
-          </Button>
-        )}
-      </div>
-
-      <div className="space-y-2 border-t border-border pt-4 text-sm">
-        <h3 className="text-muted-foreground">{t('lomStatus')}</h3>
-        <p role="status">
-          {runtime.running
-            ? t('lomRunning', {
-                port: String(runtime.port),
-                protocol: (runtime.protocol ?? 'http').toUpperCase(),
-              })
-            : runtime.error === 'EADDRINUSE'
-              ? t('lomPortInUse', { port: String(status.settings.port) })
-              : runtime.error
-                ? t('lomStartError', { code: runtime.error })
-                : t('lomStopped')}
-        </p>
-        {!runtime.page_available && (
-          <p role="alert" className="text-xs text-destructive">
-            {t('lomPageMissing')}
-          </p>
-        )}
-        {runtime.source === 'env' && (
-          <p className="text-xs text-muted-foreground">{t('lomEnvManaged')}</p>
-        )}
-      </div>
-
-      <div className="space-y-3 border-t border-border pt-4 text-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-muted-foreground">{t('lomSelfCheckTitle')}</h3>
+      {!offlineInUse && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted/50 p-3 text-sm">
+          <p className="text-muted-foreground">{t('lomFoldedHint')}</p>
           <Button
             type="button"
             size="sm"
             variant="outline"
-            disabled={checking}
-            onClick={() => void runSelfCheck()}
+            aria-expanded={expanded}
+            data-testid="lom-details-toggle"
+            onClick={() => setExpanded((value) => !value)}
           >
-            {t(checking ? 'lomSelfChecking' : 'lomSelfCheck')}
+            {t(expanded ? 'lomHideDetails' : 'lomShowDetails')}
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">{t('lomSelfCheckHint')}</p>
-        {selfCheckError && (
-          <p role="alert" className="text-xs text-destructive">
-            {t('lomSelfCheckFailed')}
-          </p>
-        )}
-        {selfCheck && (
-          <>
-            <ul className="space-y-2" data-testid="lom-self-check">
-              {selfCheck.checks.map((item) => (
-                <li
-                  key={item.id}
-                  data-check={item.id}
-                  data-status={item.status}
-                  className="flex items-start gap-3"
-                >
-                  {checkIcon[item.status]}
-                  <span>
-                    <span className="font-medium">{t(checkTitle[item.id])}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {t(checkMessage[item.code], checkParams(item.params))}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <p className="text-xs text-muted-foreground">
-              {t('lomSelfCheckAt', { time: new Date(selfCheck.checked_at).toLocaleTimeString() })}
-            </p>
-          </>
-        )}
-      </div>
+      )}
 
-      <div className="space-y-3 border-t border-border pt-4 text-sm">
-        <h3 className="text-muted-foreground">{t('lomBehavior')}</h3>
-        <ul className="space-y-3">
-          <Behaviour state={status.settings.enabled ? 'on' : 'off'}>{t('lomAutoStart')}</Behaviour>
-          <Behaviour state="locked">
-            {t('lomBlockClosed')}
-            {status.ordering && (
-              <span className="ms-2 text-muted-foreground">
-                {t('lomBlockClosedState', { state: t(orderingLabel[status.ordering.state]) })}
-              </span>
+      {showDetails && (
+        <>
+          {!status.guest_qr_enabled && (
+            <p
+              role="alert"
+              className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+            >
+              {t('lomGuestQrOff')}
+            </p>
+          )}
+
+          <div className="space-y-4 border-t border-border pt-4">
+            <h3 className="text-sm text-muted-foreground">{t('lomNetwork')}</h3>
+            <div className="space-y-1">
+              <p className="text-sm font-medium">{t('lomGatewayIp')}</p>
+              <p className={fieldClass} data-testid="lom-gateway-ip">
+                {network.primary_ip}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t('lomGatewayIpHint', { others: others.length ? others.join(', ') : '-' })}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-medium">{t('lomDomain')}</p>
+              {status.branch_host ? (
+                <p className={fieldClass} data-testid="lom-domain">
+                  {status.branch_host}
+                </p>
+              ) : (
+                <p className="text-sm text-amber-700 dark:text-amber-300">{t('lomDomainNone')}</p>
+              )}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label htmlFor={portId} className="text-sm font-medium">
+                  {t('lomPort')}
+                </label>
+                <input
+                  id={portId}
+                  inputMode="numeric"
+                  value={port}
+                  disabled={!canManage || saving || runtime.source === 'env'}
+                  onChange={(event) => setPort(event.target.value.trim())}
+                  aria-invalid={!portValid}
+                  className={fieldClass}
+                />
+                <p className="text-xs text-muted-foreground">{t('lomPortHint')}</p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-medium">{t('lomConnectionMode')}</p>
+                <p className={fieldClass}>
+                  {t(status.cloud_enabled ? 'lomModeHybrid' : 'lomModeLocal')}
+                </p>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-medium">{t('lomProtocol')}</p>
+              <p className="text-sm text-muted-foreground" data-testid="lom-protocol">
+                {status.certificate.state === 'installed' || status.certificate.state === 'renewing'
+                  ? t('lomProtocolHttps', {
+                      date: new Date(status.certificate.not_after ?? '').toLocaleDateString(),
+                    })
+                  : t('lomProtocolHttp')}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t(certificateLabel[status.certificate.state])}
+                {status.certificate.last_error && (
+                  <span className="ms-2 text-amber-700 dark:text-amber-300">
+                    {t('lomCertError', { code: status.certificate.last_error })}
+                  </span>
+                )}
+              </p>
+              {!status.certificate.secure_storage && (
+                <p className="text-xs text-destructive">{t('lomCertNoStorage')}</p>
+              )}
+              {canManage && status.certificate.host && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={certBusy}
+                  onClick={() => void requestCertificate()}
+                >
+                  {t(certBusy ? 'lomCertWorking' : 'lomCertRequest')}
+                </Button>
+              )}
+            </div>
+            {canManage && dirty && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={saving || !portValid}
+                onClick={() => void save()}
+              >
+                {t('lomSave')}
+              </Button>
             )}
-          </Behaviour>
-          <Behaviour state={status.cloud_sync.available ? 'on' : 'off'}>
-            {t('lomSync')}
-            <span className="block text-xs text-muted-foreground" data-testid="lom-sync">
-              {status.cloud_sync.available
-                ? t('lomSyncState', {
-                    pending: String(status.cloud_sync.pending),
-                    last: status.cloud_sync.last_success_at
-                      ? new Date(status.cloud_sync.last_success_at).toLocaleString()
-                      : '-',
+          </div>
+
+          <div className="space-y-2 border-t border-border pt-4 text-sm">
+            <h3 className="text-muted-foreground">{t('lomStatus')}</h3>
+            <p role="status">
+              {runtime.running
+                ? t('lomRunning', {
+                    port: String(runtime.port),
+                    protocol: (runtime.protocol ?? 'http').toUpperCase(),
                   })
-                : t('lomSyncOff')}
-              {status.cloud_sync.rejected > 0 &&
-                ` ${t('lomSyncRejected', { count: String(status.cloud_sync.rejected) })}`}
-              {status.cloud_sync.last_error &&
-                ` ${t('lomCertError', { code: status.cloud_sync.last_error })}`}
-            </span>
-            {status.cloud_sync.available && !status.cloud_sync.menu_ids_ready && (
-              <span className="block text-xs text-amber-700 dark:text-amber-300">
-                {t('lomSyncMenuIds')}
-              </span>
+                : runtime.error === 'EADDRINUSE'
+                  ? t('lomPortInUse', { port: String(status.settings.port) })
+                  : runtime.error
+                    ? t('lomStartError', { code: runtime.error })
+                    : t('lomStopped')}
+            </p>
+            {!runtime.page_available && (
+              <p role="alert" className="text-xs text-destructive">
+                {t('lomPageMissing')}
+              </p>
             )}
-          </Behaviour>
-          <Behaviour state="locked">{t('lomDuplicate')}</Behaviour>
-          <Behaviour state={status.server_app_guest_routes ? 'off' : 'on'}>
-            {t('lomGatewayOnly')}
-            <span className="block text-xs text-muted-foreground">{t('lomGatewayOnlyHint')}</span>
-            {canManage && (
+            {runtime.source === 'env' && (
+              <p className="text-xs text-muted-foreground">{t('lomEnvManaged')}</p>
+            )}
+          </div>
+
+          <div className="space-y-3 border-t border-border pt-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-muted-foreground">{t('lomSelfCheckTitle')}</h3>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="mt-2"
-                data-testid="lom-gateway-only"
-                disabled={saving || !portValid}
-                onClick={() => void save(status.settings.enabled, !status.server_app_guest_routes)}
+                disabled={checking}
+                onClick={() => void runSelfCheck()}
               >
-                {t(
-                  status.server_app_guest_routes ? 'lomGatewayOnlyTurnOn' : 'lomGatewayOnlyTurnOff',
-                )}
+                {t(checking ? 'lomSelfChecking' : 'lomSelfCheck')}
               </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">{t('lomSelfCheckHint')}</p>
+            {selfCheckError && (
+              <p role="alert" className="text-xs text-destructive">
+                {t('lomSelfCheckFailed')}
+              </p>
             )}
-          </Behaviour>
-        </ul>
-      </div>
+            {selfCheck && (
+              <>
+                <ul className="space-y-2" data-testid="lom-self-check">
+                  {selfCheck.checks.map((item) => (
+                    <li
+                      key={item.id}
+                      data-check={item.id}
+                      data-status={item.status}
+                      className="flex items-start gap-3"
+                    >
+                      {checkIcon[item.status]}
+                      <span>
+                        <span className="font-medium">{t(checkTitle[item.id])}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {t(checkMessage[item.code], checkParams(item.params))}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-muted-foreground">
+                  {t('lomSelfCheckAt', {
+                    time: new Date(selfCheck.checked_at).toLocaleTimeString(),
+                  })}
+                </p>
+              </>
+            )}
+          </div>
+
+          <div className="space-y-3 border-t border-border pt-4 text-sm">
+            <h3 className="text-muted-foreground">{t('lomBehavior')}</h3>
+            <ul className="space-y-3">
+              <Behaviour state={status.settings.enabled ? 'on' : 'off'}>
+                {t('lomAutoStart')}
+              </Behaviour>
+              <Behaviour state="locked">
+                {t('lomBlockClosed')}
+                {status.ordering && (
+                  <span className="ms-2 text-muted-foreground">
+                    {t('lomBlockClosedState', { state: t(orderingLabel[status.ordering.state]) })}
+                  </span>
+                )}
+              </Behaviour>
+              <Behaviour state={status.cloud_sync.available ? 'on' : 'off'}>
+                {t('lomSync')}
+                <span className="block text-xs text-muted-foreground" data-testid="lom-sync">
+                  {status.cloud_sync.available
+                    ? t('lomSyncState', {
+                        pending: String(status.cloud_sync.pending),
+                        last: status.cloud_sync.last_success_at
+                          ? new Date(status.cloud_sync.last_success_at).toLocaleString()
+                          : '-',
+                      })
+                    : t('lomSyncOff')}
+                  {status.cloud_sync.rejected > 0 &&
+                    ` ${t('lomSyncRejected', { count: String(status.cloud_sync.rejected) })}`}
+                  {status.cloud_sync.last_error &&
+                    ` ${t('lomCertError', { code: status.cloud_sync.last_error })}`}
+                </span>
+                {status.cloud_sync.available && !status.cloud_sync.menu_ids_ready && (
+                  <span className="block text-xs text-amber-700 dark:text-amber-300">
+                    {t('lomSyncMenuIds')}
+                  </span>
+                )}
+              </Behaviour>
+              <Behaviour state="locked">{t('lomDuplicate')}</Behaviour>
+              <Behaviour state={status.server_app_guest_routes ? 'off' : 'on'}>
+                {t('lomGatewayOnly')}
+                <span className="block text-xs text-muted-foreground">
+                  {t('lomGatewayOnlyHint')}
+                </span>
+                {canManage && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="mt-2"
+                    data-testid="lom-gateway-only"
+                    disabled={saving || !portValid}
+                    onClick={() =>
+                      void save(status.settings.enabled, !status.server_app_guest_routes)
+                    }
+                  >
+                    {t(
+                      status.server_app_guest_routes
+                        ? 'lomGatewayOnlyTurnOn'
+                        : 'lomGatewayOnlyTurnOff',
+                    )}
+                  </Button>
+                )}
+              </Behaviour>
+            </ul>
+          </div>
+        </>
+      )}
     </section>
   );
 }
