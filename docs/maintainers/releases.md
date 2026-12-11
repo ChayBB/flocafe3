@@ -120,6 +120,15 @@ never removed silently. The APPX packages do not run installer scripts and creat
 `tests/secure-network-windows.test.ts` pins the rule's scope and keeps the installer and the app's
 port range in agreement.
 
+The update-only installer compares the installed `DisplayVersion` with its own version by SemVer
+2.0.0 precedence ([`build/update-only/semver.nsh`](../../build/update-only/semver.nsh)), so a
+prerelease such as `3.14.17-rc.2` updates to `3.14.17`, and `rc.2` updates to `rc.10`. It refuses an
+installed version that is newer (exit code 11), and it fails closed (exit code 13) when either
+version is not `MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]`. Moving back to an older version is a
+recovery action for the full installer; the update-only installer never downgrades.
+`npm run test:update-only-semver` compiles the comparison with makensis on Windows and checks the
+precedence table.
+
 ## Artifact naming
 
 Every published release must carry this exact inventory.
