@@ -19,6 +19,8 @@ export interface GuestOrderItem {
   ordered_by: string | null;
   ordered_by_guest: boolean;
   saved_price?: { entry_id: number; unit_price: number; weight: number | null };
+  /** Opaque bill-line identity from the backend; rounds sharing it show as one bill line. */
+  line_key?: string | null;
 }
 
 export interface GuestOrder {

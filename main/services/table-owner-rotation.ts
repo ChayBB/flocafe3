@@ -2,6 +2,13 @@ import { randomUUID } from 'crypto';
 import { getDatabase, now } from '../db';
 import { GUEST_USER_ID } from '../lib/guest-order';
 import { currentBusinessDate } from './attendance';
+import {
+  applyRotationPlan,
+  readRotationPlan,
+  rotationPlanGoverns,
+  rotationStatus,
+  type RotationStatus,
+} from './table-rotation-plan';
 
 type Db = ReturnType<typeof getDatabase>;
 
@@ -82,6 +89,7 @@ export interface TableStaffRoster {
   table_count_custom: boolean;
   backup_enabled: boolean;
   rezone_skip: string;
+  rotation: RotationStatus | null;
 }
 
 export function readSetting(db: Db, key: string): string | null {
@@ -127,7 +135,7 @@ export function readTableOwnerAssignmentSettings(db: Db): TableOwnerAssignmentSe
   };
 }
 
-function recordAudit(
+export function recordAudit(
   db: Db,
   entry: {
     action: string;
@@ -307,6 +315,7 @@ export function readTableStaffRoster(
     table_count_custom: Boolean(day),
     backup_enabled: backupEnabled,
     rezone_skip: readSetting(db, REZONE_SKIP_KEY) ?? '',
+    rotation: rotationStatus(db, businessDate),
   };
 }
 
@@ -361,7 +370,7 @@ export function validateTableStaffRoster(db: Db, body: unknown): RosterValidatio
   };
 }
 
-function daysBetween(from: string, to: string): number {
+export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
@@ -662,6 +671,10 @@ function applyAssignment(
   audit: { action: string; actorUserId: string | null },
 ): TableAssignmentChange[] {
   if (!isAutomaticMode(settings.mode)) return [];
+  const rotationPlan = readRotationPlan(db);
+  if (settings.mode === 'rotate_daily' && rotationPlan?.enabled) {
+    return applyRotationPlan(db, businessDate, audit, rotationPlan);
+  }
   const plan = plannedOwners(db, businessDate, settings.mode, settings.last_run ?? businessDate);
   if (!plan) return [];
   clearTableShares(db);
@@ -674,7 +687,7 @@ function applyAssignment(
   );
 }
 
-/** After the floor plan is re-zoned, an automatic mode reassigns today's staff to the new zones. */
+/** After the floor plan is re-zoned, an automatic mode reassigns today's staff; a rotation plan keeps its own zones. */
 export function reassignAfterRezone(
   db: Db,
   actorUserId: string | null,
@@ -1047,12 +1060,18 @@ export function updateTableOwnerAssignmentSettings(
   return { ...readTableOwnerAssignmentSettings(db), changes: changes.length };
 }
 
-/** A manager's one-off shuffle: today's present staff get a fresh random split, whatever the mode. */
+/** A manager's one-off shuffle: today's present staff get a fresh random split; a rotation plan is reapplied instead. */
 export function shuffleTableStaffNow(
   db: Db,
   actorUserId: string,
   businessDate = currentBusinessDate(db),
 ): { roster: TableStaffRoster; changes: TableAssignmentChange[] } | null {
+  if (rotationPlanGoverns(db)) {
+    const changes = db.transaction(() =>
+      applyRotationPlan(db, businessDate, { action: 'shuffle_now', actorUserId }),
+    )();
+    return { roster: readTableStaffRoster(db, businessDate), changes };
+  }
   const plan = plannedOwners(
     db,
     businessDate,

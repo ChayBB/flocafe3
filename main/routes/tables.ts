@@ -72,6 +72,15 @@ import {
   compareTableNumbers,
 } from '../services/table-owner-rotation';
 import { currentBusinessDate } from '../services/attendance';
+import {
+  ROTATION_PREVIEW_MAX_DAYS,
+  rotationPlanGoverns,
+  rotationStatus,
+  saveRotationPlan,
+  setZoneCoverage,
+  validateCoverage,
+  validateRotationPlanInput,
+} from '../services/table-rotation-plan';
 
 const router = Router();
 
@@ -314,7 +323,11 @@ router.get('/', requirePermission('tables.view'), (req: Request, res: Response) 
     const tables = rows.map((t: any) =>
       tableShape(db, t, activeOrdersByTableId.get(t.id) || null, includeReservationCustomer),
     );
-    res.json({ tables, backup_enabled: isTableBackupEnabled(db) });
+    res.json({
+      tables,
+      backup_enabled: isTableBackupEnabled(db),
+      rotation_plan_active: rotationPlanGoverns(db),
+    });
   } catch (error: any) {
     res.locals.postHogError = error;
     console.error('[API] Internal error:', error);
@@ -814,6 +827,61 @@ router.get('/staff-roster', requirePermission('tables.manage'), (_req: Request, 
   }
 });
 
+router.get('/rotation-plan', requirePermission('tables.manage'), (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const days = Number(req.query.days ?? 7);
+    if (!Number.isInteger(days) || days < 1 || days > ROTATION_PREVIEW_MAX_DAYS) {
+      return res.status(400).json({
+        code: 'PREVIEW_DAYS_INVALID',
+        error: `days must be a whole number from 1 to ${ROTATION_PREVIEW_MAX_DAYS}`,
+      });
+    }
+    res.json({ rotation: rotationStatus(db, currentBusinessDate(db), days) });
+  } catch (error: unknown) {
+    console.error('[API] Internal error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+router.put('/rotation-plan', requirePermission('tables.manage'), (req: Request, res: Response) => {
+  try {
+    const db = getDatabase();
+    const input = validateRotationPlanInput(db, req.body);
+    if (!input.ok) return res.status(400).json({ code: input.code, error: input.error });
+    const { changes } = saveRotationPlan(db, input.plan, actorOf(req));
+    res.json({
+      ...readTableStaffRoster(db),
+      store_timezone: storeTimezone(db),
+      changes: changes.length,
+    });
+  } catch (error: unknown) {
+    console.error('[API] Internal error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+router.put(
+  '/rotation-coverage',
+  requirePermission('tables.manage'),
+  (req: Request, res: Response) => {
+    try {
+      const db = getDatabase();
+      const input = validateCoverage(db, req.body);
+      if (!input.ok) return res.status(input.status).json({ code: input.code, error: input.error });
+      const { changes } = setZoneCoverage(db, input, actorOf(req));
+      res.json({
+        ...readTableStaffRoster(db),
+        store_timezone: storeTimezone(db),
+        changes: changes.length,
+      });
+    } catch (error: unknown) {
+      console.error('[API] Internal error:', error);
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  },
+);
+
 router.put('/staff-roster', requirePermission('tables.manage'), (req: Request, res: Response) => {
   try {
     const db = getDatabase();
@@ -949,6 +1017,12 @@ router.post(
   (req: Request, res: Response) => {
     try {
       const db = getDatabase();
+      if (rotationPlanGoverns(db)) {
+        return res.status(409).json({
+          code: 'ROTATION_PLAN_ACTIVE',
+          error: 'The rotation plan decides table staff; turn it off before applying a layout',
+        });
+      }
       const result = applyTableStaffPlan(db, String(req.params.id), actorOf(req));
       if (!result) return res.status(404).json({ code: 'PLAN_NOT_FOUND', error: 'Plan not found' });
       res.json({

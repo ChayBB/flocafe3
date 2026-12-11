@@ -38,6 +38,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { SendWhatsAppReportModal } from '@/components/dashboard/SendWhatsAppReportModal';
+import { zReportExpenseLabels } from '@/components/dashboard/ZReportExpenseLines';
 
 /** Day-close wizard modal (steps 1 Revisar / 2 Contar / 3 Cerrar).
  *  Pure view over useCashClose: every value and action arrives on
@@ -608,6 +609,7 @@ export function CashCloseModal({
                     billCount: (n: number) => t('billsCount', { count: n }),
                     closedAt: (d: string) => t('ticketClosedAt', { date: d }),
                     footer: t('ticketFooter'),
+                    expenseLabels: zReportExpenseLabels(t),
                   }}
                 />
                 <p className="text-[11px] text-muted-foreground -mt-1 text-center">

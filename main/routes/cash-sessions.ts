@@ -23,7 +23,7 @@ import {
   tenantBusinessDayStartTime,
   nextZNumber,
 } from '../db';
-import { requirePermission } from '../services/authorization';
+import { hasPermission, requirePermission } from '../services/authorization';
 import { closedDayExists } from '../services/cash-drawer-movements';
 import { findUnpaidInShiftOrders, sessionBusinessDate } from '../services/cash-day-close-guards';
 import {
@@ -39,6 +39,12 @@ import {
   cashOperationFailurePayload,
 } from './cash-closures';
 import { clockNow } from '../lib/clock';
+import { zReportPayOutItems } from '../../shared/print/z-report';
+import {
+  markZExpenseDetailsSince,
+  zReportExpenseLines,
+  type ZReportExpenseLine,
+} from '../services/expenses';
 
 const router = Router();
 
@@ -111,9 +117,12 @@ function closeSessionTxn(
   notes: string | null,
 ): {
   closure_id: number;
+  business_date: string;
   variance_cents: number;
   expected_cash_cents: number;
   counted_cash_cents: number;
+  pay_outs: { reason: string; cents: number }[];
+  expense_lines: ZReportExpenseLine[];
 } {
   const closedAt = now();
   const aggregates = computeSessionAggregates(db, session, closedAt);
@@ -177,11 +186,25 @@ function closeSessionTxn(
   db.prepare(
     `UPDATE cash_sessions SET status = 'closed', closed_at = ?, closed_by = ?, closure_id = ? WHERE id = ?`,
   ).run(closedAt, closerId, closureId, session.id);
+  markZExpenseDetailsSince(db, closedAt);
   return {
     closure_id: closureId,
+    business_date: businessDate,
     variance_cents: varianceCents,
     expected_cash_cents: expectedCashCents,
     counted_cash_cents: countedCashCents,
+    pay_outs: zReportPayOutItems(aggregates.cashMovements, { withoutExpenses: true }),
+    expense_lines: zReportExpenseLines(
+      db,
+      {
+        scope: 'session',
+        businessDate,
+        periodStart: session.opened_at,
+        periodEnd: closedAt,
+        asOf: closedAt,
+      },
+      { withRecorder: hasPermission(closerId, 'expenses.view') },
+    ),
   };
 }
 

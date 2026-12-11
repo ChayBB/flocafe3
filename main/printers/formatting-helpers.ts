@@ -217,8 +217,11 @@ export function addonRows(
   const fullName = '  + ' + addonName + quantity;
 
   if (!addon.price) {
-    const lines = wrapText(fullName, cols);
-    return lines.map((line) => padToDisplayCells(line, cols));
+    // A folded add-on keeps its "  + " indent; wrapped name lines sit under the name.
+    const nameLines = wrapText(addonName + quantity, Math.max(cols - 4, 1));
+    return nameLines.map((line, index) =>
+      padToDisplayCells((index === 0 ? '  + ' : '    ') + line, cols),
+    );
   }
 
   const price = formatCurrency(addon.price, prefix, locale, trimDecimals, fractionDigits);

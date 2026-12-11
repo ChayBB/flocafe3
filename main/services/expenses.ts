@@ -14,12 +14,18 @@ import {
   getSettingValue,
   localDateInTimezone,
   now,
+  parseDbTimestamp,
   tenantBusinessDayStartTime,
   withTxn,
 } from '../db';
 import { resolveRegionalSnapshot } from '../countries';
 import { getOpenSession, type CashSessionRow } from './shift-session-gate';
-import { MAX_MOVEMENT_REASON_LENGTH, insertCashDrawerMovement } from './cash-drawer-movements';
+import {
+  MAX_MOVEMENT_REASON_LENGTH,
+  insertCashDrawerMovement,
+  tenantTimezone,
+} from './cash-drawer-movements';
+import { formatStoreLocalDateTime } from '../../shared/business-date';
 import { clockNow } from '../lib/clock';
 
 type ExpenseDb = ReturnType<typeof getDatabase>;
@@ -1408,4 +1414,177 @@ export function getExpenseContext(db: ExpenseDb, actorUserId?: string): ExpenseC
     business_date: currentBusinessDate(),
     cash_session_open: getOpenSession(db, actorUserId) !== undefined,
   };
+}
+
+// ── Z report ─────────────────────────────────────────────────────────────────
+
+export interface ZReportExpenseLine {
+  /** When the payment or the unpaid expense was recorded, `YYYY-MM-DD HH:MM:SS` in store time. */
+  at: string;
+  category: string;
+  description: string;
+  payee: string | null;
+  notes: string | null;
+  method: ExpensePaymentMethod | null;
+  status: 'paid' | 'reversed' | 'unpaid';
+  cents: number;
+  /** Who recorded it; only when the reader may view expenses. */
+  recorded_by?: string | null;
+}
+
+/** First closure time from which Z reports carry expense details; older Z print as before. */
+export const Z_EXPENSE_DETAILS_SINCE_KEY = 'z_report.expense_details_since';
+
+/** Marks the first close that lists expense details, once. */
+export function markZExpenseDetailsSince(db: ExpenseDb, at: string): void {
+  db.prepare(
+    `INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`,
+  ).run(Z_EXPENSE_DETAILS_SINCE_KEY, at);
+}
+
+/** Whether a closure made at `closedAt` lists expense details (closures before the feature do not). */
+export function zClosureHasExpenseDetails(
+  db: ExpenseDb,
+  closedAt: string | null | undefined,
+): boolean {
+  const since = (
+    db.prepare('SELECT value FROM settings WHERE key = ?').get(Z_EXPENSE_DETAILS_SINCE_KEY) as
+      | { value?: string }
+      | undefined
+  )?.value;
+  return Boolean(since && closedAt && String(closedAt) >= since);
+}
+
+/**
+ * Expenses a Z report lists one by one: every payment recorded in the period, whatever the
+ * method (reversals count against it), and for a day close the expenses of that day still unpaid.
+ * `asOf` rebuilds the ledger as it stood at close time (it is append-only; voids carry their
+ * time), so a reprint shows exactly the lines of the original Z.
+ */
+export function zReportExpenseLines(
+  db: ExpenseDb,
+  period: {
+    scope: 'day' | 'session';
+    businessDate: string;
+    periodStart?: string | null;
+    periodEnd?: string | null;
+    asOf?: string | null;
+  },
+  options: { withRecorder?: boolean; timezone?: string } = {},
+): ZReportExpenseLine[] {
+  const hasLedger = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'expense_payments'")
+    .get();
+  if (!hasLedger) return [];
+  const asOf = period.asOf || '9999-12-31 23:59:59';
+  const timezone = options.timezone ?? tenantTimezone();
+  const local = (at: string) => {
+    const instant = parseDbTimestamp(at);
+    return Number.isNaN(instant.getTime()) ? at : formatStoreLocalDateTime(instant, timezone);
+  };
+  const window =
+    period.scope === 'session'
+      ? {
+          sql: 'p.created_at >= ? AND p.created_at < ?',
+          args: [period.periodStart ?? '', period.periodEnd ?? ''],
+        }
+      : { sql: 'p.business_date = ?', args: [period.businessDate] };
+  const payments = db
+    .prepare(
+      `SELECT p.amount_minor, p.method, p.reversal_of, p.created_at, e.category_name,
+              e.description, e.payee, e.notes, u.name AS recorder
+       FROM expense_payments p
+       JOIN expenses e ON e.id = p.expense_id
+       LEFT JOIN users u ON u.id = p.created_by
+       WHERE ${window.sql} AND p.created_at <= ?
+       ORDER BY p.created_at, p.id`,
+    )
+    .all(...window.args, asOf) as {
+    amount_minor: number;
+    method: ExpensePaymentMethod;
+    reversal_of: string | null;
+    created_at: string;
+    category_name: string;
+    description: string;
+    payee: string | null;
+    notes: string | null;
+    recorder: string | null;
+  }[];
+  const text = (value: string | null) => (value && value.trim() ? value.trim() : null);
+  const lines: ZReportExpenseLine[] = payments.map((row) => ({
+    at: local(row.created_at),
+    category: row.category_name,
+    description: row.description,
+    payee: text(row.payee),
+    notes: text(row.notes),
+    method: row.method,
+    status: row.reversal_of ? 'reversed' : 'paid',
+    cents: row.reversal_of ? -Number(row.amount_minor) : Number(row.amount_minor),
+    ...(options.withRecorder ? { recorded_by: row.recorder ?? null } : {}),
+  }));
+  if (period.scope !== 'day') return lines;
+  const unpaid = db
+    .prepare(
+      `SELECT e.category_name, e.description, e.payee, e.notes, e.created_at, u.name AS recorder,
+         e.amount_minor - COALESCE((
+           SELECT SUM(CASE WHEN p.reversal_of IS NULL THEN p.amount_minor ELSE -p.amount_minor END)
+           FROM expense_payments p WHERE p.expense_id = e.id AND p.created_at <= ?
+         ), 0) AS due_minor
+       FROM expenses e
+       LEFT JOIN users u ON u.id = e.created_by
+       WHERE e.incurred_on = ? AND e.created_at <= ?
+         AND (e.voided_at IS NULL OR e.voided_at > ?)
+       ORDER BY e.created_at, e.id`,
+    )
+    .all(asOf, period.businessDate, asOf, asOf) as {
+    category_name: string;
+    description: string;
+    payee: string | null;
+    notes: string | null;
+    created_at: string;
+    recorder: string | null;
+    due_minor: number;
+  }[];
+  for (const row of unpaid) {
+    if (Number(row.due_minor) > 0) {
+      lines.push({
+        at: local(row.created_at),
+        category: row.category_name,
+        description: row.description,
+        payee: text(row.payee),
+        notes: text(row.notes),
+        method: null,
+        status: 'unpaid',
+        cents: Number(row.due_minor),
+        ...(options.withRecorder ? { recorded_by: row.recorder ?? null } : {}),
+      });
+    }
+  }
+  return lines;
+}
+
+/** Expense lines of a stored closure as they stood when it was taken; undefined for older Z. */
+export function zClosureExpenseLines(
+  db: ExpenseDb,
+  row: {
+    scope?: string | null;
+    business_date?: string | null;
+    period_start?: string | null;
+    period_end?: string | null;
+    created_at?: string | null;
+  },
+  withRecorder: boolean,
+): ZReportExpenseLine[] | undefined {
+  if (!zClosureHasExpenseDetails(db, row.created_at)) return undefined;
+  return zReportExpenseLines(
+    db,
+    {
+      scope: row.scope === 'session' ? 'session' : 'day',
+      businessDate: String(row.business_date ?? ''),
+      periodStart: row.period_start,
+      periodEnd: row.period_end,
+      asOf: row.created_at,
+    },
+    { withRecorder },
+  );
 }

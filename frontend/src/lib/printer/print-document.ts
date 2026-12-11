@@ -15,6 +15,7 @@ import {
   kotTicketTime,
 } from '@print/document';
 import { defaultPrintLanguagePolicy, resolveReceiptLanguages } from '@print/policy';
+import { foldAddonPrices, mergeOrderBillLines } from '@print/merge-bill-lines';
 import type {
   PrintLanguageCode,
   ReceiptLanguagePolicy,
@@ -193,52 +194,55 @@ export function buildBillPrintData(bill: Bill, opts: BillBusinessOptions = {}): 
       onlinePlatform: String(order?.online_platform ?? ''),
       externalOrderId: String(order?.external_order_id ?? ''),
       deliveryAddress: String(order?.delivery_address ?? ''),
-      items: items.map((item) => {
-        const addons = (Array.isArray(item?.addons) ? item.addons : []).filter(
-          (addon) => addon && typeof addon === 'object',
-        );
-        // Free options join a name that lists choices, as on the KDS; priced ones keep their row.
-        const line = itemLine(
-          String(item?.product_name ?? ''),
-          parseVariantSelection(item?.variant_selection),
-          addons.map((addon) => ({
-            name: String(addon.name ?? ''),
-            quantity: typeof addon.quantity === 'number' ? addon.quantity : undefined,
-          })),
-          String(item?.special_instructions ?? ''),
-          {
-            joined: addons
-              .filter((addon) => !(Number(addon.price) > 0))
-              .map((addon) => ({
-                name: String(addon.name ?? ''),
-                quantity: typeof addon.quantity === 'number' ? addon.quantity : undefined,
-              })),
-          },
-        );
-        return {
-          productName: line.name,
-          quantity: Number(item?.quantity) || 0,
-          unitPrice: Number(item?.unit_price) || 0,
-          total: Number(item?.total) || 0,
-          addons: addons
-            .filter((addon) => !line.joinsOptions || Number(addon.price) > 0)
-            .map((addon) => {
-              const addonQty =
-                (addon !== null &&
-                  typeof addon === 'object' &&
-                  'quantity' in addon &&
-                  typeof addon.quantity === 'number' &&
-                  addon.quantity) ||
-                1;
-              return {
-                name: String(addon?.name ?? ''),
-                price: (Number(addon?.price) || 0) * addonQty * (Number(item?.quantity) || 0),
-                quantity: addonQty,
-              };
-            }),
-          specialInstructions: line.instructions,
-        };
-      }),
+      items: mergeOrderBillLines(
+        items,
+        items.map((item) => {
+          const addons = (Array.isArray(item?.addons) ? item.addons : []).filter(
+            (addon) => addon && typeof addon === 'object',
+          );
+          // Free options join a name that lists choices, as on the KDS; priced ones keep their row.
+          const line = itemLine(
+            String(item?.product_name ?? ''),
+            parseVariantSelection(item?.variant_selection),
+            addons.map((addon) => ({
+              name: String(addon.name ?? ''),
+              quantity: typeof addon.quantity === 'number' ? addon.quantity : undefined,
+            })),
+            String(item?.special_instructions ?? ''),
+            {
+              joined: addons
+                .filter((addon) => !(Number(addon.price) > 0))
+                .map((addon) => ({
+                  name: String(addon.name ?? ''),
+                  quantity: typeof addon.quantity === 'number' ? addon.quantity : undefined,
+                })),
+            },
+          );
+          return foldAddonPrices({
+            productName: line.name,
+            quantity: Number(item?.quantity) || 0,
+            unitPrice: Number(item?.unit_price) || 0,
+            total: Number(item?.total) || 0,
+            addons: addons
+              .filter((addon) => !line.joinsOptions || Number(addon.price) > 0)
+              .map((addon) => {
+                const addonQty =
+                  (addon !== null &&
+                    typeof addon === 'object' &&
+                    'quantity' in addon &&
+                    typeof addon.quantity === 'number' &&
+                    addon.quantity) ||
+                  1;
+                return {
+                  name: String(addon?.name ?? ''),
+                  price: (Number(addon?.price) || 0) * addonQty * (Number(item?.quantity) || 0),
+                  quantity: addonQty,
+                };
+              }),
+            specialInstructions: line.instructions,
+          });
+        }),
+      ),
     },
     bill: {
       billNumber: String(bill?.bill_number ?? ''),

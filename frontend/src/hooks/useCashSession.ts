@@ -27,9 +27,12 @@ export interface CashSession {
 
 export interface ShiftCloseResult {
   closure_id: number;
+  business_date?: string;
   variance_cents: number;
   expected_cash_cents: number;
   counted_cash_cents: number;
+  pay_outs?: { reason: string; cents: number }[];
+  expense_lines?: unknown;
 }
 
 export interface CashSessionClosePreviewOrder {

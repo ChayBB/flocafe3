@@ -30,7 +30,7 @@ rule=32 maxFontA=32 max=32
 019 10A |With Extra|
 020 17A |Whipped Cream And|
 021 15A |Caramel Drizzle|
-022 32A |+ No-price extra shot|
+022 32A |  + No-price extra shot|
 023 32A |--------------------------------|
 024 32A |Subtotal              Rs1,220.00|
 025 32A |Discount              - Rs120.00|
@@ -60,7 +60,7 @@ rule=42 maxFontA=42 max=42
 016 22A |Frappuccino With Extra|
 017 25A |Whipped Cream And Caramel|
 018 07A |Drizzle|
-019 42A |+ No-price extra shot|
+019 42A |  + No-price extra shot|
 020 42A |------------------------------------------|
 021 42A |Subtotal                        Rs1,220.00|
 022 42A |Discount                        - Rs120.00|
@@ -88,7 +88,7 @@ rule=48 maxFontA=48 max=48
 014 48A |Extra Long Caramelized Vanilla     1    Rs420.00|
 015 33A |Bean Creme Frappuccino With Extra|
 016 33A |Whipped Cream And Caramel Drizzle|
-017 48A |+ No-price extra shot|
+017 48A |  + No-price extra shot|
 018 48A |------------------------------------------------|
 019 48A |Subtotal                              Rs1,220.00|
 020 48A |Discount                              - Rs120.00|
@@ -118,7 +118,7 @@ rule=32 maxFontA=32 max=32
 016 10A |With Extra|
 017 17A |Whipped Cream And|
 018 15A |Caramel Drizzle|
-019 32A |+ No-price extra shot|
+019 32A |  + No-price extra shot|
 020 32A |--------------------------------|
 021 32A |Subtotal              Rs1,220.00|
 022 32A |Discount              - Rs120.00|
@@ -150,7 +150,7 @@ rule=42 maxFontA=42 max=42
 013 22A |Frappuccino With Extra|
 014 25A |Whipped Cream And Caramel|
 015 07A |Drizzle|
-016 42A |+ No-price extra shot|
+016 42A |  + No-price extra shot|
 017 42A |------------------------------------------|
 018 42A |Subtotal                        Rs1,220.00|
 019 42A |Discount                        - Rs120.00|
@@ -180,7 +180,7 @@ rule=48 maxFontA=48 max=48
 011 48A |Extra Long Caramelized Vanilla    1     Rs420.00|
 012 33A |Bean Creme Frappuccino With Extra|
 013 33A |Whipped Cream And Caramel Drizzle|
-014 48A |+ No-price extra shot|
+014 48A |  + No-price extra shot|
 015 48A |------------------------------------------------|
 016 48A |Subtotal                              Rs1,220.00|
 017 48A |Discount                              - Rs120.00|

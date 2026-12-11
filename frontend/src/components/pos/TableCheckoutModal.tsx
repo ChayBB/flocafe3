@@ -24,6 +24,7 @@ import EditOrderItemModal from '@/components/orders/EditOrderItemModal';
 import { isTerminalItemStatus } from '../../../../shared/order-item-status';
 import {
   itemAwaitingWeight,
+  mergeOrderItemLines,
   orderAwaitingWeight,
   pendingPriceLabelKey,
 } from '@/components/orders/OrderCard';
@@ -83,6 +84,7 @@ export default function TableCheckoutModal({
   const canEditItems = tenantCan(currentTenant, 'orders.item.edit');
   const canUpdateOrderStatus = tenantCan(currentTenant, 'orders.status.update');
   const [editingItem, setEditingItem] = useState<OrderItem | null>(null);
+  const [openLine, setOpenLine] = useState<string | null>(null);
   const fmt = useFormatCurrency();
   const formatItemTotal = (value: unknown, fallback: unknown) => {
     const total = Number(value);
@@ -387,6 +389,7 @@ export default function TableCheckoutModal({
   const activeItems = (order.items || []).filter(
     (item: OrderItem) => !isTerminalItemStatus(item.status),
   );
+  const billLines = mergeOrderItemLines(activeItems);
   const splitBills = (order.bills || []).filter((bill) => Boolean(bill.split_group_id));
   const awaitingWeight = orderAwaitingWeight(order);
   // An unpaid bill is printed first; the cashier then confirms the payment.
@@ -502,38 +505,81 @@ export default function TableCheckoutModal({
                 {t('previousItems')}
               </p>
               <div className="space-y-1">
-                {activeItems.map((item) => {
-                  const line = kdsItemLine(item);
+                {billLines.map((billLine) => {
+                  const merged = billLine.items.length > 1;
+                  const open = merged && openLine === billLine.key;
+                  const rows = open ? billLine.items : [];
+                  const first = billLine.items[0];
+                  const line = kdsItemLine(first);
                   return (
-                    <div
-                      key={item.id}
-                      className="flex justify-between items-start py-1.5 px-2 bg-muted rounded-lg"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs text-foreground font-medium">
-                          {item.quantity}x {line.name}
-                        </p>
-                        {line.instructions && (
-                          <p className="text-xs text-muted-foreground italic">
-                            {line.instructions}
-                          </p>
-                        )}
-                      </div>
-                      <span className="text-xs text-muted-foreground ms-2 font-medium">
-                        {itemAwaitingWeight(item)
-                          ? t(pendingPriceLabelKey(item))
-                          : formatItemTotal(item.total, item.subtotal)}
-                      </span>
-                      {canEditItems && order.bill?.payment_status !== 'paid' && (
+                    <div key={billLine.key} className="space-y-1">
+                      <div
+                        data-testid="checkout-bill-line"
+                        className="flex justify-between items-start py-1.5 px-2 bg-muted rounded-lg"
+                      >
                         <button
                           type="button"
-                          onClick={() => setEditingItem(item)}
-                          className="ms-1 size-6 flex items-center justify-center text-muted-foreground hover:text-foreground rounded-md hover:bg-background"
-                          title={tOrders('editItem')}
+                          disabled={!merged}
+                          onClick={() => setOpenLine(open ? null : billLine.key)}
+                          className="flex-1 min-w-0 text-start disabled:cursor-default"
+                          aria-expanded={merged ? open : undefined}
                         >
-                          <Pencil size={12} />
+                          <p className="text-xs text-foreground font-medium">
+                            {billLine.quantity}x {line.name}
+                          </p>
+                          {line.instructions && (
+                            <p className="text-xs text-muted-foreground italic">
+                              {line.instructions}
+                            </p>
+                          )}
+                          {merged && (
+                            <p className="text-xs text-muted-foreground">
+                              {t('billLineRounds', { count: billLine.items.length })}
+                            </p>
+                          )}
                         </button>
-                      )}
+                        <span className="text-xs text-muted-foreground ms-2 font-medium">
+                          {itemAwaitingWeight(first)
+                            ? t(pendingPriceLabelKey(first))
+                            : merged
+                              ? fmt(billLine.total)
+                              : formatItemTotal(first.total, first.subtotal)}
+                        </span>
+                        {!merged && canEditItems && order.bill?.payment_status !== 'paid' && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingItem(first)}
+                            className="ms-1 size-6 flex items-center justify-center text-muted-foreground hover:text-foreground rounded-md hover:bg-background"
+                            title={tOrders('editItem')}
+                          >
+                            <Pencil size={12} />
+                          </button>
+                        )}
+                      </div>
+                      {rows.map((item) => (
+                        <div
+                          key={item.id}
+                          data-testid="checkout-bill-round"
+                          className="ms-4 flex justify-between items-center py-1 px-2 rounded-lg border border-border"
+                        >
+                          <span className="flex-1 text-xs text-muted-foreground">
+                            {item.quantity}x {line.name}
+                          </span>
+                          <span className="text-xs text-muted-foreground ms-2">
+                            {formatItemTotal(item.total, item.subtotal)}
+                          </span>
+                          {canEditItems && order.bill?.payment_status !== 'paid' && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingItem(item)}
+                              className="ms-1 size-6 flex items-center justify-center text-muted-foreground hover:text-foreground rounded-md hover:bg-background"
+                              title={tOrders('editItem')}
+                            >
+                              <Pencil size={12} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
                     </div>
                   );
                 })}

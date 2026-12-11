@@ -41,7 +41,7 @@ import {
   withTxn,
   tenantBusinessDayStartTime,
 } from '../db';
-import { requirePermission } from '../services/authorization';
+import { hasPermission, requirePermission } from '../services/authorization';
 import * as whatsapp from '../services/whatsapp';
 import { nextZNumber } from '../db';
 import { getTenantCurrency } from '../services/refund';
@@ -91,6 +91,11 @@ import {
 } from '../services/payment-method-breakdown';
 import { cloudSync } from '../services/cloud-sync';
 import { clockNow } from '../lib/clock';
+import {
+  markZExpenseDetailsSince,
+  zClosureExpenseLines,
+  zReportExpenseLines,
+} from '../services/expenses';
 
 export { paymentMethodBreakdown, type PaymentMethodBreakdownOptions };
 
@@ -323,6 +328,7 @@ function shapeZReportSnapshot(
   db: ReturnType<typeof getDatabase>,
   row: any,
   isReprint: boolean,
+  viewerSeesExpenseRecorder = false,
 ): any {
   const userRow = db.prepare(`SELECT name FROM users WHERE id = ?`).get(row.closed_by) as
     | { name: string }
@@ -346,6 +352,7 @@ function shapeZReportSnapshot(
     staff_sales: safeJson(row.staff_sales_json, 'staff_sales_json'),
     tax_components: safeJson(row.tax_components_json, 'tax_components_json'),
     cash_movements: safeJson(row.cash_movements_json, 'cash_movements_json'),
+    expense_lines: zClosureExpenseLines(db, row, viewerSeesExpenseRecorder),
     __isReprint: isReprint,
   };
 }
@@ -1638,6 +1645,7 @@ router.post('/', requirePermission('cash.day-close'), (req: Request, res: Respon
             .get(businessDate) as { id: number }
         ).id,
       );
+      markZExpenseDetailsSince(db, createdAt);
 
       claimedZReport = null;
       if (typeof whatsapp.claimDayCloseZReportAttempt === 'function') {
@@ -1681,6 +1689,11 @@ router.post('/', requirePermission('cash.day-close'), (req: Request, res: Respon
         pay_out_cents: aggregates.payOutCents,
         safe_drop_cents: aggregates.safeDropCents,
         cash_movements: aggregates.cashMovements,
+        expense_lines: zReportExpenseLines(
+          db,
+          { scope: 'day', businessDate, asOf: createdAt },
+          { withRecorder: hasPermission(closedBy, 'expenses.view') },
+        ),
         z_number: zNumber,
         closed_by: closedBy,
         notes,
@@ -1797,7 +1810,12 @@ router.post(
       // printed Z shows the operator (not the raw user id). Falls back to the
       // id string when the user row is missing (e.g. historical data after a
       // staff deletion).
-      const snapshot = shapeZReportSnapshot(db, row, isReprint);
+      const snapshot = shapeZReportSnapshot(
+        db,
+        row,
+        isReprint,
+        Boolean(callerId) && hasPermission(callerId, 'expenses.view'),
+      );
       const languageRow = db.prepare(`SELECT value FROM settings WHERE key = 'language'`).get() as
         | { value?: string }
         | undefined;

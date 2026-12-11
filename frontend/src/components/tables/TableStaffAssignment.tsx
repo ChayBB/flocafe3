@@ -15,6 +15,7 @@ import StaffTablesEditDialog from './StaffTablesEditDialog';
 import TableRezone, { resolveSkippedTables } from './TableRezone';
 import TableZoneBoard from './TableZoneBoard';
 import TableStaffPlans from './TableStaffPlans';
+import TableRotationPlanPanel, { type RotationStatus } from './TableRotationPlanPanel';
 
 type AssignmentMode = 'manual' | 'staff_managed' | 'rotate_daily' | 'shuffle_interval';
 const isAutomatic = (value: AssignmentMode) =>
@@ -44,6 +45,7 @@ interface StaffRoster {
   table_count_custom: boolean;
   backup_enabled: boolean;
   rezone_skip?: string;
+  rotation?: RotationStatus | null;
 }
 
 const SHUFFLE_DAYS_MIN = 1;
@@ -331,6 +333,15 @@ export default function TableStaffAssignment() {
             }
           </span>
         </div>
+
+        {roster.rotation && (
+          <TableRotationPlanPanel<StaffRoster>
+            rotation={roster.rotation}
+            staff={roster.staff}
+            tables={roster.tables}
+            onRoster={applyRoster}
+          />
+        )}
 
         <section className="mb-6" data-testid="staff-roster">
           <div className="flex items-center justify-between gap-3">
