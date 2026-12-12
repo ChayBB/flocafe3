@@ -1,4 +1,7 @@
 import type Database from 'better-sqlite3';
+import { createHash } from 'crypto';
+import { orderItemMergeKey } from '../../shared/print/merge-bill-lines';
+import { attachEffectiveAddons } from '../db';
 
 import { GUEST_USER_ID } from '../../shared/guest-user';
 import { variantItemName } from '../../shared/item-line';
@@ -220,6 +223,8 @@ export interface GuestTableOrder {
     total: number;
     created_at: string | null;
     saved_price?: { entry_id: number; unit_price: number; weight: number | null };
+    /** Opaque bill-line identity: rounds with the same key show as one line; null never merges. */
+    line_key: string | null;
     /** The staff member who added the dish; null for a guest or when it is not known. */
     ordered_by: string | null;
     ordered_by_guest: boolean;
@@ -338,6 +343,8 @@ export function guestTableOrder(
     .prepare(
       `SELECT oi.id, oi.product_id, oi.product_name, oi.quantity, oi.status, oi.total,
               oi.created_at, oi.tax_type, oi.unit_price, oi.weight, oi.variant_selection,
+              oi.variant_id, oi.special_instructions, oi.tax_amount,
+              oi.price_overridden, oi.weight_pending, oi.pending_price_mode,
               CASE WHEN oi.weight_pending = 0 AND oi.status <> 'cancelled' THEN (
                 SELECT id FROM order_audit_log
                 WHERE order_id = oi.order_id AND order_item_id = oi.id
@@ -348,12 +355,21 @@ export function guestTableOrder(
         WHERE oi.order_id = ? AND oi.status NOT IN ('voided', 'void_adjustment', 'refunded')
         ORDER BY oi.id`,
     )
-    .all(order.id) as (Omit<GuestTableOrder['items'][number], 'ordered_by' | 'ordered_by_guest'> & {
+    .all(order.id) as (Omit<
+    GuestTableOrder['items'][number],
+    'ordered_by' | 'ordered_by_guest' | 'line_key'
+  > & {
     tax_type: string | null;
     unit_price: number;
     weight: number | null;
     price_entry_id: number | null;
     variant_selection: unknown;
+    variant_id: string | null;
+    special_instructions: string | null;
+    tax_amount: number | null;
+    price_overridden: number | null;
+    weight_pending: number | null;
+    pending_price_mode: string | null;
   })[];
   const actors = itemActors(db, order);
   const actorIds = [...new Set([...actors.byItem.values(), actors.fallback])].filter(
@@ -370,11 +386,49 @@ export function guestTableOrder(
         ).map((user) => [user.id, user.name])
       : [],
   );
+  const addonsByItem = new Map(
+    attachEffectiveAddons(
+      db,
+      rows.map((row) => ({ id: row.id })),
+    ).map((row) => [row.id, row.addons]),
+  );
   const items = rows.map(
-    ({ tax_type: _taxType, unit_price, weight, price_entry_id, variant_selection, ...item }) => {
+    ({
+      tax_type: _taxType,
+      unit_price,
+      weight,
+      price_entry_id,
+      variant_selection,
+      variant_id,
+      special_instructions,
+      tax_amount,
+      price_overridden,
+      weight_pending,
+      pending_price_mode,
+      ...item
+    }) => {
       const actor = actors.byItem.get(item.id) ?? actors.fallback;
+      const mergeKey =
+        item.status === 'cancelled'
+          ? null
+          : orderItemMergeKey({
+              ...item,
+              unit_price,
+              weight,
+              variant_id,
+              variant_selection,
+              addons: addonsByItem.get(item.id) ?? [],
+              special_instructions,
+              tax_amount,
+              price_overridden,
+              weight_pending,
+              pending_price_mode,
+            });
       return {
         ...item,
+        line_key: mergeKey
+          ? createHash('sha256').update(mergeKey).digest('hex').slice(0, 16)
+          : null,
         product_name: variantItemName(item.product_name, parseVariantSelection(variant_selection)),
         ...(price_entry_id !== null && {
           saved_price: { entry_id: price_entry_id, unit_price, weight },

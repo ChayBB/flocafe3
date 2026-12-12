@@ -12,6 +12,7 @@ import {
   tenantBusinessDayStartTime,
 } from '../db';
 import { hasPermission, requirePermission } from '../services/authorization';
+import { zClosureExpenseLines } from '../services/expenses';
 import { getHttpRequestSignal, trackHttpRequestWork } from '../shutdown';
 import * as whatsapp from '../services/whatsapp';
 import { parsePhoneE164 } from '../lib/phone';
@@ -1597,6 +1598,11 @@ router.get('/z-report', requirePermission('reports.view'), (req: Request, res: R
         staff_sales: JSON.parse(row.staff_sales_json || '[]'),
         tax_components: JSON.parse(row.tax_components_json || '[]'),
         cash_movements: JSON.parse(row.cash_movements_json || '[]'),
+        expense_lines: zClosureExpenseLines(
+          db,
+          row,
+          hasPermission(String((req as AuthedRequest).user?.userId || ''), 'expenses.view'),
+        ),
         z_number: row.z_number,
         closed_by: row.closed_by,
         closed_by_name: userRow?.name ?? row.closed_by,

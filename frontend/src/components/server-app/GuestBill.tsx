@@ -13,7 +13,32 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { useTranslations } from 'use-intl';
 import { Ltr } from '@/components/layout/Ltr';
 import { isCancelledItem } from '@/components/server-app/ItemStatus';
-import type { GuestOrder } from '@/components/server-app/GuestOrderHistory';
+import type { GuestOrder, GuestOrderItem } from '@/components/server-app/GuestOrderHistory';
+
+/** Rounds with the same backend line key, in first-ordered order; items without a key stay alone. */
+export function guestBillLines(items: readonly GuestOrderItem[]) {
+  const lines: { key: string; items: GuestOrderItem[]; quantity: number; total: number }[] = [];
+  const byKey = new Map<string, (typeof lines)[number]>();
+  for (const item of items) {
+    const key = item.line_key ? `k:${item.line_key}` : `i:${item.id}`;
+    const kept = byKey.get(key);
+    if (kept) {
+      kept.items.push(item);
+      kept.quantity += Number(item.quantity) || 0;
+      kept.total += Number(item.total) || 0;
+      continue;
+    }
+    const line = {
+      key,
+      items: [item],
+      quantity: Number(item.quantity) || 0,
+      total: Number(item.total) || 0,
+    };
+    byKey.set(key, line);
+    lines.push(line);
+  }
+  return lines;
+}
 
 type PaymentMethod = 'staff';
 
@@ -43,6 +68,7 @@ export function GuestBill({
   const [failure, setFailure] = useState<GuestBillRequestFailure | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [showRequested, setShowRequested] = useState(false);
+  const [openLine, setOpenLine] = useState<string | null>(null);
   const requestBill = async () => {
     setSending(true);
     setFailure(null);
@@ -73,7 +99,9 @@ export function GuestBill({
       <div data-testid="server-app-guest-bill" className="flex-1 overflow-y-auto">
         <section className="px-5 pt-4 pb-5">
           <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
-            <h3 className="text-lg font-bold">{t('billItemsHeading', { count: billed.length })}</h3>
+            <h3 className="text-lg font-bold">
+              {t('billItemsHeading', { count: guestBillLines(billed).length })}
+            </h3>
             {tableName && (
               <span
                 data-testid="server-app-guest-bill-table"
@@ -84,21 +112,69 @@ export function GuestBill({
             )}
           </div>
           <ul className="divide-y divide-border/60 border-b border-border">
-            {billed.map((item) => {
-              const orderedBy = item.ordered_by ?? (item.ordered_by_guest ? t('guestLabel') : null);
+            {guestBillLines(billed).map((line) => {
+              const item = line.items[0];
+              const orderedByOf = (round: GuestOrderItem) =>
+                round.ordered_by ?? (round.ordered_by_guest ? t('guestLabel') : null);
+              if (line.items.length === 1) {
+                const orderedBy = orderedByOf(item);
+                return (
+                  <li key={line.key} data-testid="server-app-guest-bill-item" className="py-3">
+                    <div className="flex items-start gap-3">
+                      <Ltr className="w-8 shrink-0 font-bold text-brand tabular-nums">
+                        {item.quantity}x
+                      </Ltr>
+                      <span className="min-w-0 flex-1 font-medium">{item.product_name}</span>
+                      <Ltr className="shrink-0 tabular-nums">{formatPrice(item.total)}</Ltr>
+                    </div>
+                    {orderedBy && (
+                      <p className="mt-1 ps-11 text-sm text-muted-foreground">
+                        {t('orderedBy', { name: orderedBy })}
+                      </p>
+                    )}
+                  </li>
+                );
+              }
+              const open = openLine === line.key;
               return (
-                <li key={item.id} data-testid="server-app-guest-bill-item" className="py-3">
-                  <div className="flex items-start gap-3">
+                <li key={line.key} data-testid="server-app-guest-bill-item" className="py-3">
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    data-testid="server-app-guest-bill-line"
+                    onClick={() => setOpenLine(open ? null : line.key)}
+                    className="flex w-full items-start gap-3 text-start"
+                  >
                     <Ltr className="w-8 shrink-0 font-bold text-brand tabular-nums">
-                      {item.quantity}x
+                      {line.quantity}x
                     </Ltr>
-                    <span className="min-w-0 flex-1 font-medium">{item.product_name}</span>
-                    <Ltr className="shrink-0 tabular-nums">{formatPrice(item.total)}</Ltr>
-                  </div>
-                  {orderedBy && (
-                    <p className="mt-1 ps-11 text-sm text-muted-foreground">
-                      {t('orderedBy', { name: orderedBy })}
-                    </p>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{item.product_name}</span>
+                      <span className="block text-sm text-muted-foreground">
+                        {tPos('billLineRounds', { count: line.items.length })}
+                      </span>
+                    </span>
+                    <Ltr className="shrink-0 tabular-nums">{formatPrice(line.total)}</Ltr>
+                  </button>
+                  {open && (
+                    <ul className="mt-2 space-y-1 ps-11 text-sm text-muted-foreground">
+                      {line.items.map((round) => {
+                        const orderedBy = orderedByOf(round);
+                        return (
+                          <li
+                            key={round.id}
+                            data-testid="server-app-guest-bill-round"
+                            className="flex items-start justify-between gap-3"
+                          >
+                            <span className="min-w-0">
+                              <Ltr className="tabular-nums">{round.quantity}x</Ltr>
+                              {orderedBy ? ` · ${t('orderedBy', { name: orderedBy })}` : ''}
+                            </span>
+                            <Ltr className="shrink-0 tabular-nums">{formatPrice(round.total)}</Ltr>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   )}
                 </li>
               );

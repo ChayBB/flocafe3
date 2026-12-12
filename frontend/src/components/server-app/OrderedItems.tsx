@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   CheckCheck,
+  ChevronDown,
   ClipboardList,
   LogOut,
   Merge,
@@ -26,6 +27,7 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useConfirm } from '@/hooks/use-confirm';
 import { kdsItemLine } from '@/lib/item-options-note';
+import { orderItemMergeKey } from '@print/merge-bill-lines';
 import { nameToColor } from '@/lib/image-utils';
 import {
   ItemStatusBadge,
@@ -66,6 +68,34 @@ export interface OrderedItem {
   weight_pending?: boolean | number | null;
   /** Line total as the backend priced it. */
   total?: number | string | null;
+}
+
+/**
+ * Repeated rounds of the same dish (shared bill-line identity) as one line, first-ordered first.
+ * Cancelled, takeaway-changed and out-of-stock rounds stay on their own line.
+ */
+export function orderedItemLines(items: readonly OrderedItem[]) {
+  const lines: { key: string; items: OrderedItem[]; quantity: number; total: number | null }[] = [];
+  const byKey = new Map<string, (typeof lines)[number]>();
+  items.forEach((item, index) => {
+    const identity =
+      isCancelledItem(item.status) || item.service_change || isOutOfStock(item)
+        ? null
+        : orderItemMergeKey(item);
+    const key = identity ?? `single:${item.id ?? index}`;
+    const kept = byKey.get(key);
+    const total = item.total == null ? null : Number(item.total);
+    if (kept) {
+      kept.items.push(item);
+      kept.quantity += Number(item.quantity) || 0;
+      kept.total = kept.total == null || total == null ? null : kept.total + total;
+      return;
+    }
+    const line = { key, items: [item], quantity: Number(item.quantity) || 0, total };
+    byKey.set(key, line);
+    lines.push(line);
+  });
+  return lines;
 }
 
 /** A dish the kitchen cannot make that still waits to be cancelled with the guest. */
@@ -173,6 +203,8 @@ export function OrderedItemList({
   const { confirm, ConfirmDialog } = useConfirm();
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const [changing, setChanging] = useState<number | null>(null);
+  const [openLine, setOpenLine] = useState<string | null>(null);
+  const tPos = useTranslations('pos');
 
   const run = async (
     item: OrderedItem,
@@ -207,134 +239,181 @@ export function OrderedItemList({
         {items.length === 0 && emptyText && (
           <li className="py-10 text-center text-sm text-muted-foreground">{emptyText}</li>
         )}
-        {items.map((item) => {
-          const options = itemChangeOptions(item);
-          const approvePrice = Boolean(
-            onApproveKitchenPrice && kitchenPricesToApprove?.has(item.id),
-          );
-          const hasOptions =
-            approvePrice || options.takeaway || options.cancel || options.confirmServed;
-          const cancelled = isCancelledItem(item.status);
-          const price =
-            formatPrice && !cancelled && !item.weight_pending && item.total != null
-              ? formatPrice(Number(item.total))
-              : null;
-          return (
-            <li
-              key={item.id}
-              data-testid={itemTestId}
-              data-out-of-stock={isOutOfStock(item) ? 'true' : undefined}
-              className={`flex items-center gap-3 py-3 ${
-                isOutOfStock(item)
-                  ? 'rounded-lg border-s-4 border-orange-500 bg-orange-100 px-2 dark:bg-orange-950/60'
-                  : ''
-              }`}
-            >
-              {imageOf && <ItemThumb item={item} src={imageOf(item)} cancelled={cancelled} />}
-              <div className="min-w-0 flex-1">
-                <p
-                  className={`truncate text-sm font-medium ${cancelled ? 'text-muted-foreground line-through' : ''}`}
-                >
-                  {orderedItemName(item)}
-                </p>
-                <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Ltr className="tabular-nums">x {item.quantity}</Ltr>
-                  {isOutOfStock(item) && (
-                    <span
-                      data-testid="server-app-out-of-stock-tag"
-                      className="animate-pulse font-semibold text-red-600 dark:text-red-400"
-                    >
-                      {t('outOfStockNeeded')}
-                    </span>
-                  )}
-                  {item.service_change === 'takeaway' && (
-                    <span
-                      data-testid="server-app-takeaway-tag"
-                      className="font-medium text-orange-600 dark:text-orange-300"
-                    >
-                      {t('takeawayTag')}
-                    </span>
-                  )}
-                </p>
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-1">
-                {price && <Ltr className="text-sm tabular-nums">{price}</Ltr>}
-                {item.served_confirmed_at && !cancelled ? (
-                  <span
-                    data-testid="server-app-served-confirmed-tag"
-                    className="whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                  >
-                    {t('servedConfirmedTag')}
-                  </span>
-                ) : (
-                  <ItemStatusBadge status={item.status} />
-                )}
-              </div>
-              {/* Rendered above the page so the footer never covers it; it opens upward near the bottom. */}
-              <DropdownMenu
-                modal={false}
-                open={menuFor === item.id}
-                onOpenChange={(open) => setMenuFor(open ? item.id : null)}
+        {(() => {
+          const renderRow = (item: OrderedItem) => {
+            const options = itemChangeOptions(item);
+            const approvePrice = Boolean(
+              onApproveKitchenPrice && kitchenPricesToApprove?.has(item.id),
+            );
+            const hasOptions =
+              approvePrice || options.takeaway || options.cancel || options.confirmServed;
+            const cancelled = isCancelledItem(item.status);
+            const price =
+              formatPrice && !cancelled && !item.weight_pending && item.total != null
+                ? formatPrice(Number(item.total))
+                : null;
+            return (
+              <li
+                key={item.id}
+                data-testid={itemTestId}
+                data-out-of-stock={isOutOfStock(item) ? 'true' : undefined}
+                className={`flex items-center gap-3 py-3 ${
+                  isOutOfStock(item)
+                    ? 'rounded-lg border-s-4 border-orange-500 bg-orange-100 px-2 dark:bg-orange-950/60'
+                    : ''
+                }`}
               >
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    data-testid="server-app-item-menu"
-                    aria-label={t('itemActions')}
-                    disabled={!hasOptions || changing === item.id}
-                    className={`flex min-h-11 min-w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground disabled:opacity-30 ${hasOptions ? '' : 'invisible'}`}
+                {imageOf && <ItemThumb item={item} src={imageOf(item)} cancelled={cancelled} />}
+                <div className="min-w-0 flex-1">
+                  <p
+                    className={`truncate text-sm font-medium ${cancelled ? 'text-muted-foreground line-through' : ''}`}
                   >
-                    <MoreVertical size={18} />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  collisionPadding={8}
-                  className="min-w-48 rounded-lg border-border bg-card p-0 shadow-lg"
+                    {orderedItemName(item)}
+                  </p>
+                  <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Ltr className="tabular-nums">x {item.quantity}</Ltr>
+                    {isOutOfStock(item) && (
+                      <span
+                        data-testid="server-app-out-of-stock-tag"
+                        className="animate-pulse font-semibold text-red-600 dark:text-red-400"
+                      >
+                        {t('outOfStockNeeded')}
+                      </span>
+                    )}
+                    {item.service_change === 'takeaway' && (
+                      <span
+                        data-testid="server-app-takeaway-tag"
+                        className="font-medium text-orange-600 dark:text-orange-300"
+                      >
+                        {t('takeawayTag')}
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  {price && <Ltr className="text-sm tabular-nums">{price}</Ltr>}
+                  {item.served_confirmed_at && !cancelled ? (
+                    <span
+                      data-testid="server-app-served-confirmed-tag"
+                      className="whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                    >
+                      {t('servedConfirmedTag')}
+                    </span>
+                  ) : (
+                    <ItemStatusBadge status={item.status} />
+                  )}
+                </div>
+                {/* Rendered above the page so the footer never covers it; it opens upward near the bottom. */}
+                <DropdownMenu
+                  modal={false}
+                  open={menuFor === item.id}
+                  onOpenChange={(open) => setMenuFor(open ? item.id : null)}
                 >
-                  {approvePrice && (
-                    <DropdownMenuItem
-                      onSelect={() => void run(item, 'approveKitchenPrice')}
-                      className="min-h-11 rounded-none px-3 text-sm text-emerald-700 dark:text-emerald-300"
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      data-testid="server-app-item-menu"
+                      aria-label={t('itemActions')}
+                      disabled={!hasOptions || changing === item.id}
+                      className={`flex min-h-11 min-w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground disabled:opacity-30 ${hasOptions ? '' : 'invisible'}`}
                     >
-                      <CheckCheck size={16} />
-                      {t('approveKitchenPrice')}
-                    </DropdownMenuItem>
-                  )}
-                  {(approvePrice || options.takeaway) && (
-                    <DropdownMenuItem
-                      disabled={!options.takeaway}
-                      onSelect={() => void run(item, 'takeaway')}
-                      className="min-h-11 rounded-none px-3 text-sm"
-                    >
-                      <ShoppingBag size={16} className="text-orange-600" />
-                      {t('changeToTakeaway')}
-                    </DropdownMenuItem>
-                  )}
-                  {!approvePrice && options.confirmServed && (
-                    <DropdownMenuItem
-                      onSelect={() => void run(item, 'confirmServed')}
-                      className="min-h-11 rounded-none px-3 text-sm text-emerald-700 dark:text-emerald-300"
-                    >
-                      <CheckCheck size={16} />
-                      {t('confirmServed')}
-                    </DropdownMenuItem>
-                  )}
-                  {(approvePrice || options.cancel) && (
-                    <DropdownMenuItem
-                      disabled={!options.cancel}
-                      onSelect={() => void run(item, 'cancel')}
-                      className="min-h-11 rounded-none px-3 text-sm text-red-600 focus:text-red-600"
-                    >
-                      <XCircle size={16} />
-                      {t('cancelItem')}
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </li>
-          );
-        })}
+                      <MoreVertical size={18} />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    collisionPadding={8}
+                    className="min-w-48 rounded-lg border-border bg-card p-0 shadow-lg"
+                  >
+                    {approvePrice && (
+                      <DropdownMenuItem
+                        onSelect={() => void run(item, 'approveKitchenPrice')}
+                        className="min-h-11 rounded-none px-3 text-sm text-emerald-700 dark:text-emerald-300"
+                      >
+                        <CheckCheck size={16} />
+                        {t('approveKitchenPrice')}
+                      </DropdownMenuItem>
+                    )}
+                    {(approvePrice || options.takeaway) && (
+                      <DropdownMenuItem
+                        disabled={!options.takeaway}
+                        onSelect={() => void run(item, 'takeaway')}
+                        className="min-h-11 rounded-none px-3 text-sm"
+                      >
+                        <ShoppingBag size={16} className="text-orange-600" />
+                        {t('changeToTakeaway')}
+                      </DropdownMenuItem>
+                    )}
+                    {!approvePrice && options.confirmServed && (
+                      <DropdownMenuItem
+                        onSelect={() => void run(item, 'confirmServed')}
+                        className="min-h-11 rounded-none px-3 text-sm text-emerald-700 dark:text-emerald-300"
+                      >
+                        <CheckCheck size={16} />
+                        {t('confirmServed')}
+                      </DropdownMenuItem>
+                    )}
+                    {(approvePrice || options.cancel) && (
+                      <DropdownMenuItem
+                        disabled={!options.cancel}
+                        onSelect={() => void run(item, 'cancel')}
+                        className="min-h-11 rounded-none px-3 text-sm text-red-600 focus:text-red-600"
+                      >
+                        <XCircle size={16} />
+                        {t('cancelItem')}
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </li>
+            );
+          };
+          return orderedItemLines(items).map((line) => {
+            if (line.items.length === 1) return renderRow(line.items[0]);
+            const first = line.items[0];
+            const open = openLine === line.key;
+            const sameStatus = line.items.every((item) => item.status === first.status);
+            return (
+              <li key={line.key} data-testid="server-app-ordered-line" className="py-2">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  data-testid="server-app-ordered-line-toggle"
+                  onClick={() => setOpenLine(open ? null : line.key)}
+                  className="flex w-full items-center gap-3 py-1 text-start"
+                >
+                  {imageOf && <ItemThumb item={first} src={imageOf(first)} cancelled={false} />}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{orderedItemName(first)}</p>
+                    <p className="mt-0.5 flex items-start gap-1.5 text-xs text-muted-foreground">
+                      <Ltr className="shrink-0 whitespace-nowrap tabular-nums">
+                        x {line.quantity}
+                      </Ltr>
+                      <span className="min-w-0">
+                        {tPos('billLineRounds', { count: line.items.length })}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    {formatPrice && line.total != null && !first.weight_pending && (
+                      <Ltr className="text-sm tabular-nums">{formatPrice(line.total)}</Ltr>
+                    )}
+                    {sameStatus && <ItemStatusBadge status={first.status} />}
+                  </div>
+                  <ChevronDown
+                    size={16}
+                    className={`shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`}
+                  />
+                </button>
+                {open && (
+                  <ol className="ms-3 divide-y divide-border border-s-2 border-border ps-2">
+                    {line.items.map((item) => renderRow(item))}
+                  </ol>
+                )}
+              </li>
+            );
+          });
+        })()}
       </ol>
       {ConfirmDialog}
     </>

@@ -3,7 +3,6 @@
 ; backup, post-update health check and an operator-confirmed rollback.
 
 !include LogicLib.nsh
-!include WordFunc.nsh
 !include FileFunc.nsh
 !include "${BUILD_RESOURCES_DIR}\update-only\update-defines.nsh"
 
@@ -23,6 +22,8 @@ Var floExitCode
 Var floCmd
 Var floSummary
 Var floIsInner
+
+!include "${BUILD_RESOURCES_DIR}\update-only\semver.nsh"
 
 Function floReadSummary
   StrCpy $floSummary ""
@@ -86,13 +87,22 @@ Function floPreUpdate
     Quit
   ${EndIf}
 
-  ${VersionCompare} "$floOldVer" "${VERSION}" $R0
+  ${floSemverCompare} "$floOldVer" "${VERSION}" $R0
+  ${If} $R0 == "E"
+    MessageBox MB_OK|MB_ICONSTOP "ตรวจสอบเวอร์ชันไม่ได้ (ติดตั้งอยู่: $floOldVer, ตัวอัปเดต: ${VERSION})$\r$\nยกเลิกการอัปเดต ไม่มีการเปลี่ยนแปลงใดๆ" /SD IDOK
+    SetErrorLevel 13
+    Quit
+  ${EndIf}
   ${If} $R0 == 1
     MessageBox MB_OK|MB_ICONSTOP "เครื่องนี้ติดตั้ง FloCafe รุ่น $floOldVer ซึ่งใหม่กว่าตัวอัปเดตนี้ (${VERSION})$\r$\nห้ามติดตั้งรุ่นเก่าทับ ไม่มีการเปลี่ยนแปลงใดๆ" /SD IDOK
     SetErrorLevel 11
     Quit
   ${EndIf}
-  ${VersionCompare} "$floOldVer" "${FLO_MIN_TESTED_VERSION}" $R0
+  ${floSemverCompare} "$floOldVer" "${FLO_MIN_TESTED_VERSION}" $R0
+  ${If} $R0 == "E"
+    SetErrorLevel 13
+    Quit
+  ${EndIf}
   ${If} $R0 == 2
     MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "รุ่นที่ติดตั้งอยู่ ($floOldVer) เก่ากว่ารุ่นที่ผ่านการทดสอบอัปเดต (${FLO_MIN_TESTED_VERSION} ขึ้นไป)$\r$\nแนะนำให้ติดต่อผู้ดูแลก่อน ต้องการดำเนินการต่อหรือไม่?" /SD IDNO IDYES floMinVersionOk
     SetErrorLevel 12

@@ -139,6 +139,8 @@ import {
 import {
   bilingualLabelLines,
   buildZReportDocument,
+  zReportPayOutItems,
+  zReportExpenseItems,
   containsRtlScript,
   layoutStyledUnit,
   optionalPaymentAmount,
@@ -5429,6 +5431,10 @@ function buildZReportDocumentLines(
     openingFloatCents: Number(z?.opening_float_cents) || 0,
     payInCents: Number(z?.pay_in_cents) || 0,
     payOutCents: Number(z?.pay_out_cents) || 0,
+    payOutItems: zReportPayOutItems(z?.cash_movements, {
+      withoutExpenses: Array.isArray(z?.expense_lines),
+    }),
+    expenseItems: zReportExpenseItems(z?.expense_lines),
     safeDropCents: Number(z?.safe_drop_cents) || 0,
     paymentMethods: (Array.isArray(z?.payment_methods) ? z.payment_methods : []).map(
       (row: any) => ({
@@ -5538,6 +5544,16 @@ function buildZReportDocumentLines(
     true,
     rasterGroups,
   );
+  for (const item of zDocument.cashMovements.payOut.items) {
+    pushZReportLabelValue(
+      sections,
+      { ...item.label, primary: `  - ${item.label.primary}` },
+      formatAmount(item.amount),
+      zContext,
+      true,
+      rasterGroups,
+    );
+  }
   pushZReportLabelValue(
     sections,
     zDocument.cashMovements.safeDrop.label,
@@ -5587,6 +5603,38 @@ function buildZReportDocumentLines(
     rasterGroups,
   );
   sections.push('');
+
+  if (zDocument.expenses.rows.length > 0) {
+    const expenses = zDocument.expenses;
+    pushZReportSectionHeading(sections, expenses.heading, zContext);
+    for (const row of expenses.rows) {
+      pushZReportLabelValue(
+        sections,
+        row.label,
+        formatAmount(row.amount),
+        zContext,
+        true,
+        rasterGroups,
+      );
+      for (const detail of row.details) pushZReportEmpty(sections, detail, zContext);
+    }
+    for (const total of [expenses.total, expenses.paidTotal, expenses.unpaidTotal]) {
+      pushZReportLabelValue(
+        sections,
+        total.label,
+        formatAmount(total.cents),
+        zContext,
+        true,
+        rasterGroups,
+      );
+    }
+    for (const group of [expenses.byCategory, expenses.byMethod]) {
+      pushZReportSectionHeading(sections, group.heading, zContext);
+      for (const row of group.rows)
+        pushZReportRow(sections, row.label, formatAmount(row.amount), zContext, rasterGroups);
+    }
+    sections.push('');
+  }
 
   pushZReportSectionHeading(sections, zDocument.tax.heading, zContext);
   if (zDocument.tax.rows.length === 0) pushZReportEmpty(sections, zDocument.tax.none, zContext);

@@ -16,6 +16,8 @@ import {
 } from '../countries';
 import { parsePhoneE164 } from '../lib/phone';
 import { printLabel } from '../print/print-labels.generated';
+import { zClosureExpenseLines } from './expenses';
+import { summarizeZReportExpenses, zReportExpenseItems } from '../../shared/print/z-report';
 import { getTenantCurrency } from './refund';
 import {
   WHATSAPP_AUTOMATION_SETTING_KEY,
@@ -3888,6 +3890,7 @@ export interface StoredZReportClosureRow {
   counted_cash_cents: number;
   variance_cents: number;
   payment_methods_json: string | null;
+  created_at?: string | null;
 }
 
 function truncateWhatsAppText(value: string, maxUnits: number): string {
@@ -4083,11 +4086,55 @@ export function formatStoredZReportWhatsAppMessage(
     `• ${printLabel(language, 'dashboard.variance')}: ${fmtMoney(closure.variance_cents)} (${varianceIndicator})`,
   ];
 
-  const buildMessage = (notesCap?: number, storeCap?: number, methodCap?: number): string => {
+  const expenseLines = (() => {
+    let items: ReturnType<typeof zReportExpenseItems> = [];
+    try {
+      items = zReportExpenseItems(zClosureExpenseLines(db, closure, false));
+    } catch {
+      return [];
+    }
+    if (items.length === 0) return [];
+    const summary = summarizeZReportExpenses(items);
+    const methodLabel = (method: string | null) =>
+      method === 'cash'
+        ? printLabel(language, 'pos.methodCash')
+        : method === 'card'
+          ? printLabel(language, 'pos.methodCard')
+          : method === 'bank_transfer'
+            ? printLabel(language, 'print.zReport.methodBankTransfer')
+            : method === 'other'
+              ? printLabel(language, 'print.zReport.methodOther')
+              : method || printLabel(language, 'print.zReport.notSpecified');
+    return [
+      '',
+      `💸 *${printLabel(language, 'print.zReport.expenses')}*`,
+      `• ${printLabel(language, 'print.zReport.expensesTotal')}: ${fmtMoney(summary.total)}`,
+      `• ${printLabel(language, 'print.zReport.expensesPaidTotal')}: ${fmtMoney(summary.paid)}`,
+      `• ${printLabel(language, 'print.zReport.expensesUnpaidTotal')}: ${fmtMoney(summary.unpaid)}`,
+      `_${printLabel(language, 'print.zReport.expensesByCategory')}_`,
+      ...summary.byCategory.map(
+        ([category, cents]) =>
+          `• ${category || printLabel(language, 'print.zReport.notSpecified')}: ${fmtMoney(cents)}`,
+      ),
+      `_${printLabel(language, 'print.zReport.expensesByMethod')}_`,
+      ...summary.byMethod.map(([method, cents]) => `• ${methodLabel(method)}: ${fmtMoney(cents)}`),
+      ...(summary.unpaid !== 0
+        ? [`• ${printLabel(language, 'print.zReport.expenseUnpaid')}: ${fmtMoney(summary.unpaid)}`]
+        : []),
+    ];
+  })();
+
+  const buildMessage = (
+    notesCap?: number,
+    storeCap?: number,
+    methodCap?: number,
+    withExpenses = true,
+  ): string => {
     const lines: string[] = [
       ...buildPrefixLines(storeCap),
       ...buildPaymentLines(methodCap),
       ...reconciliationLines,
+      ...(withExpenses ? expenseLines : []),
     ];
 
     if (notesCap !== 0) {
@@ -4112,9 +4159,11 @@ export function formatStoredZReportWhatsAppMessage(
     [0, 32, 16],
   ];
 
-  for (const [notesCap, storeCap, methodCap] of candidates) {
-    const candidate = buildMessage(notesCap, storeCap, methodCap);
-    if (candidate.length <= maxChars) return candidate;
+  for (const withExpenses of [true, false]) {
+    for (const [notesCap, storeCap, methodCap] of candidates) {
+      const candidate = buildMessage(notesCap, storeCap, methodCap, withExpenses);
+      if (candidate.length <= maxChars) return candidate;
+    }
   }
 
   const prefix = buildPrefixLines(32, 32).join('\n');

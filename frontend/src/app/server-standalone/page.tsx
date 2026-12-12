@@ -527,6 +527,7 @@ export default function ServerStandalonePage() {
   const [tablePickerOpen, setTablePickerOpen] = useState(true);
   const [tableTab, setTableTab] = useState(0);
   const [backupEnabled, setBackupEnabled] = useState(true);
+  const [rotationPlanActive, setRotationPlanActive] = useState(false);
   const [orderedItemsOpen, setOrderedItemsOpen] = useState(false);
   const [summaryHiddenTable, setSummaryHiddenTable] = useState<string | null>(null);
   const [ticketMenuOpen, setTicketMenuOpen] = useState(false);
@@ -779,16 +780,26 @@ export default function ServerStandalonePage() {
     table,
   });
   const rangeTables = tables.map(asRangeTable);
+  // With a rotation plan, first-backup tables come before second-backup ones.
+  const firstBackup = (table: Table) =>
+    (table.backup_user_ids?.[0] ?? table.backup_user_id) === user?.id;
+  const backupTiers = rotationPlanActive
+    ? [backupTables.filter(firstBackup), backupTables.filter((table) => !firstBackup(table))].filter(
+        (tier) => tier.length > 0,
+      )
+    : [backupTables];
   const tableTabs = [
     ...packTableTabs(tableRuns(staffTables.map(asRangeTable), rangeTables)).map((runs) => ({
       backup: false,
       runs,
     })),
     ...(user && backupEnabled
-      ? packTableTabs(tableRuns(backupTables.map(asRangeTable), rangeTables)).map((runs) => ({
-          backup: true,
-          runs,
-        }))
+      ? backupTiers.flatMap((tier) =>
+          packTableTabs(tableRuns(tier.map(asRangeTable), rangeTables)).map((runs) => ({
+            backup: true,
+            runs,
+          })),
+        )
       : []),
   ];
   const activeTableTab = tableTab < tableTabs.length ? tableTab : 0;
@@ -1066,6 +1077,7 @@ export default function ServerStandalonePage() {
     const loadedTables = tablesRes.data.tables || [];
     setTables(loadedTables);
     setBackupEnabled(tablesRes.data.backup_enabled !== false);
+    setRotationPlanActive(tablesRes.data.rotation_plan_active === true);
     setTablesLoaded(true);
     const linkedTable = linkedTableAppliedRef.current ? undefined : pickLinkedTable(loadedTables);
     linkedTableAppliedRef.current = true;
@@ -1108,6 +1120,7 @@ export default function ServerStandalonePage() {
         JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
     setTables(keepIfSame<Table[]>(tablesRes.data.tables || []));
     setBackupEnabled(tablesRes.data.backup_enabled !== false);
+    setRotationPlanActive(tablesRes.data.rotation_plan_active === true);
     if (orderRes && loadSeq === orderLoadSeqRef.current && selectedTableIdRef.current === tableId) {
       setCurrentOrder(keepIfSame<Order | null>(orderRes.data.orders?.[0] || null));
     }
@@ -1539,6 +1552,7 @@ export default function ServerStandalonePage() {
         const loadedTables = tablesRes.data.tables || [];
         setTables(loadedTables);
         setBackupEnabled(tablesRes.data.backup_enabled !== false);
+        setRotationPlanActive(tablesRes.data.rotation_plan_active === true);
         setTablesLoaded(true);
         const linkedTable = linkedTableAppliedRef.current
           ? undefined

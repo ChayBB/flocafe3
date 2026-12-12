@@ -7139,6 +7139,48 @@ export function buildIdealSchemaDb(
 // ─── Migration registry ───────────────────────────────────────────────────────
 // Entries run once in order within a transaction. Append new entries; do not edit existing entries.
 
+// Migration 170's audit table, repeated by 171 for databases that took another 170.
+const ORDER_ACCESS_AUDIT_SQL = `
+  CREATE TABLE IF NOT EXISTS order_access_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    action TEXT NOT NULL CHECK (action IN ('state_changed', 'settings_changed')),
+    from_state TEXT,
+    to_state TEXT,
+    details_json TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_order_access_audit_created
+    ON order_access_audit(created_at);
+`;
+
+// Staff devices allowed to see the PIN picker; only a hash of each device cookie is kept.
+const TRUSTED_DEVICES_SQL = `
+  CREATE TABLE IF NOT EXISTS trusted_devices (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT UNIQUE NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    paired_by TEXT,
+    paired_via TEXT NOT NULL CHECK (paired_via IN ('password', 'code')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen_at TEXT
+  );
+`;
+
+// Extra menu placements only; products.category_id stays the reporting, tax and print category.
+const PRODUCT_CATEGORIES_SQL = `
+  CREATE TABLE IF NOT EXISTS product_categories (
+    product_id TEXT NOT NULL,
+    category_id TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (product_id, category_id),
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
+    FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS idx_product_categories_category ON product_categories(category_id);
+`;
+
 export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
   {
     version: 1,
@@ -11482,6 +11524,42 @@ export const MIGRATIONS: { version: number; name: string; up: () => void }[] = [
         CREATE INDEX IF NOT EXISTS idx_order_access_audit_created
           ON order_access_audit(created_at);
       `);
+    },
+  },
+  {
+    version: 171,
+    name: 'add_trusted_devices',
+    up: () => {
+      // A development build numbered this table 170 too, so a database at 170 may lack the audit.
+      db.exec(ORDER_ACCESS_AUDIT_SQL);
+      // Staff devices allowed to see the PIN picker; only a hash of each device cookie is kept.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS trusted_devices (
+          id TEXT PRIMARY KEY,
+          token_hash TEXT UNIQUE NOT NULL,
+          label TEXT NOT NULL DEFAULT '',
+          paired_by TEXT,
+          paired_via TEXT NOT NULL CHECK (paired_via IN ('password', 'code')),
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          last_seen_at TEXT
+        );
+      `);
+    },
+  },
+  {
+    version: 172,
+    name: 'add_product_categories',
+    up: () => {
+      db.exec(PRODUCT_CATEGORIES_SQL);
+    },
+  },
+  {
+    version: 173,
+    name: 'reconcile_v170_split',
+    up: () => {
+      // Two builds once shipped different v170/v171 steps; rerunning all three idempotently
+      // leaves every database with the same tables whichever numbering it was migrated under.
+      db.exec(ORDER_ACCESS_AUDIT_SQL + TRUSTED_DEVICES_SQL + PRODUCT_CATEGORIES_SQL);
     },
   },
 ];

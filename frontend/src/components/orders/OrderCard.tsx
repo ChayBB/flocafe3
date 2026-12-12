@@ -50,6 +50,7 @@ import { useFormatCurrency } from '@/hooks/useFormatCurrency';
 import { useFormatDate } from '@/hooks/useFormatDate';
 import { parseDbTimestamp } from '@/lib/utils';
 import { kdsItemLine } from '@/lib/item-options-note';
+import { mergeRepeatedBillLines } from '@/lib/merge-bill-lines';
 import { isTerminalItemStatus } from '../../../../shared/order-item-status';
 import {
   canCheckoutOrder,
@@ -110,6 +111,11 @@ export const itemStatusDot: Record<OrderItem['status'], { dot: string; labelKey:
 
 export function itemAwaitingWeight(item: OrderItem): boolean {
   return Boolean(item.weight_pending) && !isTerminalItemStatus(item.status);
+}
+
+/** One row per dish: repeated rounds merge when the shared bill-line identity matches. */
+export function mergeOrderItemLines(items: readonly OrderItem[]) {
+  return mergeRepeatedBillLines(items);
 }
 
 export function orderAwaitingWeight(order: Order): boolean {
@@ -246,6 +252,7 @@ export function OrderCard({
 
   const [showOrderNotes, setShowOrderNotes] = useState(false);
   const [showAllItems, setShowAllItems] = useState(false);
+  const [openItemLine, setOpenItemLine] = useState<string | null>(null);
   const [showVoidedItems, setShowVoidedItems] = useState(false);
   const [showPrintActivity, setShowPrintActivity] = useState(false);
   const [pendingResolveIds, setPendingResolveIds] = useState<number[]>([]);
@@ -329,8 +336,9 @@ export function OrderCard({
   const orderPrints = bill?.id ? printHistory[bill.id] || [] : [];
   const printCount = orderPrints.length;
 
-  const displayedItems = showAllItems ? activeItems : activeItems.slice(0, 3);
-  const hiddenItemCount = Math.max(0, activeItems.length - 3);
+  const itemLines = mergeOrderItemLines(activeItems);
+  const displayedLines = showAllItems ? itemLines : itemLines.slice(0, 3);
+  const hiddenItemCount = Math.max(0, itemLines.length - 3);
 
   const orderTypeIcon = (() => {
     switch (order.type) {
@@ -700,129 +708,185 @@ export function OrderCard({
             onPendingItemsChanged={setPendingResolveIds}
             onItemEditResolved={onItemEditResolved}
           />
-          {displayedItems.map((item: OrderItem) => {
-            const dotConfig = itemStatusDot[item.status] || itemStatusDot.pending;
-            const { name: heading, instructions } = kdsItemLine(item);
-            return (
-              <div key={item.id} className="text-xs">
-                <div className="flex items-center justify-between gap-1">
-                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${dotConfig.dot}`}
-                      title={tOrders(dotConfig.labelKey)}
-                    />
-                    <span className="font-semibold text-foreground shrink-0">{item.quantity}x</span>
-                    <span className="text-foreground truncate" title={heading}>
-                      {heading}
-                    </span>
-                    {item.weight != null && (
-                      <span className="text-muted-foreground shrink-0 tabular-nums">
-                        {tOrders('weightAmount', { weight: Number(item.weight).toFixed(2) })}
+          {(() => {
+            const renderCardItem = (item: OrderItem) => {
+              const dotConfig = itemStatusDot[item.status] || itemStatusDot.pending;
+              const { name: heading, instructions } = kdsItemLine(item);
+              return (
+                <div key={item.id} className="text-xs">
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${dotConfig.dot}`}
+                        title={tOrders(dotConfig.labelKey)}
+                      />
+                      <span className="font-semibold text-foreground shrink-0">
+                        {item.quantity}x
                       </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {itemAwaitingWeight(item) ? (
-                      onWeighItem && !isPaid && !itemEditLocked ? (
-                        <button
-                          type="button"
-                          onClick={() => onWeighItem(order, item)}
-                          className="font-semibold text-orange-600 dark:text-orange-400 underline underline-offset-2 hover:text-orange-700 dark:hover:text-orange-300"
-                        >
-                          {tPos(pendingPriceLabelKey(item))}
-                        </button>
-                      ) : (
-                        <span className="font-semibold text-orange-600 dark:text-orange-400">
-                          {tPos(pendingPriceLabelKey(item))}
+                      <span className="text-foreground truncate" title={heading}>
+                        {heading}
+                      </span>
+                      {item.weight != null && (
+                        <span className="text-muted-foreground shrink-0 tabular-nums">
+                          {tOrders('weightAmount', { weight: Number(item.weight).toFixed(2) })}
                         </span>
-                      )
-                    ) : (
-                      <span className="text-muted-foreground font-medium">
-                        {fmt(Number(item.total))}
-                      </span>
-                    )}
+                      )}
+                    </div>
 
-                    {canEditItems &&
-                      onEditItem &&
-                      !isPaid &&
-                      !itemEditLocked &&
-                      !['completed', 'cancelled'].includes(order.status) &&
-                      !itemEditBlocked(item.id) && (
-                        <button
-                          type="button"
-                          onClick={() => onEditItem(order, item)}
-                          className="size-8 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 rounded-md hover:bg-muted transition-colors touch-manipulation"
-                          title={tOrders('editItem')}
-                        >
-                          <Pencil size={14} />
-                        </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {itemAwaitingWeight(item) ? (
+                        onWeighItem && !isPaid && !itemEditLocked ? (
+                          <button
+                            type="button"
+                            onClick={() => onWeighItem(order, item)}
+                            className="font-semibold text-orange-600 dark:text-orange-400 underline underline-offset-2 hover:text-orange-700 dark:hover:text-orange-300"
+                          >
+                            {tPos(pendingPriceLabelKey(item))}
+                          </button>
+                        ) : (
+                          <span className="font-semibold text-orange-600 dark:text-orange-400">
+                            {tPos(pendingPriceLabelKey(item))}
+                          </span>
+                        )
+                      ) : (
+                        <span className="text-muted-foreground font-medium">
+                          {fmt(Number(item.total))}
+                        </span>
                       )}
-                    {canOverridePrice &&
-                      onOverridePrice &&
-                      !itemAwaitingWeight(item) &&
-                      !isPaid &&
-                      !itemEditLocked &&
-                      !['completed', 'cancelled'].includes(order.status) &&
-                      !['cancelled', 'voided', 'void_adjustment'].includes(item.status) &&
-                      !itemEditBlocked(item.id) && (
-                        <button
-                          type="button"
-                          onClick={() => onOverridePrice(order, item)}
-                          className="size-8 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 rounded-md hover:bg-muted transition-colors touch-manipulation"
-                          title={tOrders('overridePrice')}
-                        >
-                          <Tag size={14} />
-                        </button>
-                      )}
-                    {/* Touchscreen-accessible item actions for Manager */}
-                    {canCancelItems &&
-                      !isPaid &&
-                      !itemEditLocked &&
-                      !['completed', 'cancelled'].includes(order.status) &&
-                      !itemEditBlocked(item.id) && (
-                        <div className="flex items-center gap-1 ms-1 shrink-0">
-                          {(item.status === 'pending' || item.status === 'preparing') &&
-                            onDeleteItem && (
+
+                      {canEditItems &&
+                        onEditItem &&
+                        !isPaid &&
+                        !itemEditLocked &&
+                        !['completed', 'cancelled'].includes(order.status) &&
+                        !itemEditBlocked(item.id) && (
+                          <button
+                            type="button"
+                            onClick={() => onEditItem(order, item)}
+                            className="size-8 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 rounded-md hover:bg-muted transition-colors touch-manipulation"
+                            title={tOrders('editItem')}
+                          >
+                            <Pencil size={14} />
+                          </button>
+                        )}
+                      {canOverridePrice &&
+                        onOverridePrice &&
+                        !itemAwaitingWeight(item) &&
+                        !isPaid &&
+                        !itemEditLocked &&
+                        !['completed', 'cancelled'].includes(order.status) &&
+                        !['cancelled', 'voided', 'void_adjustment'].includes(item.status) &&
+                        !itemEditBlocked(item.id) && (
+                          <button
+                            type="button"
+                            onClick={() => onOverridePrice(order, item)}
+                            className="size-8 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 rounded-md hover:bg-muted transition-colors touch-manipulation"
+                            title={tOrders('overridePrice')}
+                          >
+                            <Tag size={14} />
+                          </button>
+                        )}
+                      {/* Touchscreen-accessible item actions for Manager */}
+                      {canCancelItems &&
+                        !isPaid &&
+                        !itemEditLocked &&
+                        !['completed', 'cancelled'].includes(order.status) &&
+                        !itemEditBlocked(item.id) && (
+                          <div className="flex items-center gap-1 ms-1 shrink-0">
+                            {(item.status === 'pending' || item.status === 'preparing') &&
+                              onDeleteItem && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteItem(order.id, item.id)}
+                                  className="size-8 flex items-center justify-center text-red-400 hover:text-red-600 active:scale-95 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors touch-manipulation"
+                                  title={tCommon('removeItem')}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              )}
+                            {item.status === 'ready' && onVoidItem && (
                               <button
                                 type="button"
-                                onClick={() => onDeleteItem(order.id, item.id)}
+                                onClick={() => onVoidItem(order.id, item.id, heading)}
                                 className="size-8 flex items-center justify-center text-red-400 hover:text-red-600 active:scale-95 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors touch-manipulation"
-                                title={tCommon('removeItem')}
+                                title={tOrders('voidItem')}
                               >
-                                <Trash2 size={14} />
+                                <Ban size={14} />
                               </button>
                             )}
-                          {item.status === 'ready' && onVoidItem && (
-                            <button
-                              type="button"
-                              onClick={() => onVoidItem(order.id, item.id, heading)}
-                              className="size-8 flex items-center justify-center text-red-400 hover:text-red-600 active:scale-95 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors touch-manipulation"
-                              title={tOrders('voidItem')}
-                            >
-                              <Ban size={14} />
-                            </button>
-                          )}
-                        </div>
-                      )}
+                          </div>
+                        )}
+                    </div>
                   </div>
-                </div>
 
-                {Boolean(item.price_overridden) && (
-                  <div className="ps-6 mt-0.5 text-xs text-amber-600 dark:text-amber-400">
-                    {tOrders('priceOverriddenMenu', {
-                      price: fmt(Number(item.original_unit_price ?? 0)),
-                    })}
-                  </div>
-                )}
-                {instructions && (
-                  <div className="ps-4 mt-0.5 text-[11px] text-red-500/90 italic truncate">
-                    &quot;{instructions}&quot;
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                  {Boolean(item.price_overridden) && (
+                    <div className="ps-6 mt-0.5 text-xs text-amber-600 dark:text-amber-400">
+                      {tOrders('priceOverriddenMenu', {
+                        price: fmt(Number(item.original_unit_price ?? 0)),
+                      })}
+                    </div>
+                  )}
+                  {instructions && (
+                    <div className="ps-4 mt-0.5 text-[11px] text-red-500/90 italic truncate">
+                      &quot;{instructions}&quot;
+                    </div>
+                  )}
+                </div>
+              );
+            };
+            return displayedLines.map((line) => {
+              if (line.items.length === 1) return renderCardItem(line.items[0]);
+              const first = line.items[0];
+              const open = openItemLine === line.key;
+              const mixed = line.items.some((item) => item.status !== first.status);
+              const dotConfig =
+                itemStatusDot[mixed ? 'pending' : first.status] || itemStatusDot.pending;
+              const { name: heading, instructions } = kdsItemLine(first);
+              return (
+                <div key={line.key} className="text-xs space-y-1">
+                  <button
+                    type="button"
+                    data-testid="order-card-item-line"
+                    aria-expanded={open}
+                    onClick={() => setOpenItemLine(open ? null : line.key)}
+                    className="w-full flex items-center justify-between gap-1 text-start min-h-8"
+                  >
+                    <span className="flex items-start gap-1.5 min-w-0 flex-1">
+                      <span className={`w-2 h-2 mt-1 rounded-full shrink-0 ${dotConfig.dot}`} />
+                      <span className="font-semibold text-foreground shrink-0">
+                        {line.quantity}x
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-foreground truncate" title={heading}>
+                          {heading}
+                        </span>
+                        <span className="block text-muted-foreground">
+                          {tPos('billLineRounds', { count: line.items.length })}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-1 shrink-0 text-muted-foreground font-medium">
+                      {fmt(line.total)}
+                      <ChevronDown
+                        size={13}
+                        className={`transition-transform ${open ? 'rotate-180' : ''}`}
+                      />
+                    </span>
+                  </button>
+                  {!open && instructions && (
+                    <div className="ps-4 text-[11px] text-red-500/90 italic truncate">
+                      &quot;{instructions}&quot;
+                    </div>
+                  )}
+                  {open && (
+                    <div className="ps-3 border-s-2 border-border space-y-1.5">
+                      {line.items.map((item) => renderCardItem(item))}
+                    </div>
+                  )}
+                </div>
+              );
+            });
+          })()}
 
           {/* Collapsible "+ X more items" and "Voided items" chips */}
           <div className="flex items-center gap-2 pt-1 flex-wrap">

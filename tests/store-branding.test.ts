@@ -97,7 +97,7 @@ function main() {
   );
   assertEqualOrThrow(
     Object.keys(order!.items[0]).sort().join(','),
-    'created_at,id,ordered_by,ordered_by_guest,product_id,product_name,quantity,status,total',
+    'created_at,id,line_key,ordered_by,ordered_by_guest,product_id,product_name,quantity,status,total',
     'only the fields a guest needs leave the server',
   );
   assertEqualOrThrow(
