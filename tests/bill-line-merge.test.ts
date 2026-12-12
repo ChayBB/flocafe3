@@ -2,6 +2,7 @@ import { assertEqualOrThrow } from './helpers/test-setup';
 import { buildBillPrintData } from '../main/printers/document-classic';
 import { mergeRepeatedBillLines } from '../frontend/src/lib/merge-bill-lines';
 import { buildBillPrintData as buildBrowserBillPrintData } from '../frontend/src/lib/printer/print-document';
+import { mergeRepeatedBillLines as mergeSharedBillLines } from '../shared/print/merge-bill-lines';
 
 const rice = (id: number, quantity: number, extra: Record<string, unknown> = {}) => ({
   id,
@@ -232,5 +233,56 @@ assertEqualOrThrow(
   JSON.stringify([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]),
   'grouping never changes or drops the original order items',
 );
+
+// The same add-ons picked in another order are the same dish on screen and on paper.
+const egg = { id: 'egg', name: 'ไข่ดาว', price: 10, quantity: 1 };
+const extra = { id: 'extra', name: 'พิเศษ', price: 5, quantity: 1 };
+const reordered = [
+  rice(30, 1, { product_id: 'p-rice', addons: [egg, extra], total: 25 }),
+  rice(31, 2, { product_id: 'p-rice', addons: [extra, egg], total: 50 }),
+];
+assertEqualOrThrow(
+  JSON.stringify(mergeRepeatedBillLines(reordered).map((line) => line.items.map((item) => item.id))),
+  JSON.stringify([[30, 31]]),
+  'screen merges rounds whose add-ons were picked in a different order',
+);
+const reorderedPrinted = buildBillPrintData({ items: reordered }, { total: 75 }, {}, false).order.items;
+assertEqualOrThrow(
+  JSON.stringify(reorderedPrinted.map((line) => [line.quantity, line.total])),
+  JSON.stringify([[3, 75]]),
+  'printer merges rounds whose add-ons were picked in a different order',
+);
+assertEqualOrThrow(
+  JSON.stringify(
+    buildBrowserBillPrintData({ order: { items: reordered }, total: 75 } as never).order.items.map(
+      (line) => [line.quantity, line.total],
+    ),
+  ),
+  JSON.stringify([[3, 75]]),
+  'browser print merges rounds whose add-ons were picked in a different order',
+);
+
+// Shown add-on prices add up per add-on, not per position.
+const pricedLine = (addons: { name: string; price: number; quantity: number }[], quantity: number) => ({
+  productName: 'ข้าวสวย',
+  quantity,
+  unitPrice: 10,
+  total: 10 * quantity,
+  addons,
+});
+const summed = mergeSharedBillLines([
+  pricedLine([{ name: 'ไข่ดาว', price: 10, quantity: 1 }, { name: 'พิเศษ', price: 5, quantity: 1 }], 1),
+  pricedLine([{ name: 'พิเศษ', price: 5, quantity: 1 }, { name: 'ไข่ดาว', price: 10, quantity: 1 }], 1),
+]);
+assertEqualOrThrow(
+  JSON.stringify(summed.map((line) => [line.quantity, line.addons.map((a) => [a.name, a.price])])),
+  JSON.stringify([[2, [['ไข่ดาว', 20], ['พิเศษ', 10]]]]),
+  'each add-on keeps its own summed price when rounds list them in another order',
+);
+const differentChoice = mergeSharedBillLines([
+  pricedLine([{ name: 'ไข่ดาว', price: 10, quantity: 1 }], 1),
+  pricedLine([{ name: 'ไข่ดาว', price: 10, quantity: 2 }], 1),
+]);
+assertEqualOrThrow(differentChoice.length, 2, 'a different add-on quantity stays its own line');
 
 console.log('Bill line merge checks passed');

@@ -63,6 +63,24 @@ const variantKey = (item: MergeableOrderItem) => {
   return '';
 };
 
+/** The same add-ons picked in another order are the same dish. */
+const inAnyOrder = (entries: readonly unknown[]) =>
+  entries.map((entry) => JSON.stringify(entry)).sort();
+
+type PricedAddon = { name: string; price: number; quantity?: number };
+
+/** Adds each round's add-on price to the kept add-on with the same name and quantity. */
+function addPricesByName<A extends PricedAddon>(kept: readonly A[], added: readonly PricedAddon[]): A[] {
+  const unused = [...added];
+  return kept.map((addon) => {
+    const match = unused.findIndex(
+      (other) => other.name === addon.name && other.quantity === addon.quantity,
+    );
+    const price = match < 0 ? 0 : unused.splice(match, 1)[0].price;
+    return { ...addon, price: addon.price + price };
+  });
+}
+
 /**
  * Shared identity of a bill line: menu item, variant, name, unit price, per-unit amount and tax,
  * note, add-ons (per dish) and price override. Weighed or still-unpriced items never merge (null).
@@ -91,7 +109,7 @@ export function orderItemMergeKey(item: MergeableOrderItem): string | null {
     perUnit(num(amount), quantity),
     perUnit(num(item.tax_amount), quantity),
     String(item.special_instructions ?? '').trim(),
-    addons,
+    inAnyOrder(addons),
     item.price_overridden ? 1 : 0,
   ]);
 }
@@ -118,11 +136,13 @@ export function mergeRepeatedBillLines<L extends BillLineLike>(
             line.unitPrice,
             perUnit(line.total, line.quantity),
             line.specialInstructions ?? '',
-            addons.map((addon) => [
-              addon.name,
-              addon.quantity,
-              perUnit(addon.price, line.quantity),
-            ]),
+            inAnyOrder(
+              addons.map((addon) => [
+                addon.name,
+                addon.quantity,
+                perUnit(addon.price, line.quantity),
+              ]),
+            ),
           ]));
     const kept = merged.get(key);
     if (!kept || !line.quantity) {
@@ -133,10 +153,7 @@ export function mergeRepeatedBillLines<L extends BillLineLike>(
       ...kept,
       quantity: kept.quantity + line.quantity,
       total: kept.total + line.total,
-      addons: (kept.addons ?? []).map((addon, i) => ({
-        ...addon,
-        price: addon.price + (addons[i]?.price ?? 0),
-      })),
+      addons: addPricesByName(kept.addons ?? [], addons),
     });
   });
   return [...merged.values()];
