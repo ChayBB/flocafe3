@@ -45,6 +45,7 @@ export function ServerAppHeader({
   onHistory,
   historyDisabled,
   staffButton,
+  compact = false,
 }: {
   logoUrl: string | null;
   coverUrl: string | null;
@@ -70,6 +71,8 @@ export function ServerAppHeader({
   onHistory: () => void;
   historyDisabled: boolean;
   staffButton: ReactNode;
+  /** One short banner row for the staff vertical menu; every control stays. */
+  compact?: boolean;
 }) {
   const headerRef = useRef<HTMLElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -137,6 +140,187 @@ export function ServerAppHeader({
 
   const t = useTranslations('serverApp');
   const profile = useTranslations('staffProfile');
+  const circles = (
+    <div data-testid="server-app-header-circles" className="flex items-center gap-2">
+      <button
+        type="button"
+        data-testid="server-app-language-button"
+        aria-label={t('changeLanguage')}
+        title={t('changeLanguage')}
+        onClick={() =>
+          menuLocale && onCycleMenuLocale
+            ? onCycleMenuLocale()
+            : onLanguage(language === 'th' ? 'en' : 'th')
+        }
+        className={ICON_BUTTON}
+      >
+        {menuLocale && menuLocale !== 'th' && menuLocale !== 'en' ? (
+          <span
+            data-testid="server-app-menu-locale"
+            title={menuLocaleName(menuLocale)}
+            className="flex size-[21.6px] items-center justify-center rounded-full bg-[#111111] text-[10px] font-bold text-white"
+          >
+            {menuLocaleBadge(menuLocale)}
+          </span>
+        ) : (
+          <LanguageFlag
+            language={menuLocale === 'th' || menuLocale === 'en' ? menuLocale : language}
+            className="size-[21.6px]"
+          />
+        )}
+      </button>
+      {onDark ? (
+        <button
+          type="button"
+          onClick={onDark}
+          aria-pressed={dark}
+          aria-label={t('darkMode')}
+          title={t('darkMode')}
+          data-testid="server-app-theme-button"
+          className={`${ICON_BUTTON} text-[#111111]`}
+        >
+          {dark ? <Sun size={19.8} /> : <Moon size={19.8} />}
+        </button>
+      ) : (
+        <span
+          data-testid="server-app-header-empty-circle"
+          aria-hidden="true"
+          className="size-[38px] shrink-0 rounded-full bg-white/85"
+        />
+      )}
+      {onStaffProfile ? (
+        <button
+          type="button"
+          onClick={onStaffProfile}
+          className={`${ICON_BUTTON} text-[#111111]`}
+          aria-label={profile('profile')}
+          title={profile('profile')}
+          data-testid="server-app-open-profile"
+        >
+          <UserRound size={20} aria-hidden="true" />
+        </button>
+      ) : (
+        <ServiceMenu onStaffLogin={onStaffLogin}>
+          <button
+            data-testid="server-app-header-grid-circle"
+            type="button"
+            aria-label={t('serviceMenuTitle')}
+            className={`${ICON_BUTTON} text-[#111111]`}
+          >
+            <svg
+              aria-hidden="true"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            >
+              <path d="M4 7h16 M4 17h10" />
+            </svg>
+          </button>
+        </ServiceMenu>
+      )}
+    </div>
+  );
+  const tableButton = onShowTables && (
+    <button
+      type="button"
+      onClick={onShowTables}
+      disabled={tableSelectionDisabled}
+      aria-label={t('selectTable')}
+      title={t('selectTable')}
+      aria-expanded={tablesExpanded}
+      aria-controls="server-app-table-picker"
+      data-testid="server-app-table-button"
+      className={`${HEADER_WHITE_ACTION} min-w-0 max-w-[11rem]`}
+    >
+      <UtensilsCrossed size={17} aria-hidden="true" className="shrink-0 text-brand" />
+      <span className={compact ? 'hidden truncate sm:inline' : 'truncate'}>
+        {t('tablesButton')}
+        {selectedTableName && (
+          <b data-testid="server-app-table-button-name" className="ms-1 font-bold">
+            {selectedTableName}
+          </b>
+        )}
+      </span>
+    </button>
+  );
+  const historyButton = (
+    <button
+      type="button"
+      data-testid="server-app-history-button"
+      onClick={onHistory}
+      disabled={historyDisabled}
+      aria-label={t('orderHistory')}
+      title={t('orderHistory')}
+      className={HEADER_WHITE_ACTION}
+    >
+      <History size={17} aria-hidden="true" className="shrink-0 text-brand" />
+      <span className={compact ? 'hidden sm:inline' : undefined}>{t('orderHistory')}</span>
+    </button>
+  );
+
+  if (compact) {
+    return (
+      <header
+        ref={headerRef}
+        data-testid="server-app-header"
+        data-compact="true"
+        className="relative shrink-0 bg-background"
+      >
+        <div className="relative flex h-[72px] items-center gap-2 overflow-hidden bg-[#F3D4A8] px-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={coverUrl || '/images/server-app-cover-1920x1080.jpg'}
+            alt=""
+            data-testid={coverUrl ? 'server-app-header-cover' : 'server-app-header-default-cover'}
+            className="absolute inset-0 size-full object-cover"
+          />
+          <div
+            data-testid="server-app-header-logo-frame"
+            className="relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-white text-brand shadow-md"
+          >
+            {logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={logoUrl}
+                alt=""
+                data-testid="server-app-header-logo"
+                className="size-full object-contain"
+              />
+            ) : (
+              <ChefHat size={26} />
+            )}
+          </div>
+          <div
+            data-testid="server-app-header-actions"
+            className="relative ms-auto flex min-w-0 items-center gap-1.5 sm:gap-2"
+          >
+            {staffName && (
+              <button
+                type="button"
+                onClick={onStaffLogin}
+                disabled={tableSelectionDisabled}
+                aria-label={staffLoginLabel}
+                data-testid="server-app-staff-name"
+                title={staffName}
+                className="hidden max-w-16 truncate font-sans text-sm font-medium leading-5 text-white drop-shadow min-[400px]:block sm:max-w-32"
+              >
+                {staffName}
+              </button>
+            )}
+            {tableButton}
+            {historyButton}
+            {staffButton}
+            {circles}
+          </div>
+        </div>
+      </header>
+    );
+  }
+
   return (
     <header
       ref={headerRef}
@@ -175,88 +359,7 @@ export function ServerAppHeader({
                 {staffName}
               </button>
             )}
-            <div data-testid="server-app-header-circles" className="flex items-center gap-2">
-              <button
-                type="button"
-                data-testid="server-app-language-button"
-                aria-label={t('changeLanguage')}
-                title={t('changeLanguage')}
-                onClick={() =>
-                  menuLocale && onCycleMenuLocale
-                    ? onCycleMenuLocale()
-                    : onLanguage(language === 'th' ? 'en' : 'th')
-                }
-                className={ICON_BUTTON}
-              >
-                {menuLocale && menuLocale !== 'th' && menuLocale !== 'en' ? (
-                  <span
-                    data-testid="server-app-menu-locale"
-                    title={menuLocaleName(menuLocale)}
-                    className="flex size-[21.6px] items-center justify-center rounded-full bg-[#111111] text-[10px] font-bold text-white"
-                  >
-                    {menuLocaleBadge(menuLocale)}
-                  </span>
-                ) : (
-                  <LanguageFlag
-                    language={menuLocale === 'th' || menuLocale === 'en' ? menuLocale : language}
-                    className="size-[21.6px]"
-                  />
-                )}
-              </button>
-              {onDark ? (
-                <button
-                  type="button"
-                  onClick={onDark}
-                  aria-pressed={dark}
-                  aria-label={t('darkMode')}
-                  title={t('darkMode')}
-                  data-testid="server-app-theme-button"
-                  className={`${ICON_BUTTON} text-[#111111]`}
-                >
-                  {dark ? <Sun size={19.8} /> : <Moon size={19.8} />}
-                </button>
-              ) : (
-                <span
-                  data-testid="server-app-header-empty-circle"
-                  aria-hidden="true"
-                  className="size-[38px] shrink-0 rounded-full bg-white/85"
-                />
-              )}
-              {onStaffProfile ? (
-                <button
-                  type="button"
-                  onClick={onStaffProfile}
-                  className={`${ICON_BUTTON} text-[#111111]`}
-                  aria-label={profile('profile')}
-                  title={profile('profile')}
-                  data-testid="server-app-open-profile"
-                >
-                  <UserRound size={20} aria-hidden="true" />
-                </button>
-              ) : (
-                <ServiceMenu onStaffLogin={onStaffLogin}>
-                  <button
-                    data-testid="server-app-header-grid-circle"
-                    type="button"
-                    aria-label={t('serviceMenuTitle')}
-                    className={`${ICON_BUTTON} text-[#111111]`}
-                  >
-                    <svg
-                      aria-hidden="true"
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                    >
-                      <path d="M4 7h16 M4 17h10" />
-                    </svg>
-                  </button>
-                </ServiceMenu>
-              )}
-            </div>
+            {circles}
           </div>
         </div>
         {/* Guests see the logo 14px below the table name; staff have no table name, so it sits 30% higher. */}
@@ -287,41 +390,9 @@ export function ServerAppHeader({
         >
           {/* Sits as far from the bottom edge as the round buttons sit from the top. */}
           <div className="flex w-full min-w-0 translate-y-[9px] items-center gap-1.5 pb-1 sm:gap-2">
-            {onShowTables && (
-              <button
-                type="button"
-                onClick={onShowTables}
-                disabled={tableSelectionDisabled}
-                aria-label={t('selectTable')}
-                title={t('selectTable')}
-                aria-expanded={tablesExpanded}
-                aria-controls="server-app-table-picker"
-                data-testid="server-app-table-button"
-                className={`${HEADER_WHITE_ACTION} min-w-0 max-w-[11rem]`}
-              >
-                <UtensilsCrossed size={17} aria-hidden="true" className="shrink-0 text-brand" />
-                <span className="truncate">
-                  {t('tablesButton')}
-                  {selectedTableName && (
-                    <b data-testid="server-app-table-button-name" className="ms-1 font-bold">
-                      {selectedTableName}
-                    </b>
-                  )}
-                </span>
-              </button>
-            )}
+            {tableButton}
             <div className="ms-auto flex min-w-0 items-center justify-end gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                data-testid="server-app-history-button"
-                onClick={onHistory}
-                disabled={historyDisabled}
-                aria-label={t('orderHistory')}
-                className={HEADER_WHITE_ACTION}
-              >
-                <History size={17} aria-hidden="true" className="shrink-0 text-brand" />
-                {t('orderHistory')}
-              </button>
+              {historyButton}
               {staffButton}
             </div>
           </div>

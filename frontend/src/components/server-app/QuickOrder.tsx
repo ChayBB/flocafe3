@@ -189,6 +189,7 @@ export function QuickOrderPanel({
   formatPrice,
   onAdd,
   onEditPins,
+  layout = 'strip',
 }: {
   tab: QuickOrderTab;
   onTab: (tab: QuickOrderTab) => void;
@@ -200,6 +201,8 @@ export function QuickOrderPanel({
   formatPrice: (amount: number) => string;
   onAdd: (product: Product) => void;
   onEditPins: () => void;
+  /** 'grid' wraps the cards to fill a whole panel instead of one sideways row. */
+  layout?: 'strip' | 'grid';
 }) {
   const t = useTranslations('serverApp');
   const tabs = (['pinned', 'frequent', 'recent'] as const).filter((key) => groups[key]);
@@ -263,7 +266,11 @@ export function QuickOrderPanel({
       ) : (
         <ul
           data-testid="quick-order-items"
-          className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none]"
+          className={
+            layout === 'grid'
+              ? 'grid grid-cols-[repeat(auto-fill,5.4rem)] justify-between gap-x-2 gap-y-3'
+              : 'flex gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none]'
+          }
         >
           {cards.map((info) => (
             <QuickOrderCard

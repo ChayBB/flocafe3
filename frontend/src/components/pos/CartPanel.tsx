@@ -993,7 +993,7 @@ export default function CartPanel({
                           {pricedAddons.map((addon, index) => (
                             <span key={addon.id}>
                               {index > 0 && ' · '}
-                              {`+ ${addon.name}${(addon.quantity || 1) > 1 ? ` ×${addon.quantity}` : ''} (${fmt(Number(addon.price) * (addon.quantity || 1))})`}
+                              {`+ ${addon.name}${(addon.quantity || 1) > 1 ? ` ×${addon.quantity}` : ''}`}
                             </span>
                           ))}
                           {line.instructions && (

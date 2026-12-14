@@ -1,4 +1,5 @@
 import { Express, Request } from 'express';
+import { staffOrderingRoutes } from './staff-ordering';
 import { randomUUID } from 'crypto';
 import { authRoutes } from './auth';
 import { requireAnyPermission, requirePermission } from '../services/authorization';
@@ -183,6 +184,7 @@ export function registerRoutes(app: Express): void {
   app.use('/api/diagnostics', diagnosticsRoutes);
   app.use('/api/authorization', authorizationRoutes);
   app.use('/api/counters', counterRoutes);
+  app.use('/api/staff-ordering', staffOrderingRoutes);
 
   // Tax preview. Priced on every cart change in the prepaid checkout modal, so it
   // has to admit every role that can run a sale; `tax-packs.view-test` (owner and
