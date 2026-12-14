@@ -1360,7 +1360,6 @@ function run(): void {
     });
     for (const [concept, expected] of [
       ['receipt.billNumber', 'Bill #'],
-      ['receipt.date', 'Date'],
       ['pos.tableLabel', 'Table'],
       ['pos.customer', 'Customer'],
       ['print.numberShort', 'Customer No'],
@@ -1378,6 +1377,15 @@ function run(): void {
     ] as const) {
       warn(html.includes(expected), `browser semantic label ${concept} renders as ${expected}`);
     }
+    const withoutTable = fe.webPrint.generateBillHtml(fullBill as any, tenant as any, {
+      paperSize: 'thermal80',
+      businessName: business.name,
+      showTableNumber: false,
+    });
+    warn(
+      withoutTable.includes('<strong>Date</strong>'),
+      'browser semantic label receipt.date renders as Date on a bill without a table',
+    );
     const fallback = fe.webPrint.generateBillHtml(fullBill as any, tenant as any, {
       languages: ['unknown-language'] as any,
     });
