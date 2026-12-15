@@ -1224,6 +1224,33 @@ Router: `main/routes/secure-network.ts`. Full path: `/api/secure-network`. Serve
 | `POST` | `/acknowledge` | `settings.manage` | none | Clears the address-change and certificate-recreated notices. |
 | `POST` | `/reset` | `settings.manage` and Master PIN | `master_pin` | Creates a new root CA. Every device must trust again. |
 
+### Local QR gateway
+
+Router: `main/routes/local-qr-gateway.ts`. Full path: `/api/local-qr-gateway`. Served on the main API
+(`:3001`) only. The settings and checks for the guest-only listener described in
+[the shop network guide](../guides/local-qr-gateway-network.md).
+
+| Method | Path | Authorization | Parameters | Response |
+| ------ | ---- | ------------- | ---------- | -------- |
+| `GET` | `/` | `settings.view` | none | Status: `settings` (`enabled`, `port`), `runtime` (running, port, host, protocol, page availability, last error), `network` (primary and other local addresses), `branch_host`, `certificate` status, `guest_qr_enabled`, `ordering`, `server_app_guest_routes`, and `cloud_sync` (pending, rejected, last success). |
+| `PUT` | `/` | `settings.manage` | body: `enabled` (boolean), `port` (`443` or `1024`-`65535`, not `3001`-`3003`), optional `server_app_guest_routes` (boolean) | Saves, restarts the listener, returns the status. `400` `invalid_enabled`, `invalid_port` or `invalid_server_app_guest_routes`. |
+| `POST` | `/self-check` | `settings.view` | none | `{ checked_at, checks: [{ id, status, code, params }] }` for the gateway, page, port, domain, DNS, certificate, connection as a phone, guest ordering and Cloud sync. |
+| `POST` | `/certificate` | `settings.manage` | none | Requests or collects the branch certificate now: `{ result, ...status }`. The listener restarts when a certificate was installed and the gateway is on. |
+
+The listener itself has its own surface, separate from `:3001`. It answers only the Cloud customer
+API under `/api/v1` and serves the ordering page; every other `/api` path is `404`. It is off by
+default.
+
+| Method | Path | Notes |
+| ------ | ---- | ----- |
+| `POST` | `/api/v1/table-qr/session` | Opens a table session from the QR `table_key`; rate limited. |
+| `GET` | `/api/v1/menu` | The POS menu, with the Cloud's item ids while the two menus match. |
+| `GET` | `/api/v1/menu-images/:name`, `/api/v1/menu-images/branding/:name` | Menu and branding images. |
+| `POST` | `/api/v1/orders` | Places a guest order; `Idempotency-Key` is the dedupe key (`qr-<key>`), and a key reused for another table gets `409`. Rate limited. |
+| `GET` | `/api/v1/table-session/orders` | The table's orders. |
+| `POST` | `/api/v1/table-session/bill-request` | Asks for the bill; rate limited. |
+| `POST` | `/api/v1/recommendation-events` | Recommendation events from the page. |
+
 ### More apps
 
 Router: `main/routes/more-apps.ts`. Full path: `/api/more-apps`.
