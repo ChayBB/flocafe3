@@ -113,6 +113,22 @@ test.skipIf(!databaseUrl || !redisUrl)(
       };
       const north = await shop('North shop', 'Khao man gai');
       const south = await shop('South shop', 'Khao mok gai');
+      const dictionary = '/api/v1/connectors/search-words';
+      const words = [{ term: 'ข้าวผัด', synonyms: ['ขผ'], kind: 'abbreviation' }];
+      expect((await call(dictionary, north.connector)).body.branch).toBe('North shop · Main');
+      expect((await call(dictionary, north.guest, { words })).status).toBe(401);
+      expect((await call(dictionary, north.connector, { words })).body.count).toBe(1);
+      const badges = [{ pos_product_id: 'dish', badge: 'signature' }];
+      expect((await call('/api/v1/connectors/smart-menu', north.connector, {
+        badges, meta: { rules: [], search_words: [] },
+      })).status).toBe(200);
+      const northMenu = (await call('/api/v1/menu', north.guest)).body;
+      expect(northMenu.smart_menu.search_words).toEqual(words);
+      expect((await call('/api/v1/menu', south.guest)).body.smart_menu?.search_words).toBeUndefined();
+      expect((await call(dictionary, north.connector, { words: [] })).body.count).toBe(0);
+      const cleared = (await call('/api/v1/menu', north.guest)).body;
+      expect(cleared.smart_menu).toEqual({ rules: [], search_words: [] });
+      expect(cleared.items[0].smart_badge).toBe('signature');
 
       const paused = { state: 'PAUSED', code: 'STORE_PAUSED', business_date: '2026-12-07', business_day_closed: false,
         config: { v: 1, manual_state: 'PAUSED', hours_enabled: false, timezone: 'Asia/Bangkok', days: Array(7).fill(null),

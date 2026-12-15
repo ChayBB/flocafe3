@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { CloudUpload, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useConfirm } from '@/hooks/use-confirm';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import { Toggle } from '@/components/settings/Toggle';
@@ -56,6 +57,8 @@ export function StaffOrderingSettingsCard() {
   const canManageCatalog = tenantCan(tenant, 'catalog.manage');
   const [features, setFeatures] = useState<StaffOrderingFeatures>(DEFAULT_STAFF_ORDERING_FEATURES);
   const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const { confirm, ConfirmDialog } = useConfirm();
   const [store, setStore] = useState<StoreDictionaryEntry[]>([]);
   const [global, setGlobal] = useState<DictionaryEntry[]>([]);
   const [history, setHistory] = useState<DictionaryHistoryEntry[]>([]);
@@ -94,15 +97,48 @@ export function StaffOrderingSettingsCard() {
 
   useEffect(() => {
     if (!draft || menu) return;
-    Promise.all([api.get('/products'), api.get('/categories')])
+    Promise.all([
+      api.get<{ products: Product[] }>('/products'),
+      api.get<{ categories: Category[] }>('/categories'),
+    ])
       .then(([products, categories]) =>
         setMenu({
-          products: products.data ?? [],
-          categories: categories.data ?? [],
+          products: products.data.products ?? [],
+          categories: categories.data.categories ?? [],
         }),
       )
       .catch(() => setMenu({ products: [], categories: [] }));
   }, [draft, menu]);
+
+  async function syncDictionary() {
+    if (syncing || draft) return;
+    setSyncing(true);
+    try {
+      const path = '/qr-cloud/search-words';
+      const { data } = await api.get<{ branch: string; count: number; fingerprint: string }>(path);
+      const message = data.count
+        ? t('syncConfirm', { branch: data.branch, count: data.count })
+        : t('syncClearConfirm', { branch: data.branch });
+      if (!(await confirm(message, {
+        title: t('syncCloud'),
+        confirmLabel: data.count ? t('syncCloud') : t('syncClear'),
+        destructive: data.count === 0,
+      }))) return;
+      const result = await api.post<{ count: number }>(path, {
+        confirmed: true,
+        fingerprint: data.fingerprint,
+      });
+      toast.success(t('syncDone', { branch: data.branch, count: result.data.count }));
+    } catch (error) {
+      const code = (error as { response?: { data?: { code?: string } } }).response?.data?.code;
+      if (code === 'connector_inactive') toast.error(t('syncInactive'));
+      else if (code === 'dictionary_changed') toast.error(t('syncChanged'));
+      else if (code === 'dictionary_sync_unsupported') toast.error(t('syncUnsupported'));
+      else toast.error(t('syncFailed'));
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   async function saveFeatures(patch: Partial<StaffOrderingFeatures>) {
     if (!canManageSettings || saving) return;
@@ -202,6 +238,7 @@ export function StaffOrderingSettingsCard() {
   );
   const switches = [
     ['smartSearch', t('smartSearch'), t('smartSearchHint')],
+    ['posGuestSearch', t('posGuestSearch'), t('posGuestSearchHint')],
     ['verticalLayout', t('verticalLayout'), t('verticalLayoutHint')],
     ['verticalSmartToolbar', t('verticalSmartToolbar'), t('verticalSmartToolbarHint')],
     ['foodDictionary', t('foodDictionary'), t('foodDictionaryHint')],
@@ -257,7 +294,20 @@ export function StaffOrderingSettingsCard() {
       {features.foodDictionary && canManageCatalog && (
         <div data-testid="food-dictionary" className="space-y-3 border-t border-border pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-medium text-foreground">{t('dictionaryTitle')}</p>
+            <p className="me-auto font-medium text-foreground">{t('dictionaryTitle')}</p>
+            {canManageSettings && (
+              <button
+                type="button"
+                data-testid="food-dictionary-sync"
+                disabled={syncing || saving || !!draft}
+                onClick={() => void syncDictionary()}
+                className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+              >
+                <CloudUpload size={16} aria-hidden="true" />
+                {syncing ? t('syncing') : t('syncCloud')}
+              </button>
+            )}
+            {ConfirmDialog}
             <button
               type="button"
               data-testid="food-dictionary-add"

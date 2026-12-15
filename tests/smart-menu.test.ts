@@ -749,6 +749,26 @@ function checkBadges(db: any) {
     'the Cloud gets badges by POS item',
   );
   assertOrThrow(!JSON.stringify(cloud).includes('lift'), 'and no sales figures');
+  const ordering = require('../main/services/staff-ordering');
+  const before = ordering.readStaffOrderingFeatures(db);
+  const entry = ordering.changeStoreDictionary(db, { userId: null, name: 'Manager' }, {
+    action: 'create',
+    entry: { term: 'ข้าวผัด', synonyms: ['ขผ'], kind: 'abbreviation', enabled: true },
+  });
+  try {
+    ordering.writeStaffOrderingFeatures(db, { ...before, smartSearch: true, foodDictionary: true });
+    assertEqualOrThrow(readCloudSmartMenu().meta.search_words, undefined, 'staff words stay private');
+    ordering.writeStaffOrderingFeatures(db, { ...before, foodDictionary: true, posGuestSearch: true });
+    assertEqualOrThrow(
+      JSON.stringify(readCloudSmartMenu(true).meta.search_words),
+      JSON.stringify([{ term: 'ข้าวผัด', synonyms: ['ขผ'], kind: 'abbreviation' }]),
+      'guest search exports only public words without actor or history',
+    );
+    assertEqualOrThrow(readCloudSmartMenu().meta.search_words, undefined, 'polling never publishes words');
+  } finally {
+    ordering.writeStaffOrderingFeatures(db, before);
+    ordering.changeStoreDictionary(db, { userId: null, name: null }, { action: 'delete', id: entry.id });
+  }
   writeSmartMenuSettings(db, {
     ...readSmartMenuSettings(db),
     upselling: { ...readSmartMenuSettings(db).upselling, showOnQrOrdering: false },

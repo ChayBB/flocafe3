@@ -5,6 +5,7 @@ export const STAFF_ORDERING_FEATURES_KEY = 'staff_ordering_features';
 export interface StaffOrderingFeatures {
   /** Thai-aware search with variants and the food dictionary; off keeps the plain name filter. */
   smartSearch: boolean;
+  posGuestSearch: boolean;
   /** Lets staff choose the left category sidebar layout. */
   verticalLayout: boolean;
   /** The store's own dictionary words, managed in Settings. */
@@ -20,6 +21,7 @@ export type StaffMenuLayout = (typeof STAFF_MENU_LAYOUTS)[number];
 
 export const DEFAULT_STAFF_ORDERING_FEATURES: StaffOrderingFeatures = {
   smartSearch: false,
+  posGuestSearch: false,
   verticalLayout: false,
   foodDictionary: false,
   verticalSmartToolbar: true,
@@ -28,6 +30,7 @@ export const DEFAULT_STAFF_ORDERING_FEATURES: StaffOrderingFeatures = {
 
 const FLAG_FIELDS = [
   'smartSearch',
+  'posGuestSearch',
   'verticalLayout',
   'foodDictionary',
   'verticalSmartToolbar',

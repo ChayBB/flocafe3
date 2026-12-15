@@ -11,13 +11,34 @@ export interface SmartMenuInput {
   meta: Record<string, unknown> | null;
 }
 
+export async function publishSearchWords(
+  sql: Sql,
+  { tenantId, branchId }: ConnectorIdentity,
+  words: { term: string; synonyms: string[]; kind: string }[],
+) {
+  const entries = words.map(({ term, synonyms, kind }) => ({ term, synonyms, kind }));
+  return inTenant(sql, { tenantId, branchId }, async (tx) => {
+    const [branch] = await tx`
+      UPDATE branches
+      SET smart_menu = jsonb_set(coalesce(smart_menu, '{}'::jsonb), '{search_words}', ${tx.json(entries)}::jsonb)
+      WHERE tenant_id = ${tenantId} AND id = ${branchId}
+      RETURNING jsonb_array_length(smart_menu->'search_words') AS count
+    `;
+    return branch?.count;
+  });
+}
+
 /** Replaces the branch's badges and suggestion data; every variant row of a POS product shares its badge. */
 export async function publishSmartMenu(sql: Sql, { tenantId, branchId }: ConnectorIdentity, input: SmartMenuInput) {
   if (new Set(input.badges.map((item) => item.pos_product_id)).size !== input.badges.length) return 'invalid';
   if (input.meta && JSON.stringify(input.meta).length > 256_000) return 'invalid';
   return inTenant(sql, { tenantId, branchId }, async (tx) => {
     const [branch] = await tx`
-      UPDATE branches SET smart_menu = ${input.meta ? tx.json(input.meta as never) : null}
+      UPDATE branches SET smart_menu = NULLIF(
+        (coalesce(${input.meta ? tx.json(input.meta as never) : null}::jsonb, '{}'::jsonb) - 'search_words')
+        || CASE WHEN smart_menu ? 'search_words'
+          THEN jsonb_build_object('search_words', smart_menu->'search_words')
+          ELSE '{}'::jsonb END, '{}'::jsonb)
       WHERE tenant_id = ${tenantId} AND id = ${branchId} RETURNING id
     `;
     if (!branch) return 'missing';

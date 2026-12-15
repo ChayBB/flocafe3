@@ -5,6 +5,8 @@ import { Minus, Plus, QrCode, Send, ShoppingCart, SquarePen, Trash2 } from 'luci
 import QRCode from 'qrcode';
 import toast, { Toaster } from 'react-hot-toast';
 import ProductGrid from '@/components/pos/ProductGrid';
+import { useSmartMenuSearch } from '@/hooks/useSmartMenuSearch';
+import { GLOBAL_SEARCH_DICTIONARY, guestSearchDictionary } from '@shared/smart-search-dictionary';
 import { blockLongPressMenu } from '@/lib/block-long-press-menu';
 import { lockPageZoom } from '@/lib/lock-page-zoom';
 import { reopenPage } from '@/lib/reopen-page';
@@ -223,6 +225,7 @@ async function readMenu(response: Response): Promise<{
   branding?: Branding;
   bestsellerBadge: BestsellerBadgeConfig | null;
   smartMeta: SmartMenuMeta | null;
+  dictionary: typeof GLOBAL_SEARCH_DICTIONARY;
   orderAccess: GuestOrderAccess | null;
 }> {
   if (!response.ok) throw new Error('โหลดเมนูไม่สำเร็จ กรุณาลองอีกครั้ง');
@@ -255,6 +258,7 @@ async function readMenu(response: Response): Promise<{
     branding: cloudBranding(data.branding),
     bestsellerBadge: cloudBestsellerBadge(data.bestseller_badge),
     smartMeta: readSmartMenuMeta(data.smart_menu),
+    dictionary: guestSearchDictionary(data.smart_menu?.search_words),
   };
 }
 
@@ -342,6 +346,7 @@ function Ordering({
   const [liveBranding, setLiveBranding] = useState<Branding>();
   const [bestsellerBadge, setBestsellerBadge] = useState<BestsellerBadgeConfig | null>(null);
   const [smartMeta, setSmartMeta] = useState<SmartMenuMeta | null>(null);
+  const [dictionary, setDictionary] = useState(GLOBAL_SEARCH_DICTIONARY);
   const [smartSession] = useState(() => newSessionKey('cloud'));
   const suggestionIdMap = useRef(new Map<string, string>());
   const pendingSuggestion = useRef<{ productId: string; id: string } | null>(null);
@@ -405,6 +410,13 @@ function Ordering({
     () => presentCloudMenu(menu, snapshot, language),
     [menu, snapshot, language],
   );
+  const smartSearch = useSmartMenuSearch({
+    enabled: ready,
+    products: presentation.products,
+    categories: presentation.categories,
+    dictionary,
+    boostKey: '',
+  });
 
   const load = useCallback(
     async function loadSession(renewed = false): Promise<void> {
@@ -431,6 +443,7 @@ function Ordering({
           if (data.branding) setLiveBranding(data.branding);
           setBestsellerBadge(data.bestsellerBadge);
           setSmartMeta(data.smartMeta);
+          setDictionary(data.dictionary);
           setReady(true);
           setExpired(true);
           setCanReload(true);
@@ -477,6 +490,7 @@ function Ordering({
         if (data.branding) setLiveBranding(data.branding);
         setBestsellerBadge(data.bestsellerBadge);
         setSmartMeta(data.smartMeta);
+        setDictionary(data.dictionary);
         setReady(true);
         setCanReload(false);
         setExpired(false);
@@ -1021,6 +1035,10 @@ function Ordering({
               quickFilters={quickFilters}
               cartQuantities={quantities}
               searchPlaceholder={t('searchMenu')}
+              smartSearch={smartSearch}
+              onSmartVariant={(product, variant) =>
+                setCustomize({ product, variant, quantity: 1 })
+              }
               flat
               flingScale={scrollPercent / 100}
               bestseller={

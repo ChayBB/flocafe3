@@ -1,4 +1,5 @@
 import { getDatabase, now } from '../../db';
+import { guestSearchWords } from '../staff-ordering';
 import { recordRecommendationEvents, smartMenuPayload } from '../smart-menu';
 import {
   connectorRecommendationEvents,
@@ -37,14 +38,16 @@ export function markSmartMenuUnsynced(): void {
 }
 
 /** Badges per POS item and the suggestion data for the Cloud QR page; no sales figures. */
-export function readCloudSmartMenu(): ConnectorSmartMenuBody {
-  const payload = smartMenuPayload(getDatabase(), 'qr');
+export function readCloudSmartMenu(includeLocalWords = false): ConnectorSmartMenuBody {
+  const db = getDatabase();
+  const payload = smartMenuPayload(db, 'qr');
   const { badges, ...meta } = payload;
+  const words = includeLocalWords ? guestSearchWords(db) : [];
   return {
     badges: Object.entries(badges)
       .map(([pos_product_id, badge]) => ({ pos_product_id, badge }))
       .sort((a, b) => (a.pos_product_id < b.pos_product_id ? -1 : 1)),
-    meta,
+    meta: words.length ? { ...meta, search_words: words } : meta,
   };
 }
 
