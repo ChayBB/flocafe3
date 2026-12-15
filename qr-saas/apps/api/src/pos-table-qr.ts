@@ -1,3 +1,4 @@
+import { branchQrOrigin } from './branch-qr-host';
 import { moduleEnabled } from './modules';
 import { Elysia, t } from 'elysia';
 import type { Sql } from 'postgres';
@@ -9,6 +10,8 @@ interface Options {
   sql: Sql;
   authorize(request: Request): ConnectorIdentity | null | Promise<ConnectorIdentity | null>;
   publicOrigin?: string;
+  /** Parent domain of branch QR hosts; a branch with a QR host label gets its stickers there. */
+  branchHostDomain?: string | null;
 }
 
 const BillSnapshot = t.Object({
@@ -41,7 +44,7 @@ function reply(status: number, body: object) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
-export function posTableQr({ sql, authorize, publicOrigin }: Options) {
+export function posTableQr({ sql, authorize, publicOrigin, branchHostDomain = null }: Options) {
   return new Elysia({ name: 'pos-table-qr' })
     .post(
       '/api/v1/connectors/table-states',
@@ -155,7 +158,12 @@ export function posTableQr({ sql, authorize, publicOrigin }: Options) {
         if (!origin || origin.protocol !== 'https:' || origin.origin !== publicOrigin) {
           return reply(503, { error: 'public ordering origin unavailable' });
         }
-        const [table] = await inTenant(sql, identity, (tx) => tx<{ qr_public_id: string; qr_ordering_until: Date }[]>`
+        const opened = await inTenant(sql, identity, async (tx) => {
+          const [branch] = branchHostDomain
+            ? await tx<{ qr_host_label: string | null }[]>`
+            SELECT qr_host_label FROM branches WHERE tenant_id = ${tenantId} AND id = ${branchId}`
+            : [];
+          const [table] = await tx<{ qr_public_id: string; qr_ordering_until: Date }[]>`
         INSERT INTO dining_tables (tenant_id, branch_id, name, pos_table_id, pos_installation_id,
           qr_ordering_until, qr_session_generation, bill_awaiting_payment)
         VALUES (${tenantId}, ${branchId}, ${body.name}, ${body.pos_table_id}, ${installationId},
@@ -170,9 +178,12 @@ export function posTableQr({ sql, authorize, publicOrigin }: Options) {
         WHERE dining_tables.pos_installation_id IS NULL
           OR dining_tables.pos_installation_id = excluded.pos_installation_id
         RETURNING qr_public_id, qr_ordering_until
-      `);
+      `;
+          return { table, label: branch?.qr_host_label ?? null };
+        });
+        const { table, label } = opened;
         if (!table) return reply(409, { error: 'table is linked to another installation' });
-        const url = new URL(origin);
+        const url = new URL(label && branchHostDomain ? branchQrOrigin(label, branchHostDomain) : origin);
         url.hash = new URLSearchParams({ table: table.qr_public_id }).toString();
         return reply(200, { url: url.href, expires_at: table.qr_ordering_until });
       },
