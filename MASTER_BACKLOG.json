@@ -28,7 +28,7 @@
     "REL-01: user runs the YOK-cafe 3.14.19 pilot, then the shop updates from 3.14.15 (run the 3.14.15 -> 3.14.19 copy test in the VM first, UPD-01).",
     "After the shop reconnects: confirm heartbeat (CON-02), re-count the 8 pos_accepted orders (ORD-02), run one table order to POS and KOT.",
     "ORD-01: fix the two stale test expectations so CI is green before any further VPS change.",
-    "Decision on Mode C (NET-01) and PR #27 (SRC-01): ship in slices or freeze. Everything else is P2/P3."
+    "Decision on Mode C (NET-01) and PR #27: ship in slices or freeze. Everything else is P2/P3."
   ],
   "features": [
     {
@@ -361,24 +361,23 @@
     },
     {
       "id": "SRC-01",
-      "title": "Staff Smart Search (POS)",
+      "title": "Staff Smart Search (POS / Server App)",
       "priority": "P1",
       "component": "POS",
-      "status": "PARTIALLY IMPLEMENTED",
+      "status": "DONE",
       "evidence": [
-        "branch feat/staff-smart-search, PR #27 open with conflicts",
-        "shared/smart-search-dictionary.ts",
-        "e2e staff-smart-search passed on the branch"
+        "On master and in v3.14.17 and v3.14.19: frontend/src/components/pos/SmartSearchResults.tsx, ProductGrid.tsx, shared/smart-search-dictionary.ts, shared/staff-ordering.ts (flags smartSearch, foodDictionary)",
+        "e2e staff-smart-search passed (ports 31101-31103) on the dev branch that contains master code"
       ],
       "remaining": [
-        "PR #27 conflicts with master",
-        "Includes Trusted Devices removal and Server App paths that master handled differently"
+        "Feature flag smartSearch defaults to false: the shop must switch it on in Settings",
+        "PR #27 (feat/staff-smart-search) is still open with conflicts; it carries unported local-gateway paths and the Trusted Devices removal, not the search itself"
       ],
       "dependencies": [],
       "acceptance_criteria": [
-        "Staff finds a dish by abbreviation in POS ordering"
+        "Staff finds a dish by abbreviation in POS ordering with the flag on"
       ],
-      "next_action": "Decide: rebase PR #27 in slices (like guest search #32) or close it."
+      "next_action": "Enable the flag on the pilot POS (YOK-cafe) and test; decide separately whether PR #27 is still needed."
     },
     {
       "id": "SRC-02",
@@ -431,40 +430,76 @@
       "title": "Vertical Menu / vertical smart toolbar",
       "priority": "P2",
       "component": "POS",
-      "status": "PARTIALLY IMPLEMENTED",
+      "status": "DONE",
       "evidence": [
-        "branch feat/zero-config-network: commits 8d473b14, e01d055f, 8a32c02c",
-        "not on master"
+        "On master and in v3.14.17 and v3.14.19: frontend/src/components/server-app/VerticalSmartToolbar.tsx, shared/staff-ordering.ts (verticalLayout, verticalSmartToolbar, STAFF_MENU_LAYOUTS standard|vertical, defaultLayout)"
       ],
       "remaining": [
-        "Unmerged; lives in the Server App"
+        "Flags default off: verticalLayout false, defaultLayout standard (verticalSmartToolbar true)",
+        "Commits 8d473b14, e01d055f, 8a32c02c exist only on feat/zero-config-network by hash; the remaining delta against master was not itemised"
       ],
-      "dependencies": [
-        "NET-01"
-      ],
+      "dependencies": [],
       "acceptance_criteria": [
         "Staff chooses standard or vertical menu in Preferences"
       ],
-      "next_action": "Merge only with the Mode C decision (NET-01)."
+      "next_action": "Diff master against feat/zero-config-network for server-app files to see what is left, then merge or drop."
     },
     {
       "id": "UI-02",
       "title": "Staff Rotation (table assignment by server)",
       "priority": "P2",
       "component": "POS",
-      "status": "DONE",
+      "status": "PARTIALLY IMPLEMENTED",
       "evidence": [
-        "commits 795cf810, 2eb2180a, 1f8134a6 on master",
-        "branch hotfix/v3.14.16.2-table-rotation 0 commits ahead (merged)"
+        "commits 795cf810, 2eb2180a, 1f8134a6 on master; frontend/src/components/tables/TableRotationPlanPanel.tsx"
       ],
       "remaining": [
+        "A later rotation fix existed only as uncommitted edits (11 files) in the removed hotfix worktree; kept only as a patch outside the repo",
         "Not re-verified in this audit"
       ],
       "dependencies": [],
       "acceptance_criteria": [
         "Servers rotate away from day-start tables; assignment follows plan mode"
       ],
-      "next_action": "No action."
+      "next_action": "Review the saved hotfix patch, then commit the fix on a new branch or drop it."
+    },
+    {
+      "id": "UI-04",
+      "title": "Table staff owner and backup staff",
+      "priority": "P3",
+      "component": "POS",
+      "status": "DONE",
+      "evidence": [
+        "commit 002ac009 on master; frontend/src/components/tables/StaffTablesDialog.tsx (owner and backup_user_id)"
+      ],
+      "remaining": [
+        "A primary table / spare table pairing (table, not staff) has no code"
+      ],
+      "dependencies": [],
+      "acceptance_criteria": [
+        "Each table has an owner and backup staff"
+      ],
+      "next_action": "Clarify whether \"main / backup table\" means tables or staff; if tables, write the requirement."
+    },
+    {
+      "id": "SRC-04",
+      "title": "Search by ingredient (raw material)",
+      "priority": "P3",
+      "component": "POS",
+      "status": "PARTIALLY IMPLEMENTED",
+      "evidence": [
+        "shared/smart-search-dictionary.ts has an ingredient group (e.g. fish sauce, lime)"
+      ],
+      "remaining": [
+        "No per-product ingredient field is searched; the group only helps the dictionary matcher"
+      ],
+      "dependencies": [
+        "SRC-01"
+      ],
+      "acceptance_criteria": [
+        "Typing an ingredient lists dishes that use it"
+      ],
+      "next_action": "Write the requirement (source of ingredient data) before any code."
     },
     {
       "id": "UI-03",
