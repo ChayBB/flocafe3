@@ -1,4 +1,5 @@
 import type { Category, Product } from '@/lib/types';
+import { productInCategory } from './product-categories';
 
 const DRINK_GROUP = /บาร์\s*น้ำ|เครื่องดื่ม|\b(?:drinks?|beverages?)\b/iu;
 const RECOMMENDED_GROUP = /ตามใจ/u;
@@ -71,7 +72,7 @@ export function buildMenuQuickFilters({
   const drinkCategories = categoriesIn(DRINK_GROUP);
   const recommendedCategories = categoriesIn(RECOMMENDED_GROUP);
   const inCategories = (product: Product, ids: string[]) =>
-    ids.includes(String(product.category_id ?? ''));
+    ids.some((id) => productInCategory(product, id));
   const isDrink = (product: Product) =>
     isDrinkStaple(product.name) || inCategories(product, drinkCategories);
   const rank = new Map((rankedIds ?? []).map((id, index) => [String(id), index]));

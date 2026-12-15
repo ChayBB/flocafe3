@@ -91,6 +91,7 @@ import { formatPhoneLocal, normalizeOptionalPhone } from '@/lib/phone';
 import { useConfirm } from '@/hooks/use-confirm';
 import { CloudConnectorSettings } from '@/components/settings/CloudConnectorSettings';
 import { OrderAccessControl } from '@/components/settings/OrderAccessControl';
+import { StaffOrderingSettingsCard } from '@/components/settings/StaffOrderingSettingsCard';
 import { MasterPinPrompt } from '@/components/settings/MasterPinPrompt';
 import AutoUpdateCheckToggle from '@/components/settings/AutoUpdateCheckToggle';
 import BetaChannelToggle from '@/components/settings/BetaChannelToggle';
@@ -6338,6 +6339,8 @@ export default function SettingsPage() {
           <TabsContent value="server-app">
             <SettingsTabShell>
               <SecureNetworkCard canManage={isAdmin} />
+
+              <StaffOrderingSettingsCard />
 
               <div
                 data-setting-section="server-app-enable"

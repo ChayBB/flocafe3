@@ -101,6 +101,8 @@ export interface Product {
   manager_badge?: 'signature' | 'chef_choice' | null;
   sold_out_at?: string | null;
   category_id: string | null;
+  /** Display-only placements in other menu categories; reports, tax and printing use category_id. */
+  extra_category_ids?: string[];
   name: string;
   sku: string | null;
   barcode: string | null;

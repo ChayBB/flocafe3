@@ -1251,6 +1251,9 @@ export function startServerApp(): Promise<void> {
       requireServerAppAuth,
       (req, res) => forwardToMainApi(req, res, '/settings/auto_lock_minutes'),
     );
+    app.get('/api/staff-ordering', serverAppApiRateLimit, requireServerAppAuth, (req, res) =>
+      forwardToMainApi(req, res, '/staff-ordering'),
+    );
     app.get('/api/categories', serverAppApiRateLimit, requireServerAppAuth, (req, res) =>
       forwardToMainApi(req, res, '/categories'),
     );
