@@ -25,6 +25,10 @@ import { connectorMenuChanges } from './menu-changes';
 import { connectorReports } from './reports';
 import { connectorLiveSnapshots } from './business-live';
 import { moduleEnabled } from './modules';
+import { AcmeClient, cloudflareDnsSolver, loadAcmeAccountKey } from './acme';
+import { localOrders } from './local-orders';
+import { gatewayCertificates, type GatewayCertificateIssuer } from './gateway-cert';
+import { branchQrHostAdmin, branchQrHostDomain, branchQrHostGuard, postgresBranchQrHostLabelWriter, postgresBranchQrHostLookup } from './branch-qr-host';
 import { decideCloudOrder, expireStaleOrders, readCloudStoreAccess } from './cloud-order-access';
 import { createDenialThrottle, orderAccessHttpStatus, type OrderAccessCode, type TableAccess } from './order-access-rules';
 import { recordOrderRejection } from './connector-ack';
@@ -76,7 +80,18 @@ async function createTableSession(scope: typeof tableSessionScope.static) {
   return row ? { ...row, table_token: secret } : null;
 }
 
+/** ACME DNS-01 issuer for gateway certificates; off unless every setting is present. */
+function gatewayCertificateIssuer(): GatewayCertificateIssuer | null {
+  const { ACME_DIRECTORY_URL: directory, ACME_ACCOUNT_KEY_FILE: keyFile, CLOUDFLARE_DNS_TOKEN: token, CLOUDFLARE_ZONE_ID: zoneId } = process.env;
+  if (!directory || !keyFile || !token || !zoneId) return null;
+  const client = new AcmeClient(directory, loadAcmeAccountKey(keyFile), process.env.ACME_CONTACT_EMAIL || null);
+  const dns = cloudflareDnsSolver({ token, zoneId });
+  return { issue: (host, csr) => client.issue(host, csr, dns) };
+}
+
 const app=new Elysia({ websocket: connectorWebSocketOptions })
+.use(branchQrHostGuard({ lookup: postgresBranchQrHostLookup(sql) }))
+.use(branchQrHostAdmin({ isAdmin, setLabel: postgresBranchQrHostLabelWriter(sql) }))
 .use(portal({ sql, publicOrigin: process.env.PORTAL_PUBLIC_ORIGIN ?? 'https://order.aiwittaya.com', monitor: monitorEnabled ? { store: stateStore, settings: monitorSettings } : undefined }))
 // Always taken: public QR orders need the latest POS heartbeat (online check and ordering state).
 .use(connectorHeartbeat({
@@ -94,7 +109,9 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
 .use(connectorMenuChanges({ sql, authorize: (request) => authorizeConnector(request, 'catalog.write') }))
 .use(connectorReports({ sql, authorize: (request) => authorizeConnector(request, 'catalog.write') }))
 .use(monitorEnabled ? connectorLiveSnapshots(sql, (request) => authorizeConnector(request, 'catalog.write')) : new Elysia())
-.use(posTableQr({ sql, authorize: (request) => authorizeConnector(request, 'tables.write'), publicOrigin: process.env.QR_ORDERING_PUBLIC_ORIGIN }))
+.use(localOrders({ sql, authorize: (request) => authorizeConnector(request, 'orders.ack') }))
+.use(gatewayCertificates({ sql, authorize: (request) => authorizeConnector(request, 'tables.write'), issuer: gatewayCertificateIssuer(), domain: branchQrHostDomain() }))
+.use(posTableQr({ sql, authorize: (request) => authorizeConnector(request, 'tables.write'), publicOrigin: process.env.QR_ORDERING_PUBLIC_ORIGIN, branchHostDomain: branchQrHostDomain() }))
 .use(menuImages({ store: postgresMenuImageStore(sql), authorize: (request) => authorizeConnector(request, 'catalog.write') }))
 .use(storeBranding({ store: postgresBrandingStore(sql), authorize: (request) => authorizeConnector(request, 'catalog.write') }))
 .use(menuPreview({
