@@ -395,6 +395,32 @@ export function postConnectorEvents(options: FetchEventsOptions, batch: unknown)
   return requestConnectorJson(options, '/api/v1/connectors/events', JSON.stringify(batch));
 }
 
+export function readConnectorGatewayCertificate(options: FetchEventsOptions): Promise<unknown> {
+  return requestConnectorJson(options, '/api/v1/connectors/gateway-certificate');
+}
+
+export function requestConnectorGatewayCertificate(
+  options: FetchEventsOptions,
+  csr: Buffer,
+): Promise<unknown> {
+  return requestConnectorJson(
+    options,
+    '/api/v1/connectors/gateway-certificate',
+    JSON.stringify({ csr: csr.toString('base64') }),
+  );
+}
+
+export function readConnectorMenuIds(options: FetchEventsOptions): Promise<unknown> {
+  return requestConnectorJson(options, '/api/v1/connectors/menu-ids');
+}
+
+export function postConnectorLocalOrders(
+  options: FetchEventsOptions,
+  orders: unknown[],
+): Promise<unknown> {
+  return requestConnectorJson(options, '/api/v1/connectors/local-orders', JSON.stringify({ orders }));
+}
+
 export function readConnectorCapabilities(options: FetchEventsOptions): Promise<unknown> {
   return requestConnectorJson(options, '/api/v1/connectors/capabilities');
 }
