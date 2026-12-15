@@ -91,6 +91,7 @@ import { formatPhoneLocal, normalizeOptionalPhone } from '@/lib/phone';
 import { useConfirm } from '@/hooks/use-confirm';
 import { CloudConnectorSettings } from '@/components/settings/CloudConnectorSettings';
 import { OrderAccessControl } from '@/components/settings/OrderAccessControl';
+import { LocalOfflineModeSettings } from '@/components/settings/LocalOfflineModeSettings';
 import { StaffOrderingSettingsCard } from '@/components/settings/StaffOrderingSettingsCard';
 import { MasterPinPrompt } from '@/components/settings/MasterPinPrompt';
 import AutoUpdateCheckToggle from '@/components/settings/AutoUpdateCheckToggle';
@@ -7673,6 +7674,7 @@ export default function SettingsPage() {
             <SettingsTabShell title={t('tabOrderflow')}>
               <CloudConnectorSettings guestQrEnabled={guestQrOrderingEnabled} canManage={isAdmin} />
               <OrderAccessControl canManage={isAdmin} />
+              <LocalOfflineModeSettings canManage={isAdmin} />
               {/* OrderFlow — online orders */}
               <div
                 data-setting-section="orderflow-online-orders"
