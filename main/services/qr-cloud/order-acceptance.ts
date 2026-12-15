@@ -74,6 +74,9 @@ function readCloudAddons(raw: unknown) {
   );
 }
 
+/** The Cloud page's `Idempotency-Key`; the same shape the local gateway accepts. */
+const CLIENT_ORDER_KEY = /^[A-Za-z0-9_-]{8,80}$/;
+
 function resolveCloudOrder(raw: unknown, expectedId: unknown, db: ReturnType<typeof getDatabase>) {
   if (!raw || typeof raw !== 'object') throw new CloudOrderError('invalid_cloud_order', 502);
   const order = raw as Record<string, unknown>;
@@ -185,6 +188,11 @@ function resolveCloudOrder(raw: unknown, expectedId: unknown, db: ReturnType<typ
   return {
     preview: {
       order_id: order.order_id,
+      // A key in another shape (another client) falls back to the Cloud order id.
+      client_key:
+        typeof order.client_key === 'string' && CLIENT_ORDER_KEY.test(order.client_key)
+          ? order.client_key
+          : null,
       table_name: order.table_name,
       pos_table_id: order.pos_table_id ?? null,
       table_session_current:
@@ -306,7 +314,7 @@ export async function acceptCloudOrder(
       .run(eventId);
     return receipt()!;
   })();
-  const committedOrder = readCommittedCloudOrder(preview.order_id);
+  const committedOrder = readCommittedCloudOrder(preview.order_id, preview.client_key);
   if (committedOrder) return persistAcceptance(committedOrder, []);
   if (automatic) {
     tableId = preview.pos_table_id;
@@ -338,6 +346,7 @@ export async function acceptCloudOrder(
     note: preview.note,
     key: preview.order_id,
     source: 'cloud',
+    clientKey: preview.client_key,
     access: {
       table: 'open',
       placedAt: new Date(preview.created_at),

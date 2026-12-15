@@ -69,6 +69,7 @@ import {
 } from './status-window';
 import { startKdsServer, stopKdsServer, getKdsPort, isKdsServerRunning } from './kds-server';
 import { startServerApp, stopServerApp, getServerAppPort, isServerAppRunning } from './server-app';
+import { startLocalQrGateway, stopLocalQrGateway } from './local-qr-gateway';
 import { startSecureNetwork, stopSecureNetwork } from './services/secure-network-wiring';
 import { getHttpsPort, getKdsHttpsPort, getServerAppHttpsPort } from './server-state';
 import { getSecureNetwork } from './security/lan-tls/secure-network';
@@ -1737,6 +1738,8 @@ async function initialize(): Promise<void> {
       console.log('[Flo] Starting Server App on port 3003...');
       await startServerApp();
       if (isShutdownRequested()) return;
+      await startLocalQrGateway();
+      if (isShutdownRequested()) return;
 
       // Native E2E owns an offline fixture; optional LAN discovery must not
       // contend with a developer session or keep the test process alive.
@@ -2050,6 +2053,7 @@ const cleanupCoordinator = createShutdownCoordinator(
     { name: 'raster surface', run: () => destroySharedRasterRenderer() },
     // HTTPS fronts forward to the HTTP listeners, so they drain first.
     { name: 'Secure Network', run: () => stopSecureNetwork(), blocksDatabase: true },
+    { name: 'Local QR gateway', run: () => stopLocalQrGateway(), blocksDatabase: true },
     // Drain Server App before shutting down main API.
     { name: 'Server App', run: () => stopServerApp(), blocksDatabase: true },
     { name: 'Main server', run: () => stopServer(), blocksDatabase: true },

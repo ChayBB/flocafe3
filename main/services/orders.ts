@@ -71,7 +71,8 @@ export function requestOrderBill(
     if (['completed', 'cancelled'].includes(current.status)) {
       throw billRequestError('This order is already closed', 409);
     }
-    if (orderHasWeightPending(db, orderId)) {
+    // A guest may ask while a price is pending; staff and the cashier print only once it is set.
+    if (actorUserId !== GUEST_USER_ID && orderHasWeightPending(db, orderId)) {
       throw billRequestError(WEIGHT_PENDING_ERROR, 409, 'weight_pending');
     }
     if (!getOrderServeConfirmation(db, orderId).hasLiveItems) {

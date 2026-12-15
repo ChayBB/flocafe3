@@ -1,4 +1,5 @@
 import express, { Express, Request, Response, NextFunction } from 'express';
+import { serverAppGuestRoutesGate } from './lib/server-app-guest-routes';
 import cors from 'cors';
 import expressRateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
@@ -350,6 +351,7 @@ export function startServerApp(): Promise<void> {
       res.setHeader('Referrer-Policy', 'no-referrer');
       next();
     });
+    app.use(serverAppGuestRoutesGate);
     // Guests send a few order lines; parsed first, so the larger staff limit never applies to them.
     app.use('/api/guest', express.json({ limit: GUEST_JSON_BODY_LIMIT }));
     app.use(express.json({ limit: API_JSON_BODY_LIMIT }));

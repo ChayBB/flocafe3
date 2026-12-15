@@ -36,6 +36,7 @@ import { kdsInfoRoutes } from './kds-info';
 import { kdsAlertRoutes } from './kds-alerts';
 import { qrRelayRoutes } from './qr-relay';
 import { qrCloudRoutes } from './qr-cloud';
+import { localQrGatewayRoutes } from './local-qr-gateway';
 import { posInfoRoutes } from './pos-info';
 import { serverAppInfoRoutes } from './server-app-info';
 import { secureNetworkRoutes } from './secure-network';
@@ -166,6 +167,7 @@ export function registerRoutes(app: Express): void {
   app.use('/api/kds-alerts', kdsAlertRoutes);
   app.use('/api/qr-relay', qrRelayRoutes);
   app.use('/api/qr-cloud', qrCloudRoutes);
+  app.use('/api/local-qr-gateway', localQrGatewayRoutes);
   app.use('/api/pos-info', posInfoRoutes);
   app.use('/api/server-app-info', serverAppInfoRoutes);
   app.use('/api/secure-network', secureNetworkRoutes);

@@ -96,7 +96,10 @@ export interface GuestOrderInput {
   note: string | null;
   /** The page's key, already checked; one key is one order, however often it is sent. */
   key: string;
-  source?: 'cloud';
+  /** `cloud`: `key` is the Cloud order id. `qr`: `key` is the Cloud page's own key. */
+  source?: 'cloud' | 'qr';
+  /** The Cloud page's key behind a Cloud order, so both QR paths dedupe on one key. */
+  clientKey?: string | null;
   signal?: AbortSignal;
   /** Checked again inside the table's queue, after a replay answers, so no new order skips it. */
   access: { table: TableAccess; placedAt?: Date; scope?: 'guest' | 'staff' };
@@ -115,6 +118,15 @@ export type GuestOrderOutcome =
   | { kind: 'failed'; status: number; error: string; code?: string };
 
 const cloudOrderKey = (orderId: string) => `cloud-qr-${orderId}`;
+const qrClientKey = (clientKey: string) => `qr-${clientKey}`;
+
+function guestOrderKey(input: GuestOrderInput): string {
+  if (input.source === 'qr') return qrClientKey(input.key);
+  if (input.source === 'cloud') {
+    return input.clientKey ? qrClientKey(input.clientKey) : cloudOrderKey(input.key);
+  }
+  return `guest-${input.tableId}-${input.key}`;
+}
 
 function readGuestOrderResult(db: ReturnType<typeof getDatabase>, key: string) {
   const stored = db
@@ -123,10 +135,27 @@ function readGuestOrderResult(db: ReturnType<typeof getDatabase>, key: string) {
   return stored ? { data: JSON.parse(stored.response_json) } : undefined;
 }
 
-export function readCommittedCloudOrder(orderId: string): string | null {
-  const result = readGuestOrderResult(getDatabase(), cloudOrderKey(orderId));
+export function readCommittedCloudOrder(orderId: string, clientKey?: string | null): string | null {
+  const db = getDatabase();
+  const result =
+    (clientKey ? readGuestOrderResult(db, qrClientKey(clientKey)) : undefined) ??
+    readGuestOrderResult(db, cloudOrderKey(orderId));
   const orderNumber = result?.data?.order?.order_number;
   return typeof orderNumber === 'string' && orderNumber ? orderNumber : null;
+}
+
+/** A page key is not table-scoped, so a replay must still belong to the table asking. */
+function storedForTable(
+  db: ReturnType<typeof getDatabase>,
+  data: { order?: { order_number?: unknown } } | null,
+  tableId: string,
+): boolean {
+  const orderNumber = data?.order?.order_number;
+  if (typeof orderNumber !== 'string') return false;
+  const row = db.prepare('SELECT table_id FROM orders WHERE order_number = ?').get(orderNumber) as
+    | { table_id: string | null }
+    | undefined;
+  return row?.table_id === tableId;
 }
 
 /**
@@ -139,13 +168,24 @@ export async function placeGuestOrder(
   gate?: () => { status: number; body: Record<string, unknown> } | null,
 ): Promise<GuestOrderOutcome> {
   const db = getDatabase();
-  const key = input.source === 'cloud' ? cloudOrderKey(input.key) : `guest-${input.tableId}-${input.key}`;
+  const key = guestOrderKey(input);
   const headers = { 'Idempotency-Key': key };
   ensureGuestUser();
   const step = await oneGuestOrderAtATime(input.tableId, async () => {
     // A retry whose first try went through answers from the stored result: the bill it opened
     // would now send the retry down the add-items route, where the same key reads as a new request.
     const stored = readGuestOrderResult(db, key);
+    if (stored && key.startsWith('qr-') && !storedForTable(db, stored.data, input.tableId)) {
+      return {
+        held: {
+          status: 409,
+          body: {
+            code: 'idempotency_key_reused',
+            error: 'idempotency key reused with different table or payload',
+          },
+        },
+      };
+    }
     if (stored) {
       return {
         result: { status: 201, data: stored.data },
