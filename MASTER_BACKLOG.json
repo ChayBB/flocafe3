@@ -1,0 +1,633 @@
+{
+  "generated": "2026-12-15",
+  "basis": "master 5fcd3af2 (3.14.19), unmerged branches, read-only VPS counts",
+  "method": "Source/commit/branch inspection plus aggregate-only VPS reads. No tests re-run; earlier results cited.",
+  "vps_snapshot": {
+    "containers": "api, worker, caddy, postgres, redis healthy; netdata up; qa-words-v1 still up",
+    "deliveries": {
+      "acknowledged": 210,
+      "expired": 42,
+      "cancelled": 7,
+      "pending": 0
+    },
+    "orders_transient_older_than_1h": 0,
+    "kooknop_pos_accepted_not_served": 8,
+    "kooknop_connector_last_seen_utc": "2026-12-11 20:12",
+    "open_incidents": 2
+  },
+  "status_legend": [
+    "DONE",
+    "PARTIALLY IMPLEMENTED",
+    "NOT IMPLEMENTED",
+    "IMPLEMENTED BUT UNVERIFIED",
+    "BLOCKED",
+    "DUPLICATE"
+  ],
+  "critical_path": [
+    "VPS-DRIFT-01: bring the 9 VPS-only files and migrations 034/035 into git (read-only copy), so production is reproducible.",
+    "REL-01: user runs the YOK-cafe 3.14.19 pilot, then the shop updates from 3.14.15 (run the 3.14.15 -> 3.14.19 copy test in the VM first, UPD-01).",
+    "After the shop reconnects: confirm heartbeat (CON-02), re-count the 8 pos_accepted orders (ORD-02), run one table order to POS and KOT.",
+    "ORD-01: fix the two stale test expectations so CI is green before any further VPS change.",
+    "Decision on Mode C (NET-01) and PR #27 (SRC-01): ship in slices or freeze. Everything else is P2/P3."
+  ],
+  "features": [
+    {
+      "id": "UPD-01",
+      "title": "Update-Only installer preserves installed data",
+      "priority": "P0",
+      "component": "POS",
+      "status": "DONE",
+      "evidence": [
+        "scripts/build-update-only.cjs",
+        "build/update-only/{flo-update.js,installer-update.nsh,semver.nsh}",
+        "commit 8c00d9b6",
+        "release v3.14.19 (published latest, tag 3569b5b7)",
+        "VM QA 3.14.17 -> 3.14.19: install exit 0, DB v173, integrity ok, 0 lost orders/payments"
+      ],
+      "remaining": [
+        "Direct 3.14.15 -> 3.14.19 path (the shop version) not tested in VM",
+        "Real printer/KOT on an installed 3.14.19 not tested"
+      ],
+      "dependencies": [],
+      "acceptance_criteria": [
+        "Installer upgrades from min tested 3.13.24 without data loss",
+        "SemVer guard blocks downgrade"
+      ],
+      "next_action": "Run the 3.14.15 -> 3.14.19 upgrade on a copy of the shop DB in the VM before the shop update."
+    },
+    {
+      "id": "UPD-02",
+      "title": "In-app online update (electron-updater) with DB preservation",
+      "priority": "P1",
+      "component": "POS",
+      "status": "IMPLEMENTED BUT UNVERIFIED",
+      "evidence": [
+        "main/update-channel.ts",
+        "main/update-state.ts",
+        "package.json electron-updater",
+        "commit 4003760f (feed points at ChayBB/flocafe3)",
+        "releases/latest/download/latest.yml shows 3.14.19"
+      ],
+      "remaining": [
+        "No evidence that the in-app updater was exercised end to end against a v173 DB in this audit",
+        "Shop is on 3.14.15 and updates by manual Update-Only install"
+      ],
+      "dependencies": [
+        "UPD-01"
+      ],
+      "acceptance_criteria": [
+        "In-app update from N-1 to N installs, restarts and opens the existing DB"
+      ],
+      "next_action": "Run one in-app update in the VM from an older Update-Only build against a published test release."
+    },
+    {
+      "id": "UPD-03",
+      "title": "Recovery build for DB schema ahead of installed app",
+      "priority": "P1",
+      "component": "POS",
+      "status": "DONE",
+      "evidence": [
+        "commit 265c22df (recovery build opens databases migrated by 3.14.17)",
+        "recovery 3.14.19 -> recovery.1 -> 3.14.19 PASS in VM"
+      ],
+      "remaining": [
+        "3.14.15 cannot open v173 DB; rollback path for the shop is the recovery installer only"
+      ],
+      "dependencies": [
+        "UPD-01"
+      ],
+      "acceptance_criteria": [
+        "Rollback to recovery build keeps data; roll forward keeps data"
+      ],
+      "next_action": "Document the rollback choice in the shop update pack (already in kooknop-3.14.19)."
+    },
+    {
+      "id": "CON-01",
+      "title": "Connector pairing, import and configuration",
+      "priority": "P0",
+      "component": "Connector",
+      "status": "PARTIALLY IMPLEMENTED",
+      "evidence": [
+        "main/services/qr-cloud/{pairing,config,setup,connector}.ts",
+        "qr-saas/apps/api/src/{pairing,connector-auth}.ts",
+        "tables connector_installations, connector_pairing_codes",
+        "qr-saas/apps/api/src/pairing.test.ts"
+      ],
+      "remaining": [
+        "The connector lives inside the POS; no standalone Windows Connector executable exists in the repo",
+        "No import/export of connector configuration found",
+        "Connector config rules: never change the shop connector config without approval"
+      ],
+      "dependencies": [],
+      "acceptance_criteria": [
+        "A new POS pairs with a code, stores config, survives restart and DB restore (pairing tokens invalidated on restore by design)"
+      ],
+      "next_action": "Decide whether a standalone Windows Connector is required; if not, close this item as \"embedded in POS\" and write the pairing-restore procedure."
+    },
+    {
+      "id": "CON-02",
+      "title": "Connector heartbeat and event outbox",
+      "priority": "P1",
+      "component": "Connector",
+      "status": "IMPLEMENTED BUT UNVERIFIED",
+      "evidence": [
+        "main/services/qr-cloud/{heartbeat,event-outbox,print-health,portal-events}.ts",
+        "qr-saas heartbeat.ts + heartbeat.test.ts",
+        "commit 9916291e",
+        "VPS: connector_installations.last_seen_at, outbox_events=259"
+      ],
+      "remaining": [
+        "Shop (kooknop) connector last seen 2026-12-11 20:12 UTC (about 4 days silent at audit time; on 3.14.15)",
+        "Cause not verified: shop closed, POS off, network or old version"
+      ],
+      "dependencies": [
+        "CON-01"
+      ],
+      "acceptance_criteria": [
+        "Heartbeat visible in portal within 2 intervals when the POS is online"
+      ],
+      "next_action": "Ask the shop whether the POS ran since 12-11; after update to 3.14.19 confirm heartbeat appears."
+    },
+    {
+      "id": "ORD-01",
+      "title": "Cloud QR order delivery: poll, ACK, retry, idempotency",
+      "priority": "P0",
+      "component": "VPS+Connector",
+      "status": "DONE",
+      "evidence": [
+        "qr-saas/apps/api/src/{connector-ack,connector-order-source,cloud-order-access,m3-delivery.test}.ts",
+        "main/services/qr-cloud/{order-delivery,order-acceptance,inbox}.ts",
+        "tables connector_deliveries, idempotency_records",
+        "commits c548fcd3, 107c7ee1",
+        "VPS read-only: 210 deliveries acknowledged, 42 expired, 7 cancelled, 0 pending"
+      ],
+      "remaining": [
+        "qr-saas test tenant-isolation fails on master (stale POS_UNAVAILABLE/OPEN expectation after 107c7ee1)",
+        "e2e cloud-ordering-drinks fails on master (\"รอร้านรับออเดอร์\" vs \"ส่งเข้าครัวแล้วกำลังปรุง\")"
+      ],
+      "dependencies": [
+        "CON-01"
+      ],
+      "acceptance_criteria": [
+        "No order stays unacknowledged beyond the expiry window",
+        "Retry never creates a duplicate POS order"
+      ],
+      "next_action": "Fix the two stale test expectations in one small PR (test only, no behavior change)."
+    },
+    {
+      "id": "ORD-02",
+      "title": "Stuck / unreconciled Cloud QR orders (VPS read-only count)",
+      "priority": "P1",
+      "component": "VPS",
+      "status": "PARTIALLY IMPLEMENTED",
+      "evidence": [
+        "VPS orders aggregate by status",
+        "No orders in PENDING/SUBMITTED/POS_UNAVAILABLE/OPEN older than 1 hour",
+        "กุ๊กนพ: 8 orders pos_accepted (2026-12-10..11), never moved to served",
+        "กุ๊กนพ: 37 of 92 served orders have pos_fetched_at null",
+        "QA tenant: 1 pos_accepted (2026-12-14)",
+        "2 open incidents (kind not read)"
+      ],
+      "remaining": [
+        "8 กุ๊กนพ orders accepted by POS but never closed on the cloud; likely the status sync stopped when the connector went silent 12-11",
+        "Meaning of pos_fetched_at null on served orders not verified"
+      ],
+      "dependencies": [
+        "CON-02",
+        "ORD-01"
+      ],
+      "acceptance_criteria": [
+        "Every accepted order reaches served/cancelled within the shop day or is flagged as an incident"
+      ],
+      "next_action": "After the shop updates and the connector reconnects, re-count; if the 8 stay pos_accepted, add a status reconcile job."
+    },
+    {
+      "id": "NET-01",
+      "title": "Local QR gateway / Hybrid QR (Mode C)",
+      "priority": "P1",
+      "component": "POS+VPS",
+      "status": "PARTIALLY IMPLEMENTED",
+      "evidence": [
+        "branches feat/mode-c-pilot (1 ahead), codex/mode-c-phase1 (5 ahead), feat/zero-config-network (4 ahead)",
+        "commit 03d6a2d7, 9b447d22",
+        "docs/mode-c audit and proposal on master (751a7147)"
+      ],
+      "remaining": [
+        "Not merged to master",
+        "Branch work includes Trusted Devices that master removed (52703838)",
+        "No field validation on the shop network"
+      ],
+      "dependencies": [
+        "NET-03",
+        "VPS-DRIFT-01"
+      ],
+      "acceptance_criteria": [
+        "Guests reach the Server App on the same subnet with own IPs; cloud and local paths never double-submit an order"
+      ],
+      "next_action": "Product decision: ship Mode C or freeze it; if shipped, rebase onto master without Trusted Devices."
+    },
+    {
+      "id": "NET-02",
+      "title": "Zero-Config and seamless network switching",
+      "priority": "P2",
+      "component": "POS",
+      "status": "PARTIALLY IMPLEMENTED",
+      "evidence": [
+        "branch feat/zero-config-network (4 ahead, last commit 2026-12-09)",
+        "commit b5928ec5 (automatic HTTPS for LAN devices) on master",
+        "main/services/qr-cloud/tls.ts"
+      ],
+      "remaining": [
+        "Seamless switch between cloud and local path has no test evidence",
+        "Branch unmerged"
+      ],
+      "dependencies": [
+        "NET-01"
+      ],
+      "acceptance_criteria": [
+        "Switching Wi-Fi or losing internet keeps ordering working with no manual step"
+      ],
+      "next_action": "Write the acceptance scenarios before any further work; test in the VM with the network cut."
+    },
+    {
+      "id": "NET-03",
+      "title": "CoreDNS, Caddy, certificates, automatic provisioning",
+      "priority": "P2",
+      "component": "VPS+POS",
+      "status": "PARTIALLY IMPLEMENTED",
+      "evidence": [
+        "VPS-only: acme.ts, branch-qr-host*, gateway-cert*, migrations 034/035, table gateway_certificates",
+        "commit 9b447d22 on branch only",
+        "master: LAN HTTPS b5928ec5 and tls.ts",
+        "No CoreDNS reference anywhere in repo"
+      ],
+      "remaining": [
+        "CoreDNS: NOT IMPLEMENTED (no code, no config)",
+        "Certificate provisioning exists only as VPS-only source, not in git master"
+      ],
+      "dependencies": [
+        "VPS-DRIFT-01"
+      ],
+      "acceptance_criteria": [
+        "A new branch gets a hostname and certificate without manual VPS edits"
+      ],
+      "next_action": "Land the VPS-only source into git first (VPS-DRIFT-01), then decide whether CoreDNS is still required."
+    },
+    {
+      "id": "VPS-DRIFT-01",
+      "title": "VPS source differs from git master",
+      "priority": "P0",
+      "component": "VPS",
+      "status": "BLOCKED",
+      "evidence": [
+        "VPS differs from master in 34 files, has 9 VPS-only files (acme.ts, branch-qr-host*, gateway-cert*, local-orders*, migrations 034/035)",
+        "master qr-saas/db/migrations ends at 033"
+      ],
+      "remaining": [
+        "No reproducible build of the production API from git",
+        "A deploy from master would drop VPS-only routes and lose columns/tables"
+      ],
+      "dependencies": [],
+      "acceptance_criteria": [
+        "git contains exactly what runs on the VPS; a clean checkout builds the same image"
+      ],
+      "next_action": "Import the VPS-only files into a branch (read-only copy from the VPS), review, merge. Never sync the full tree from master onto the VPS."
+    },
+    {
+      "id": "DEP-01",
+      "title": "Deployment Manager",
+      "priority": "P2",
+      "component": "POS+VPS",
+      "status": "NOT IMPLEMENTED",
+      "evidence": [
+        "No code found. Deployment is manual: docs/maintainers/releases.md, docs/protocols/*, scripts in C:/FloCafe3-QA (outside repo)"
+      ],
+      "remaining": [
+        "Whole feature",
+        "Manual VPS deploy plan exists only as a QA note (15-vps-deploy-plan-3.14.19.md)"
+      ],
+      "dependencies": [
+        "VPS-DRIFT-01"
+      ],
+      "acceptance_criteria": [
+        "One command applies a reviewed API change with backup and rollback"
+      ],
+      "next_action": "Turn the 3.14.19 deploy plan into a versioned maintainer runbook in docs/maintainers (documentation only first)."
+    },
+    {
+      "id": "DEP-02",
+      "title": "Compatibility Checker",
+      "priority": "P2",
+      "component": "POS+VPS",
+      "status": "NOT IMPLEMENTED",
+      "evidence": [
+        "Only qa/reports/QA_RUNTIME_COMPATIBILITY_MATRIX.csv and protocols/SAFE_UPSTREAM_MERGE.md; no runtime checker"
+      ],
+      "remaining": [
+        "POS does not check cloud API version or schema compatibility at pairing time"
+      ],
+      "dependencies": [
+        "CON-01"
+      ],
+      "acceptance_criteria": [
+        "POS and VPS report their versions and warn on an unsupported pair"
+      ],
+      "next_action": "Add a version field to the heartbeat and show a mismatch banner in the portal (small, reuses CON-02)."
+    },
+    {
+      "id": "MON-01",
+      "title": "Central POS monitoring dashboard (portal, incidents, live)",
+      "priority": "P1",
+      "component": "VPS",
+      "status": "IMPLEMENTED BUT UNVERIFIED",
+      "evidence": [
+        "qr-saas/apps/api/src/{portal,portal-auth,incident-center,control-center,business-live,monitoring,alert_rules}",
+        "tables branch_live_snapshots, incidents, alert_rules, portal_*",
+        "commit 9916291e",
+        "tests portal.test.ts, incident-center.test.ts, monitoring.test.ts passed in the qr-saas run (66 pass, 1 unrelated fail)"
+      ],
+      "remaining": [
+        "Not exercised against live data in this audit",
+        "2 open incidents unread",
+        "Netdata is host monitoring only, separate from this"
+      ],
+      "dependencies": [
+        "CON-02"
+      ],
+      "acceptance_criteria": [
+        "Owner sees branch online state, last order, print health and incidents"
+      ],
+      "next_action": "Open the portal as owner (test tenant) and read the 2 open incidents."
+    },
+    {
+      "id": "SRC-01",
+      "title": "Staff Smart Search (POS)",
+      "priority": "P1",
+      "component": "POS",
+      "status": "PARTIALLY IMPLEMENTED",
+      "evidence": [
+        "branch feat/staff-smart-search, PR #27 open with conflicts",
+        "shared/smart-search-dictionary.ts",
+        "e2e staff-smart-search passed on the branch"
+      ],
+      "remaining": [
+        "PR #27 conflicts with master",
+        "Includes Trusted Devices removal and Server App paths that master handled differently"
+      ],
+      "dependencies": [],
+      "acceptance_criteria": [
+        "Staff finds a dish by abbreviation in POS ordering"
+      ],
+      "next_action": "Decide: rebase PR #27 in slices (like guest search #32) or close it."
+    },
+    {
+      "id": "SRC-02",
+      "title": "Customer (guest) Smart Search for Cloud QR",
+      "priority": "P1",
+      "component": "VPS+POS",
+      "status": "DONE",
+      "evidence": [
+        "PR #32 merged 9ecd4f64, commit 3c3844a8",
+        "VPS API patched 2026-12-15, selector v4, YOK-cafe T1 verified with 6 queries",
+        "tests: smart-menu, qr-cloud 94/94, e2e staff-smart-search"
+      ],
+      "remaining": [
+        "No e2e for abbreviation search on the guest page",
+        "กุ๊กนพ table links use the earlier variant with global dictionary only",
+        "Shop dictionary sync not tested from a real POS",
+        "Guest bundle baked from the dev machine flo.db"
+      ],
+      "dependencies": [
+        "VPS-DRIFT-01"
+      ],
+      "acceptance_criteria": [
+        "Guest finds dish by abbreviation; shop dictionary sync publishes words"
+      ],
+      "next_action": "After the shop runs 3.14.19, sync the dictionary from POS Settings and test one table."
+    },
+    {
+      "id": "SRC-03",
+      "title": "Smart search implementations overlap",
+      "priority": "P2",
+      "component": "POS+VPS",
+      "status": "DUPLICATE",
+      "evidence": [
+        "shared/smart-search-dictionary.ts reused by guest search (3c3844a8)",
+        "branch commit 8d473b14 (Server App search), PR #27 (staff search)"
+      ],
+      "remaining": [
+        "Three entry points (staff POS, Server App, guest) share one dictionary but diverge in UI code"
+      ],
+      "dependencies": [
+        "SRC-01"
+      ],
+      "acceptance_criteria": [
+        "One dictionary and one matching function across all three"
+      ],
+      "next_action": "Keep shared/smart-search-dictionary.ts as the single matcher; do not add a second."
+    },
+    {
+      "id": "UI-01",
+      "title": "Vertical Menu / vertical smart toolbar",
+      "priority": "P2",
+      "component": "POS",
+      "status": "PARTIALLY IMPLEMENTED",
+      "evidence": [
+        "branch feat/zero-config-network: commits 8d473b14, e01d055f, 8a32c02c",
+        "not on master"
+      ],
+      "remaining": [
+        "Unmerged; lives in the Server App"
+      ],
+      "dependencies": [
+        "NET-01"
+      ],
+      "acceptance_criteria": [
+        "Staff chooses standard or vertical menu in Preferences"
+      ],
+      "next_action": "Merge only with the Mode C decision (NET-01)."
+    },
+    {
+      "id": "UI-02",
+      "title": "Staff Rotation (table assignment by server)",
+      "priority": "P2",
+      "component": "POS",
+      "status": "DONE",
+      "evidence": [
+        "commits 795cf810, 2eb2180a, 1f8134a6 on master",
+        "branch hotfix/v3.14.16.2-table-rotation 0 commits ahead (merged)"
+      ],
+      "remaining": [
+        "Not re-verified in this audit"
+      ],
+      "dependencies": [],
+      "acceptance_criteria": [
+        "Servers rotate away from day-start tables; assignment follows plan mode"
+      ],
+      "next_action": "No action."
+    },
+    {
+      "id": "UI-03",
+      "title": "Standard / Easy Ordering UI",
+      "priority": "P2",
+      "component": "POS",
+      "status": "PARTIALLY IMPLEMENTED",
+      "evidence": [
+        "frontend/src/app/server-standalone/page.tsx",
+        "branch commits 8a32c02c (standard or vertical choice)"
+      ],
+      "remaining": [
+        "No separate \"Easy Ordering\" mode found on master",
+        "Requirement not defined in the repo"
+      ],
+      "dependencies": [
+        "UI-01"
+      ],
+      "acceptance_criteria": [
+        "Defined acceptance for an easy mode (not in repo)"
+      ],
+      "next_action": "Write a one-page requirement before any code."
+    },
+    {
+      "id": "CRM-01",
+      "title": "Customer analytics and member reports",
+      "priority": "P3",
+      "component": "POS",
+      "status": "IMPLEMENTED BUT UNVERIFIED",
+      "evidence": [
+        "commit e19eb840 (member analytics, campaign attribution)",
+        "commit 7ca68a0a (PostHog analytics)"
+      ],
+      "remaining": [
+        "Not exercised in this audit",
+        "PostHog is optional network feature and must stay off offline"
+      ],
+      "dependencies": [],
+      "acceptance_criteria": [
+        "Reports match order data"
+      ],
+      "next_action": "No action until requested."
+    },
+    {
+      "id": "CRM-02",
+      "title": "CRM / loyalty / smart membership",
+      "priority": "P3",
+      "component": "POS",
+      "status": "PARTIALLY IMPLEMENTED",
+      "evidence": [
+        "commits 5a5af794 (points ledger, tiers), 6b48baf5 (smart membership behind switched-off flags), 8a4a9512"
+      ],
+      "remaining": [
+        "Smart membership flags are off by default; no shop uses it"
+      ],
+      "dependencies": [],
+      "acceptance_criteria": [
+        "Flags on: points earn and redeem on a paid bill"
+      ],
+      "next_action": "No action until a shop asks."
+    },
+    {
+      "id": "VOI-01",
+      "title": "Thai voice ordering (customer or staff speaks an order)",
+      "priority": "P3",
+      "component": "POS",
+      "status": "NOT IMPLEMENTED",
+      "evidence": [
+        "Only KDS read-out voice found (ccdd9837, b8e8ccdf); no speech-to-text or voice ordering code"
+      ],
+      "remaining": [
+        "Whole feature"
+      ],
+      "dependencies": [],
+      "acceptance_criteria": [
+        "Requirement not defined"
+      ],
+      "next_action": "Do not start; confirm it is wanted."
+    },
+    {
+      "id": "KDS-01",
+      "title": "KDS (kitchen display) incl. voice read-out",
+      "priority": "P1",
+      "component": "POS",
+      "status": "DONE",
+      "evidence": [
+        "main/kds-server.ts :3002",
+        "commits ccdd9837, b8e8ccdf",
+        "memory: KDS uses Edge online Thai voice"
+      ],
+      "remaining": [
+        "Voice depends on the Edge online voice; offline fallback is POS voice"
+      ],
+      "dependencies": [],
+      "acceptance_criteria": [
+        "Orders appear and are read out; ready bell plays"
+      ],
+      "next_action": "No action."
+    },
+    {
+      "id": "INT-01",
+      "title": "Integrations (Google Drive, WhatsApp, cloud reporting)",
+      "priority": "P3",
+      "component": "POS",
+      "status": "IMPLEMENTED BUT UNVERIFIED",
+      "evidence": [
+        "docs/architecture/cloud-integrations.md",
+        "invariant: optional, must fail gracefully offline"
+      ],
+      "remaining": [
+        "Not exercised in this audit"
+      ],
+      "dependencies": [],
+      "acceptance_criteria": [
+        "Fail gracefully offline"
+      ],
+      "next_action": "No action."
+    },
+    {
+      "id": "REL-01",
+      "title": "Release 3.14.19 shop rollout",
+      "priority": "P0",
+      "component": "POS",
+      "status": "PARTIALLY IMPLEMENTED",
+      "evidence": [
+        "v3.14.19 published; packs kooknop-3.14.19 and pilot-yok-3.14.19 prepared",
+        "shop on 3.14.15 schema v169"
+      ],
+      "remaining": [
+        "YOK-cafe pilot not yet run by the user",
+        "Shop update not yet done",
+        "Test order and KOT check at the shop not done"
+      ],
+      "dependencies": [
+        "UPD-01"
+      ],
+      "acceptance_criteria": [
+        "YOK pilot passes; shop updates; one table test order reaches POS and KOT"
+      ],
+      "next_action": "User runs the YOK-cafe pilot, then the shop update."
+    },
+    {
+      "id": "OPS-01",
+      "title": "Housekeeping",
+      "priority": "P2",
+      "component": "VPS+Dev",
+      "status": "PARTIALLY IMPLEMENTED",
+      "evidence": [
+        "container qa-words-v1 still up (route removed)",
+        "QA GitHub token vm/qa-gh-token.txt (expires 2027-01-10)",
+        "Docker Desktop started during QA",
+        "worktree junction hazards (memory)"
+      ],
+      "remaining": [
+        "Stop qa-words-v1 (needs approval)",
+        "Revoke the QA token and delete the file",
+        "Remove stray worktrees with rmdir on junctions first"
+      ],
+      "dependencies": [],
+      "acceptance_criteria": [
+        "No unused container, token or worktree remains"
+      ],
+      "next_action": "Ask for approval, then clean."
+    }
+  ]
+}
