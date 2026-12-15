@@ -45,6 +45,23 @@ export function readStoreDictionary(db: Db): StoreDictionaryEntry[] {
   return readStoreDictionaryValue(readSetting(db, SEARCH_DICTIONARY_KEY));
 }
 
+export function activeSearchWords(db: Db, features: StaffOrderingFeatures): DictionaryEntry[] {
+  if (!features.foodDictionary) return [];
+  return readStoreDictionary(db)
+    .filter((entry) => entry.enabled)
+    .map(({ id, term, synonyms, kind, enabled }) => ({ id, term, synonyms, kind, enabled }));
+}
+
+export function guestSearchWords(db: Db, target: 'local' | 'cloud' = 'local') {
+  const features = readStaffOrderingFeatures(db);
+  if (target === 'local' && !features.posGuestSearch) return [];
+  return activeSearchWords(db, features).map(({ term, synonyms, kind }) => ({
+    term,
+    synonyms,
+    kind,
+  }));
+}
+
 export function readDictionaryHistory(db: Db): DictionaryHistoryEntry[] {
   try {
     const parsed = JSON.parse(readSetting(db, SEARCH_DICTIONARY_HISTORY_KEY) ?? '[]');

@@ -222,6 +222,7 @@ async function verifyOrderAcceptance() {
   }[][] = [];
   const billRequestReplies: { pos_table_id: string }[] = [];
   const rejectedBillReports: string[][] = [];
+  const syncedWords: unknown[] = [];
   https.request = (
     options: { method: string; path: string; rejectUnauthorized: boolean },
     callback: (response: unknown) => void,
@@ -232,6 +233,13 @@ async function verifyOrderAcceptance() {
     const request = new EventEmitter();
     request.end = (body?: string) => {
       const response = new PassThrough();
+      if (options.path === '/api/v1/connectors/search-words') {
+        if (body) syncedWords.push(JSON.parse(body));
+        response.statusCode = 200;
+        callback(response);
+        response.end(JSON.stringify(body ? { count: JSON.parse(body).words.length } : { branch: 'QA' }));
+        return;
+      }
       if (ownerSync) {
         response.statusCode = 200;
         callback(response);
@@ -304,6 +312,33 @@ async function verifyOrderAcceptance() {
       Authorization: `Bearer ${jwt.sign({ userId }, getJWTSecret(), { expiresIn: '1m' })}`,
     });
     const headers = headersFor(actor);
+    const dictionary = `http://127.0.0.1:${port}/api/qr-cloud/search-words`;
+    const ordering = require('../main/services/staff-ordering');
+    const features = ordering.readStaffOrderingFeatures(db);
+    ordering.writeStaffOrderingFeatures(db, { ...features, foodDictionary: true });
+    const word = { term: 'ข้าวผัด', synonyms: ['ขผ'], kind: 'abbreviation' };
+    const who = { userId: actor, name: 'Owner' };
+    const syncWords = (fingerprint: string) => fetch(dictionary, {
+      headers, method: 'POST', body: JSON.stringify({ confirmed: true, fingerprint }),
+    });
+    assert.equal((await fetch(dictionary, { headers: headersFor(staff) })).status, 403);
+    const empty = await (await fetch(dictionary, { headers })).json();
+    assert.equal(empty.count, 0);
+    const added = ordering.changeStoreDictionary(db, who, {
+      action: 'create', entry: { ...word, enabled: true },
+    });
+    assert.equal((await syncWords(empty.fingerprint)).status, 409);
+    const wordPreview = await (await fetch(dictionary, { headers })).json();
+    assert.equal(wordPreview.branch, 'QA');
+    assert.equal(wordPreview.count, 1);
+    assert.deepEqual(syncedWords, []);
+    assert.equal((await syncWords(wordPreview.fingerprint)).status, 200);
+    assert.deepEqual(syncedWords, [{ words: [word] }]);
+    ordering.changeStoreDictionary(db, who, { action: 'delete', id: added.id });
+    assert.equal((await syncWords(empty.fingerprint)).status, 200);
+    assert.deepEqual(syncedWords[1], { words: [] });
+    ordering.writeStaffOrderingFeatures(db, features);
+    outbound.length = 0;
     const stickers = `http://127.0.0.1:${port}/api/qr-cloud/table-qr`;
     const listed = await fetch(stickers, { headers });
     assert.equal(listed.status, 200);

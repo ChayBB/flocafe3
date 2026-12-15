@@ -118,6 +118,18 @@ export function normalizeDictionaryInput(
   return { ok: true, entry: { term, synonyms, kind: kind as DictionaryKind, enabled } };
 }
 
+export function guestSearchDictionary(words: unknown): readonly DictionaryEntry[] {
+  if (!Array.isArray(words)) return GLOBAL_SEARCH_DICTIONARY;
+  const entries = [...GLOBAL_SEARCH_DICTIONARY];
+  for (const word of words.slice(0, SEARCH_DICTIONARY_MAX_ENTRIES)) {
+    const result = normalizeDictionaryInput(word);
+    if (result.ok && result.entry.enabled) {
+      entries.push({ id: `menu:${entries.length}`, ...result.entry });
+    }
+  }
+  return entries;
+}
+
 /** Stored entries with anything malformed dropped, so a bad row never breaks search. */
 export function readStoreDictionaryValue(
   stored: string | null | undefined,

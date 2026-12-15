@@ -443,6 +443,17 @@ export function connectorSmartMenu(
   return requestConnectorJson(options, '/api/v1/connectors/smart-menu', JSON.stringify(body));
 }
 
+export function connectorSearchWords(
+  options: FetchEventsOptions,
+  words?: { term: string; kind: string; synonyms: string[] }[],
+): Promise<unknown> {
+  return requestConnectorJson(
+    options,
+    '/api/v1/connectors/search-words',
+    words && JSON.stringify({ words }),
+  );
+}
+
 export function connectorRecommendationEvents(
   options: FetchEventsOptions,
   after: number,

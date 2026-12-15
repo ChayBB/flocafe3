@@ -3,6 +3,7 @@ import { getDatabase } from '../db';
 import { requirePermission } from '../services/authorization';
 import {
   DictionaryError,
+  activeSearchWords,
   changeStoreDictionary,
   readDictionaryHistory,
   readStaffOrderingFeatures,
@@ -39,11 +40,7 @@ router.get('/', requirePermission('catalog.view'), (_req, res) => {
   try {
     const db = getDatabase();
     const features = readStaffOrderingFeatures(db);
-    const store = features.foodDictionary
-      ? readStoreDictionary(db)
-          .filter((entry) => entry.enabled)
-          .map(({ id, term, synonyms, kind, enabled }) => ({ id, term, synonyms, kind, enabled }))
-      : [];
+    const store = activeSearchWords(db, features);
     res.json({ features, dictionary: [...GLOBAL_SEARCH_DICTIONARY, ...store] });
   } catch (error) {
     fail(res, error);

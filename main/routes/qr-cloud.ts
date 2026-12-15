@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
+import { guestSearchWords, readStaffOrderingFeatures } from '../services/staff-ordering';
 import { getDatabase, getSettingValue } from '../db';
 import { getHttpRequestSignal } from '../shutdown';
 import { requirePermission } from '../services/authorization';
@@ -34,6 +35,7 @@ import {
   connectorCatalog,
   connectorGuestSettings,
   connectorMenuImages,
+  connectorSearchWords,
   QrCloudClientError,
   readConnectorCapabilities,
 } from '../services/qr-cloud/client';
@@ -269,6 +271,42 @@ function integratedConnectorOptions() {
     signal: AbortSignal.timeout(config.timeoutMs),
   };
 }
+
+async function syncDictionary(req: Request, res: Response) {
+  try {
+    const options = integratedConnectorOptions();
+    if (!options?.token) return res.status(409).json({ code: 'connector_inactive' });
+    const db = getDatabase();
+    if (!readStaffOrderingFeatures(db).foodDictionary)
+      return res.status(409).json({ code: 'dictionary_disabled' });
+    const words = guestSearchWords(db, 'cloud');
+    const fingerprint = createHmac('sha256', options.token)
+      .update(JSON.stringify([options.config.cloudUrl, words]))
+      .digest('hex');
+    if (req.method !== 'POST') {
+      const target = (await connectorSearchWords(options)) as { branch?: unknown } | null;
+      if (typeof target?.branch !== 'string' || !target.branch.trim())
+        return res.status(502).json({ code: 'invalid_dictionary_target' });
+      return res.json({ branch: target.branch, count: words.length, fingerprint });
+    }
+    if (req.body?.confirmed !== true || req.body.fingerprint !== fingerprint)
+      return res.status(409).json({ code: 'dictionary_changed' });
+    const result = (await connectorSearchWords(options, words)) as { count?: unknown } | null;
+    if (result?.count !== words.length)
+      return res.status(502).json({ code: 'invalid_dictionary_count' });
+    return res.json({ count: result.count });
+  } catch (error) {
+    if (error instanceof QrCloudClientError && error.detail === 'HTTP 404')
+      return res.status(502).json({ code: 'dictionary_sync_unsupported' });
+    return inboxOrderFailure(res, error);
+  }
+}
+
+router
+  .route('/search-words')
+  .all(requirePermission('settings.manage'), requirePermission('catalog.manage'), testLimiter)
+  .get(syncDictionary)
+  .post(syncDictionary);
 
 function scrollPercentOf(value: unknown): number | null | undefined {
   const percent = (value as { scroll_percent?: unknown } | null)?.scroll_percent;

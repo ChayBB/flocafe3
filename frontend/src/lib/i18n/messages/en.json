@@ -6211,6 +6211,18 @@
     "action_update": "changed",
     "action_delete": "deleted",
     "verticalSmartToolbar": "Vertical smart toolbar",
-    "verticalSmartToolbarHint": "Moves table, search and quick menu buttons to the left of the vertical menu, with a compact header"
+    "verticalSmartToolbarHint": "Moves table, search and quick menu buttons to the left of the vertical menu, with a compact header",
+    "posGuestSearch": "Smart search for POS and guest menus",
+    "posGuestSearchHint": "Enable smart search in POS and use store words on local QR menus. For QR Cloud, select Sync to Cloud in the food dictionary.",
+    "syncCloud": "Sync to Cloud",
+    "syncing": "Syncing…",
+    "syncConfirm": "Replace the Cloud dictionary for {branch} with {count} enabled entries?",
+    "syncClearConfirm": "There are no enabled entries. Remove all store words from the Cloud dictionary for {branch}?",
+    "syncClear": "Clear Cloud dictionary",
+    "syncDone": "Synced {count} entries to {branch}",
+    "syncInactive": "Connect QR Cloud in Settings before syncing.",
+    "syncChanged": "The dictionary or connection changed. Review it and sync again.",
+    "syncUnsupported": "This Cloud server does not support dictionary sync yet.",
+    "syncFailed": "Dictionary sync failed. Check the connection and try again."
   }
 }

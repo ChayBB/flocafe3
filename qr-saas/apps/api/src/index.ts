@@ -12,7 +12,7 @@ import { kitchenStatuses, recordKitchenStatus } from './connector-kitchen-status
 import { connectorAuthorizer, issueConnectorToken, revokeInstallation } from './connector-auth';
 import { publishCatalog } from './catalog-sync';
 import { BESTSELLER_STYLES, publishBestsellers } from './menu-bestsellers';
-import { EVENT_KINDS, SMART_BADGES, publishSmartMenu, pullEvents, recordGuestEvents } from './smart-menu';
+import { EVENT_KINDS, SMART_BADGES, publishSearchWords, publishSmartMenu, pullEvents, recordGuestEvents } from './smart-menu';
 import { MENU_IMAGE_NAME, menuImages, postgresMenuImageStore } from './menu-images';
 import { postgresBrandingStore, storeBranding } from './store-branding';
 import { AddonGroups, AddonSelection, resolveCatalogAddons, type AddonGroup } from './catalog-addons';
@@ -238,6 +238,26 @@ const app=new Elysia({ websocket: connectorWebSocketOptions })
   label_th:t.String({minLength:1,maxLength:60}),label_en:t.String({minLength:1,maxLength:60}),
  })]),
  items:t.Array(t.Object({pos_product_id:t.String({minLength:1,maxLength:128}),rank:t.Integer({minimum:1,maximum:10})}),{maxItems:1000}),
+})})
+.get('/api/v1/connectors/search-words',async({request})=>{
+ const scope=await authorizeConnector(request,'catalog.write');
+ if(!scope)return err(401,'unauthorized');
+ const [row]=await inTenant(sql,scope,tx=>tx`
+   SELECT t.name || ' · ' || b.name AS branch FROM branches b JOIN tenants t ON t.id=b.tenant_id
+   WHERE b.tenant_id=${scope.tenantId} AND b.id=${scope.branchId}`);
+ return row ?? err(404,'branch not found');
+})
+.post('/api/v1/connectors/search-words',async({request,body})=>{
+ const scope=await authorizeConnector(request,'catalog.write');
+ if(!scope)return err(401,'unauthorized');
+ const count=await publishSearchWords(sql,scope,body.words);
+ return count===undefined ? err(404,'branch not found') : {count};
+},{body:t.Object({
+ words:t.Array(t.Object({
+  term:t.String({minLength:2,maxLength:60}),
+  synonyms:t.Array(t.String({minLength:2,maxLength:60}),{minItems:1,maxItems:20}),
+  kind:t.Union(['synonym','alias','misspelling','abbreviation','english','ingredient','cooking_method'].map(k=>t.Literal(k))),
+ }),{maxItems:500}),
 })})
 .post('/api/v1/connectors/smart-menu',async({request,body})=>{
  const scope=await authorizeConnector(request,'catalog.write');
