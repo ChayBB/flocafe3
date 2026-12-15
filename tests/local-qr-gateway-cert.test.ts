@@ -1,12 +1,14 @@
 /**
  * Local QR gateway certificate: key and CSR made on the POS, chain collected from the Cloud,
- * stored with the key encrypted, and the certificate renewed before it expires.
+ * stored with the key encrypted, and the gateway switching to HTTPS once it is installed.
  *
  * Usage: node tests/run-electron-node-test.cjs tests/local-qr-gateway-cert.test.ts
  */
 const Module = require('module');
 const originalLoad = Module._load;
 const fs = require('fs');
+const https = require('https');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
@@ -59,6 +61,16 @@ const HOST = 'qr-siam.example.test';
 const KEY = '11111111-1111-4111-8111-111111111111';
 const P256_SPKI_PREFIX = Buffer.from('3059301306072a8648ce3d020106082a8648ce3d030107', 'hex');
 
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+
 function publicKeyOf(csr: Buffer) {
   const at = csr.indexOf(P256_SPKI_PREFIX);
   assertOrThrow(at > 0, 'the CSR carries a P-256 public key');
@@ -76,6 +88,7 @@ async function main() {
     qr_cloud_enabled: '0',
   });
   const gatewayCert = require('../main/services/qr-cloud/gateway-cert');
+  const gateway = require('../main/local-qr-gateway');
   gatewayCert.setGatewaySecretStorage({
     isAvailable: () => true,
     encrypt: (plain: string) => Buffer.from(`sealed:${Buffer.from(plain).toString('base64')}`),
@@ -182,6 +195,63 @@ async function main() {
       'a fresh certificate is left alone',
     );
     assertEqualOrThrow(cloud.requests.length + cloud.reads, before, 'without calling the Cloud');
+
+    const port = await freePort();
+    gateway.saveLocalQrGatewaySettings({ enabled: true, port });
+    await gateway.restartLocalQrGateway();
+    assertEqualOrThrow(
+      gateway.localQrGatewayRuntime().protocol,
+      'https',
+      'the gateway serves HTTPS',
+    );
+    // The test CA is name-constrained to LAN addresses, so compare the served leaf instead.
+    const served = await new Promise<{ status: number; fingerprint: string }>((resolve, reject) => {
+      const request = https.request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/api/v1/menu',
+          servername: HOST,
+          rejectUnauthorized: false,
+        },
+        (response: any) => {
+          const fingerprint = response.socket.getPeerCertificate().fingerprint256;
+          response.resume();
+          resolve({ status: response.statusCode, fingerprint });
+        },
+      );
+      request.on('error', reject);
+      request.end();
+    });
+    assertEqualOrThrow(
+      served.fingerprint,
+      new crypto.X509Certificate(installed.cert).fingerprint256,
+      'the gateway presents the installed branch certificate',
+    );
+    assertEqualOrThrow(served.status, 404, 'and answers the guest API over TLS (no table key)');
+
+    const { runLocalQrGatewaySelfCheck } = require('../main/lib/local-qr-gateway-self-check');
+    const byId = (checks: any[]) => Object.fromEntries(checks.map((item) => [item.id, item]));
+    const running = byId(await runLocalQrGatewaySelfCheck());
+    assertEqualOrThrow(running.gateway.code, 'gateway_running', 'self-check: the gateway runs');
+    assertEqualOrThrow(running.port.code, 'port_custom', 'a test port is flagged');
+    assertEqualOrThrow(running.domain.params.host, HOST, 'the branch domain is shown');
+    assertEqualOrThrow(running.dns.status, 'fail', 'an unresolvable branch host fails DNS');
+    assertEqualOrThrow(running.certificate.code, 'cert_ok', 'the installed certificate is valid');
+    assertEqualOrThrow(
+      running.reach.code,
+      'reach_untrusted',
+      'the probe meets the installed certificate, which no public CA signed here',
+    );
+    const late = byId(await runLocalQrGatewaySelfCheck(installed.notAfter.getTime() - 86_400_000));
+    assertEqualOrThrow(late.certificate.code, 'cert_expiring', 'a certificate near expiry warns');
+
+    gateway.saveLocalQrGatewaySettings({ enabled: false, port });
+    await gateway.restartLocalQrGateway();
+    const stopped = byId(await runLocalQrGatewaySelfCheck());
+    assertEqualOrThrow(stopped.gateway.code, 'gateway_off', 'self-check: a stopped gateway fails');
+    assertEqualOrThrow(stopped.reach.status, 'skip', 'and the connection check is skipped');
+    await gateway.stopLocalQrGateway();
   } finally {
     closeInbox();
     closeDatabase();

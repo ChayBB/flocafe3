@@ -42,6 +42,7 @@ import {
 import { buildCloudCatalog, uploadCatalogImages } from '../services/qr-cloud/catalog';
 import { markBestsellersUnsynced } from '../services/qr-cloud/bestsellers';
 import { markSmartMenuUnsynced } from '../services/qr-cloud/smart-menu';
+import { refreshCloudMenuIds } from '../services/qr-cloud/local-order-sync';
 import {
   acceptCloudOrder,
   CloudOrderError,
@@ -250,6 +251,7 @@ router.post(
       }
       markBestsellersUnsynced();
       markSmartMenuUnsynced();
+      void refreshCloudMenuIds().catch(() => false);
       return res.json({
         revision: published.revision,
         count: published.count,
