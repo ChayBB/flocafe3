@@ -135,6 +135,7 @@ assert.equal(
   scrubPrinterErrorText('lp: The printer or class "Office_Printer" does not exist.'),
   'lp: The printer or class <queue> does not exist.',
 );
+assert.equal(scrubPrinterErrorText('lp: -d Kitchen failed'), 'lp: -d <queue> failed');
 assert.equal(scrubPrinterErrorText('lp: -d EPSON_TM-T20III failed'), 'lp: -d <queue> failed');
 assert.equal(scrubPrinterErrorText(''), '');
 assert.equal(scrubPrinterErrorText(undefined as unknown as string), '');
@@ -151,6 +152,17 @@ assert.equal(
   scrubPrinterErrorText('first line\nsecond line with /Users/ada/secret').includes('\n'),
   false,
 );
+for (const separator of ['\r', '\n', '\r\n']) {
+  assert.equal(scrubPrinterErrorText('ready' + separator + 'details'), 'ready');
+}
+assert.equal(scrubPrinterErrorText('ready for use'), 'ready for use');
+for (const symbol of ['😀', '𠮷']) {
+  const truncated = scrubPrinterErrorText('a'.repeat(298) + symbol + 'xyz');
+  assert.equal(truncated, 'a'.repeat(298) + '…');
+  assert.equal(scrubPrinterErrorText('a'.repeat(297) + symbol + 'xyz'), 'a'.repeat(297) + symbol + '…');
+  assert.equal(scrubPrinterErrorText('a'.repeat(298) + symbol), 'a'.repeat(298) + symbol);
+}
+assert.equal(scrubPrinterErrorText('ก'.repeat(301)), 'ก'.repeat(299) + '…');
 assert.ok(scrubPrinterErrorText('x'.repeat(500)).length <= 300);
 
 console.log('printer error text: all assertions passed');

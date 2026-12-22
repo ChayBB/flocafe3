@@ -24,7 +24,7 @@ const POSIX_PATH = /(?:~|\/[A-Za-z._~][\w.+@~-]*)(?:[\w.+@~/-]*)/g;
 const QUOTED = /"[^"]*"|'[^']*'|“[^”]*”/g;
 // Quotes that are not names: a number, an API name (WritePrinter), or a full sentence.
 const SAFE_QUOTE = /^(?:\d+|[A-Z][a-z]+(?:[A-Z][a-z]+)+|(?:\S+\s+){2,}\S+[.!?])$/;
-const AFTER_QUEUE_WORD = /\b(printer|queue|class|destination|dest|-d)\s+([^\s"',;]+)/gi;
+const AFTER_QUEUE_WORD = /(?<!\w)(printer|queue|class|destination|dest|-d)\s+([^\s"',;]+)/gi;
 // A CUPS queue id keeps an underscore or a hyphen and a capital: EPSON_TM-T20III_Series.
 const QUEUE_ID = /\b(?=[\w-]*[A-Z])(?=[\w-]*[_-])[\w-]{3,80}\b/g;
 
@@ -37,7 +37,7 @@ function escapeRegExp(value: string): string {
 /** The printer error text as it may leave the machine: one line, no queue, host, IP, path, or user. */
 export function scrubPrinterErrorText(text: unknown, printerName?: string): string {
   if (typeof text !== 'string') return '';
-  let value = (text.split('\n', 1)[0] ?? '').trim();
+  let value = (text.split(/[\r\n]+/, 1)[0] ?? '').trim();
   if (printerName && printerName.trim()) {
     value = value.replace(new RegExp(escapeRegExp(printerName.trim()), 'gi'), '<queue>');
   }
@@ -65,5 +65,6 @@ export function scrubPrinterErrorText(text: unknown, printerName?: string): stri
     )
     .replace(QUEUE_ID, '<queue>');
   value = value.trim();
-  return value.length > MAX_TEXT ? `${value.slice(0, MAX_TEXT - 1)}…` : value;
+  // Drop a high surrogate left at the cut so no half character is sent.
+  return value.length > MAX_TEXT ? `${value.slice(0, MAX_TEXT - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : value;
 }
